@@ -102,11 +102,6 @@ fun DetectionCapabilitiesScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (yaraXAvailable) {
-                    Text(stringResource(R.string.yara_x_active_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 Text(pluralStringResource(R.plurals.l10n_rule_matches, yaraMatchCount, yaraMatchCount),
                     style = MaterialTheme.typography.bodySmall)
                 if (yaraMatchedRuleNames.isNotEmpty()) {
@@ -135,17 +130,20 @@ fun DetectionCapabilitiesScreen(
                     val copy = SecurityText.coverage.getValue(layer.id)
                     Text(stringResource(copy.first), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(statusText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    val reason = when (layer.id) {
+                    val reason: String? = when (layer.id) {
                         "signed-multi-hash-database" -> SecurityText.hashStatus(hashDatabaseCapability).resolve(LocalContext.current)
                         "yara-dex-and-assets" -> stringResource(
-                            if (yaraXAvailable) R.string.yara_x_active_body else R.string.coverage_rules_unavailable
+                            if (yaraXAvailable) R.string.coverage_rules_body else R.string.coverage_rules_unavailable
                         )
-                        "tflite-permission-model" -> stringResource(
-                            if (mlResearchCandidateAvailable) R.string.ml_research_candidate_body else R.string.coverage_model_body
-                        )
+                        // The localized status above deliberately says Advisory only. Avoid
+                        // showing the stale "ML disabled" explanation for a research candidate.
+                        "tflite-permission-model" -> if (mlResearchCandidateAvailable) null
+                            else stringResource(R.string.coverage_model_body)
                         else -> stringResource(copy.second)
                     }
-                    Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    reason?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
