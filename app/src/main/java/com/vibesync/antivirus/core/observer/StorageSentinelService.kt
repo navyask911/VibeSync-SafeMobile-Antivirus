@@ -170,6 +170,7 @@ class StorageSentinelService : Service() {
         when {
             document == null -> {
                 // Unknown provider URI shape: fail safe to a bounded full sweep.
+                processedDirectories.clear()
                 val roots = StorageAccessPreferences.accessibleTreeUris(this)
                 scanDocuments(
                     SafTreeWalker.files(
