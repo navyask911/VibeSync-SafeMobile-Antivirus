@@ -35,6 +35,9 @@ class TfliteInferenceEngine(context: Context) {
     @Volatile
     private var cachedInterpreter: Interpreter? = null
 
+    @Volatile
+    private var interpreterInitializationCount = 0
+
     internal suspend fun runInference(extraction: DrebinApkExtractor.Outcome): Float? =
         when (extraction) {
             is DrebinApkExtractor.Outcome.Features -> runInference(extraction.vector)
@@ -100,6 +103,7 @@ class TfliteInferenceEngine(context: Context) {
                 }
                 mappedModel = mapping
                 cachedInterpreter = created
+                interpreterInitializationCount++
                 created
             } catch (_: Exception) {
                 null
@@ -157,12 +161,15 @@ class TfliteInferenceEngine(context: Context) {
 
     internal fun isInterpreterInitializedForTests(): Boolean = cachedInterpreter != null
 
+    internal fun interpreterInitializationCountForTests(): Int = interpreterInitializationCount
+
     internal suspend fun closeForTests() = withContext(Dispatchers.IO) {
         inferenceMutex.withLock {
             synchronized(initializationLock) {
                 cachedInterpreter?.close()
                 cachedInterpreter = null
                 mappedModel = null
+                interpreterInitializationCount = 0
             }
         }
     }
