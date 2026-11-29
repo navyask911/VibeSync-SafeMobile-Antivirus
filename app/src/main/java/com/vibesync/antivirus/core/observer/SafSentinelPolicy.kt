@@ -25,14 +25,11 @@ internal object SafSentinelPolicy {
         val name = displayName?.trim().orEmpty()
         if (name.isEmpty() || name.startsWith(".")) return false
         val lower = name.lowercase(Locale.ROOT)
-        return temporarySuffixes.none(lower::endsWith)
+        return temporarySuffixes.none { suffix -> lower.endsWith(suffix) }
     }
 
-    fun isCandidate(displayName: String?): Boolean {
-        if (!shouldVisitName(displayName)) return false
-        val lower = displayName!!.lowercase(Locale.ROOT)
-        return lower.endsWith(".apk") || lower.endsWith(".exe")
-    }
+    /** Keeps the sentinel's existing all-file coverage while filtering hidden/partial names. */
+    fun isCandidate(displayName: String?): Boolean = shouldVisitName(displayName)
 
     fun fingerprint(
         uri: Uri,
