@@ -214,10 +214,10 @@ class StorageSentinelService : Service() {
     destroyed = true
     mainHandler.removeCallbacks(pendingDebouncedSweep)
     synchronized(observerLock) {
-        if (observedTreeUris.isNotEmpty()) {
+        if (configuredTreeUris.isNotEmpty()) {
             runCatching { contentResolver.unregisterContentObserver(treeObserver) }
         }
-        observedTreeUris = emptySet()
+        configuredTreeUris = emptySet()
     }
     processedDocuments.clear()
     scope.cancel()
