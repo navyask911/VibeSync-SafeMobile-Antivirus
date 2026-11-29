@@ -223,7 +223,7 @@ internal object BinaryAndroidManifest {
         val actions = mutableSetOf<String>()
         val components = mutableSetOf<String>()
         var manifestPackage = ""
-        val componentTags = setOf("activity", "activity-alias", "service", "receiver", "provider")
+        val componentTags = setOf("application", "activity", "activity-alias", "service", "receiver", "provider")
         var elements = 0
         while (offset + 8 <= bytes.size) {
             val type = u16(b, offset)
