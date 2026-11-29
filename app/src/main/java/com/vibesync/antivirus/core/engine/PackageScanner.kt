@@ -15,6 +15,7 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import android.os.Build
 import android.util.Log
+import com.vibesync.antivirus.BuildConfig
 import com.vibesync.antivirus.R
 import com.vibesync.antivirus.core.locale.UiText
 import com.vibesync.antivirus.core.locale.SecurityText
@@ -274,7 +275,7 @@ class PackageScanner(
  private suspend fun runMachineLearning(apks: List<File>): Float? {
   val extraction = drebinFeatureExtractor.extractFeaturesAsync(apks)
   if (extraction is com.vibesync.antivirus.core.engine.DrebinApkExtractor.Outcome.Unscannable) {
-   Log.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${apks.size}")
+   if (BuildConfig.DEBUG) Log.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${apks.size}")
   }
   // Typed inference accepts only complete extraction results; a genuine parsed
   // all-zero vector remains valid and is not confused with an extraction failure.
@@ -292,7 +293,7 @@ class PackageScanner(
   }
   return packages.asSequence().filter { info ->
    val appInfo = info.applicationInfo ?: run {
-    Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
+    if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
     return@filter false
    }
       val flags = appInfo.flags
@@ -304,12 +305,12 @@ class PackageScanner(
      TrustedPackageWhitelist.hasSystemFlags(flags) -> "inventory_system_flags"
      else -> "inventory_not_user_installed"
     }
-    Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason flags=$flags userId=$userId source=user_apps_inventory")
+    if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason flags=$flags userId=$userId source=user_apps_inventory")
    }
    included
   }.mapNotNull { info ->
    val appInfo = info.applicationInfo ?: run {
-    Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
+    if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
     return@mapNotNull null
    }
    val label = try {
@@ -387,7 +388,7 @@ class PackageScanner(
   diagnostics.setTotal(enumeratedTotal)
   try { dao.updateScanSessionInventory(scanSessionId, enumeratedTotal, all.size, diagnostics.skipped) }
   catch (error: Exception) { diagnostics.fail("*", "inventory_persist", error) }
-  Log.i("ScanDebug", "pkg_inventory enumerated=$enumeratedTotal eligible=${all.size} excluded=${diagnostics.skipped} userId=${diagnostics.userId}")
+  if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_inventory enumerated=$enumeratedTotal eligible=${all.size} excluded=${diagnostics.skipped} userId=${diagnostics.userId}")
 
   val completed = all.count { it in completedPackageNames }
   // Resumed rows already exist in the Room session; count them as published,
@@ -411,7 +412,7 @@ class PackageScanner(
   }
   val results = try {
    pending.map { packageName ->
-    Log.d("ScanDebug", "Starting scan for package: $packageName")
+    if (BuildConfig.DEBUG) Log.d("ScanDebug", "Starting scan for package: $packageName")
     async(Dispatchers.IO) {
      var stage = "resolve"
      diagnostics.iconNotApplicable(packageName)
@@ -528,7 +529,7 @@ class PackageScanner(
     TrustedPackageWhitelist.hasSystemFlags(appInfo.flags) -> "system_or_updated_system_app"
     else -> "not_user_installed"
    }
-   Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason source=direct_installed_scan")
+   if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason source=direct_installed_scan")
    return null
   }
   if (trustedAppStore.isTrusted(name)) return trustedResult(name, scanSessionId, System.nanoTime())
@@ -832,7 +833,7 @@ class PackageScanner(
   if (cached?.verdict == ScanVerdict.NOT_SCANNED.name) {
    try {
     dao.deleteAppScanCache(info.packageName)
-    Log.i("ScanDebug", "pkg_cache_bypass pkg=${info.packageName} reason=legacy_not_scanned_cache_removed userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
+    if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_cache_bypass pkg=${info.packageName} reason=legacy_not_scanned_cache_removed userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
    } catch (cancelled: CancellationException) {
     throw cancelled
    } catch (error: Exception) {
@@ -850,7 +851,7 @@ class PackageScanner(
     null
    }
    if (cachedVerdict != null && AppScanCachePolicy.canReuse(cachedVerdict)) {
-    Log.i("ScanDebug", "pkg_cache_hit pkg=${info.packageName} verdict=$cachedVerdict reason=unchanged_apk userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
+    if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_cache_hit pkg=${info.packageName} verdict=$cachedVerdict reason=unchanged_apk userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
     val label = loadPackageLabelOrFallback(info, diagnostics, stageCallback)
     val cachedResult = ScanResult(
      packageOrPath = info.packageName, displayName = label,
@@ -901,7 +902,7 @@ class PackageScanner(
   } else if (!cacheProfileReady) {
    Log.w("ScanDebug", "pkg_cache_bypass pkg=${info.packageName} reason=cache_profile_invalidation_unavailable")
   } else if (finalResult.verdict == ScanVerdict.NOT_SCANNED) {
-   Log.i("ScanDebug", "pkg_retry_required pkg=${info.packageName} reason=incomplete_analysis_not_cached userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
+   if (BuildConfig.DEBUG) Log.i("ScanDebug", "pkg_retry_required pkg=${info.packageName} reason=incomplete_analysis_not_cached userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
   }
   return finalResult
  }
@@ -1126,7 +1127,7 @@ class PackageScanner(
   onStageChange("ml")
   val installedApkFiles = resolveDrebinApkComponents(info)
   if (installedApkFiles == null) {
-   Log.i("ScanDebug", "ml_skip reason=INSTALLED_COMPONENT_METADATA_UNAVAILABLE")
+   if (BuildConfig.DEBUG) Log.i("ScanDebug", "ml_skip reason=INSTALLED_COMPONENT_METADATA_UNAVAILABLE")
   }
   val mlProbability = if (
    isProtectedPlatformPackage(info.packageName, appInfo, diagnostics) || installedApkFiles == null
@@ -1566,16 +1567,18 @@ class PackageScanner(
    Log.w("ScanDebug", "pkg_meta_read_failed pkg=${info.packageName} field=apkBytes userId=${diagnostics.userId}", error)
    -1L
   }
-  Log.i(
-   "ScanDebug",
-   "pkg_meta pkg=${info.packageName} userId=${diagnostics.userId}" +
-    " system=${flags and ApplicationInfo.FLAG_SYSTEM != 0}" +
-    " updatedSystem=${flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0}" +
-    " external=${flags and ApplicationInfo.FLAG_EXTERNAL_STORAGE != 0}" +
-    " archivedQuery=$archivedQuery" +
-    " splitCount=$splitCount" +
-    " apkBytesIncludingSplits=$apkBytes"
-  )
+  if (BuildConfig.DEBUG) {
+   Log.d(
+    "ScanDebug",
+    "pkg_meta pkg=${info.packageName} userId=${diagnostics.userId}" +
+     " system=${flags and ApplicationInfo.FLAG_SYSTEM != 0}" +
+     " updatedSystem=${flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0}" +
+     " external=${flags and ApplicationInfo.FLAG_EXTERNAL_STORAGE != 0}" +
+     " archivedQuery=$archivedQuery" +
+     " splitCount=$splitCount" +
+     " apkBytesIncludingSplits=$apkBytes"
+   )
+  }
  }
 
  private fun loadPackageLabelOrFallback(
