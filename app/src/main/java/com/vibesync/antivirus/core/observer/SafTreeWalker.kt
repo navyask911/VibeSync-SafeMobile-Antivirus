@@ -11,7 +11,7 @@ import java.util.ArrayDeque
 object SafTreeWalker {
     private const val MAX_DIRECTORY_VISITS = 10_000
 
-    fun files(
+    internal fun files(
         context: Context,
         roots: List<Uri>,
         maxDepth: Int = 10,
