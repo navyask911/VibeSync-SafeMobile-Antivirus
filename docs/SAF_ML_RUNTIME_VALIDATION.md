@@ -23,6 +23,27 @@ The PR Android CI also builds the Feed/Offline release variants, checks 16 KB al
 
 Enable the SAF sentinel only after the user has granted the specific Downloads tree. Keep the service enabled and screen state/battery conditions fixed during measurements. Collect a baseline before the code change and repeat after installation:
 
+## Supplied physical test phones
+
+The two reported devices can be addressed directly. First confirm their current API values; do not assume the OS build stayed the same:
+
+~~~powershell
+$Devices = @(
+    [pscustomobject]@{ Serial = "7200e8d4"; Label = "android12-device" },
+    [pscustomobject]@{ Serial = "b927f2ec"; Label = "android15-device" }
+)
+foreach ($Device in $Devices) {
+    adb.exe -s $Device.Serial get-state
+    $Api = (& adb.exe -s $Device.Serial shell getprop ro.build.version.sdk).Trim()
+    $Maker = (& adb.exe -s $Device.Serial shell getprop ro.product.manufacturer).Trim()
+    $Model = (& adb.exe -s $Device.Serial shell getprop ro.product.model).Trim()
+    "$($Device.Serial) API=$Api maker=$Maker model=$Model"
+}
+~~~
+
+Keep those results with each test run. The Android 12 device is expected to report API 31 and the Android 15 device API 35; the commands above are authoritative for the actual connected build. Use these two to reproduce the reported SAF behavior, then add API 26, 33/34 and 36 physical devices for a broader support matrix if available.
+
+
 ~~~powershell
 $Serial = "REPLACE_WITH_ADB_SERIAL"
 $Package = "com.vibesync.antivirus"
