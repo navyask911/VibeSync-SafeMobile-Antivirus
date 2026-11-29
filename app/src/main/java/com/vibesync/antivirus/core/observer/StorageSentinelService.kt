@@ -199,6 +199,19 @@ class StorageSentinelService : Service() {
                     )
                 )
             }
+            else -> {
+                val roots = StorageAccessPreferences.accessibleTreeUris(this)
+                processedDirectories.clear()
+                scanDocuments(
+                    SafTreeWalker.files(
+                        context = this,
+                        roots = roots,
+                        maxFiles = MAX_MONITORED_FILES,
+                        skipHiddenEntries = true,
+                        directoryCache = processedDirectories
+                    )
+                )
+            }
         }
     }
 
