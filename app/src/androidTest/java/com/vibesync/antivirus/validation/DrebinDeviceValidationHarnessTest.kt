@@ -530,8 +530,9 @@ class DrebinDeviceValidationHarnessTest {
 
     private fun createBinaryManifestFixture(): ByteArray {
         val strings = listOf(
-            "uses-permission", "action", "name",
-            "android.permission.INTERNET", "android.intent.action.BOOT_COMPLETED",
+            "manifest", "uses-permission", "action", "package",
+            "com.example.sample", "name", "android.permission.INTERNET",
+            "android.intent.action.BOOT_COMPLETED", "service", ".ProbeService",
         )
         val stringData = ByteArrayOutputStream()
         val offsets = mutableListOf<Int>()
@@ -563,7 +564,7 @@ class DrebinDeviceValidationHarnessTest {
         offsets.forEach { pool.putInt(it) }
         pool.put(stringData.toByteArray())
 
-        fun startElement(tagIndex: Int, valueIndex: Int): ByteArray {
+        fun startElement(tagIndex: Int, attributeNameIndex: Int, valueIndex: Int): ByteArray {
             val nodeSize = 56
             val node = ByteBuffer.allocate(nodeSize).order(ByteOrder.LITTLE_ENDIAN)
             node.putShort(0x0102.toShort())
@@ -580,7 +581,7 @@ class DrebinDeviceValidationHarnessTest {
             node.putShort(0.toShort())
             node.putShort(0)
             node.putInt(-1)
-            node.putInt(2) // attribute name "name"
+            node.putInt(attributeNameIndex)
             node.putInt(valueIndex)
             node.putShort(8.toShort())
             node.put(0.toByte())
@@ -589,9 +590,11 @@ class DrebinDeviceValidationHarnessTest {
             return node.array()
         }
 
-        val permission = startElement(0, 3)
-        val action = startElement(1, 4)
-        val totalSize = 8 + poolSize + permission.size + action.size
+        val manifest = startElement(0, 3, 4)
+        val permission = startElement(1, 5, 6)
+        val action = startElement(2, 5, 7)
+        val service = startElement(8, 5, 9)
+        val totalSize = 8 + poolSize + manifest.size + permission.size + action.size + service.size
         val rootHeader = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putShort(0x0003.toShort())
             .putShort(8.toShort())
@@ -599,7 +602,7 @@ class DrebinDeviceValidationHarnessTest {
             .array()
         return ByteArray(totalSize).also { output ->
             var offset = 0
-            listOf(rootHeader, pool.array(), permission, action).forEach { chunk ->
+            listOf(rootHeader, pool.array(), manifest, permission, action, service).forEach { chunk ->
                 chunk.copyInto(output, offset)
                 offset += chunk.size
             }
