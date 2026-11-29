@@ -1,5 +1,7 @@
 package com.vibesync.antivirus.core.observer
 
+import com.vibesync.antivirus.core.logging.ScanDebugLog
+
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -33,7 +35,7 @@ object SafTreeWalker {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Log.e("ScanDebug", "Unable to open selected SAF root: " + uri, error)
+                ScanDebugLog.e("ScanDebug", "Unable to open selected SAF root: " + uri, error)
             }
         }
 
@@ -50,7 +52,7 @@ object SafTreeWalker {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Log.e("ScanDebug", "Unable to enumerate selected SAF directory: " + directoryKey, error)
+                ScanDebugLog.e("ScanDebug", "Unable to enumerate selected SAF directory: " + directoryKey, error)
                 emptyArray()
             }
 
@@ -80,12 +82,11 @@ object SafTreeWalker {
                 } catch (error: Exception) {
                     val failedUri = runCatching { child.uri }.getOrNull()
                     if (failedUri != null) onFileError(failedUri, error)
-                    else Log.e("ScanDebug", "Skipping an SAF entry whose URI could not be read.", error)
+                    else ScanDebugLog.e("ScanDebug", "Skipping an SAF entry whose URI could not be read.", error)
                 }
             }
         }
-        Log.d(
-            "ScanDebug",
+        ScanDebugLog.d("ScanDebug",
             "saf_inventory roots=${uniqueRoots.size} duplicateRoots=${roots.size - uniqueRoots.size} " +
                 "directories=${visitedDirectories.size} duplicateDirectories=$duplicateDirectoryCount " +
                 "files=${visitedFiles.size} duplicateFiles=$duplicateFileCount unreadable=$unreadableFileCount"
