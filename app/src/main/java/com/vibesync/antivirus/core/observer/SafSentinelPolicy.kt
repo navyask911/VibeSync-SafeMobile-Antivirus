@@ -71,11 +71,16 @@ internal class SafDocumentScanCache(
     }
 
     @Synchronized
-    fun shouldScan(fingerprint: SafDocumentFingerprint): Boolean =
-        processed[fingerprint.documentId] != fingerprint
+    fun shouldScan(fingerprint: SafDocumentFingerprint): Boolean {
+        // Some document providers report no mtime and no size. Do not permanently
+        // cache such entries; observer events and the 30-minute fallback can retry them.
+        if (fingerprint.lastModified <= 0L && fingerprint.size <= 0L) return true
+        return processed[fingerprint.documentId] != fingerprint
+    }
 
     @Synchronized
     fun markScanned(fingerprint: SafDocumentFingerprint) {
+        if (fingerprint.lastModified <= 0L && fingerprint.size <= 0L) return
         processed.remove(fingerprint.documentId)
         processed[fingerprint.documentId] = fingerprint
         while (processed.size > maxEntries) {
