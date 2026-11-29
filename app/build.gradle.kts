@@ -102,6 +102,10 @@ android {
   }
  }
  buildFeatures { compose = true; buildConfig = true }
+ // The TFLite Interpreter maps the verified FlatBuffer directly from the APK asset.
+ androidResources {
+  noCompress += "tflite"
+ }
  compileOptions {
   sourceCompatibility = JavaVersion.VERSION_17
   targetCompatibility = JavaVersion.VERSION_17
