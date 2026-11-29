@@ -53,9 +53,10 @@ class StorageSentinelService : Service() {
         }
 
         override fun onChange(selfChange: Boolean, uri: Uri?) {
-            val changedDocumentId = uri?.let(SafSentinelPolicy::documentId)
-            if (changedDocumentId != null) processed.invalidateDocument(changedDocumentId)
-            else processed.clear()
+            uri?.let(SafSentinelPolicy::documentId)?.let(processed::invalidateDocument)
+            // Providers that omit the changed URI do not invalidate the entire cache:
+            // changed size/mtime is still detected during the sweep, while unchanged
+            // siblings remain deduplicated.
             scheduleDebouncedSweep()
         }
     }
