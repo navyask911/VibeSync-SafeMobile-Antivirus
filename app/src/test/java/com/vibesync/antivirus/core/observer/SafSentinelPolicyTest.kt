@@ -78,6 +78,18 @@ class SafSentinelPolicyTest {
     }
 
     @Test
+    fun documentsWithoutProviderTimestampOrSizeAreNotPermanentlyCached() {
+        val cache = SafDocumentScanCache()
+        val fingerprint = SafDocumentFingerprint("external:Download/app.apk", 0L, 0L)
+
+        assertTrue(cache.shouldScan(fingerprint))
+        cache.markScanned(fingerprint)
+        assertTrue("Providers with no metadata must be retried on later reconciliation sweeps.",
+            cache.shouldScan(fingerprint))
+        assertEquals(0, cache.size())
+    }
+
+    @Test
     fun cacheRemainsBounded() {
         val cache = SafDocumentScanCache(maxEntries = 2)
         repeat(3) { index ->
