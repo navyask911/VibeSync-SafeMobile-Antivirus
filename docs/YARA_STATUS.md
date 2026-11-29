@@ -1,40 +1,31 @@
-# YARA-compatible DEX subset — current status
+# YARA-X status and rule provenance
 
-**Active (limited) when and only when all bundled assets parse successfully.**
-At startup SafeMobile loads `app/src/main/assets/yara/safemobile_android_dex.yar`
-from its signed APK. Any missing, oversize, malformed, unsupported or duplicate
-rule disables the entire pack. No runtime-generated or downloaded rules are
-executed. The detection-capabilities UI displays the rule count (five in this
-version), current status and per-scan match count.
+**Production package-scan path: WIRED.** PackageScanner uses the native YARA-X scanner (Compiler -> Rules -> Scanner) for APK DEX/component content. The production scanner compiles the generated compressed asset at:
 
-The Kotlin engine is deliberately **not** libyara/full YARA. Implemented syntax:
-`rule NAME { meta: ... strings: ... condition: ... }` with bounded metadata,
-case-sensitive ASCII literal strings only, references like `$marker`, `and`,
-`or`, and parentheses. No regex, hexadecimal/wildcard patterns, wide strings,
-modules, imports, numeric functions, offsets, repeats, counting operators, nocase,
-private/global rules or generated executable code. Unsupported content fails closed
-at pack load rather than being silently ignored.
+- Source reviewed in: app/src/main/raw_assets/yara/safemobile_android_dex.yar
+- Packaged asset: assets/yara/safemobile_android_dex.yar.dat
+- Packaging: packageProtectedSecurityAssets GZIP-compresses the raw source during the Android build.
+- Runtime: YaraRuleManager GZIP-decodes this asset, validates UTF-8 and size, and compiles it once per process.
+- The obsolete yara_rules/placeholder.yar is not loaded and has been removed.
 
-An APK is hashed and inspected using the existing static pipeline. Extracted
-`classes.dex`, `classes2.dex`, etc are ZIP-bounded to 16 MiB per entry and
-24 MiB total and inspected on the repository's I/O scan dispatcher.
-Rule matches include name, severity, MITRE identifier, matched authored string
-patterns and DEX filename. Findings are **advisory / SUSPICIOUS**, not THREAT
-unless independent verified malware indicators justify that classification.
-Missing, malformed and omitted DEX content must not be called safe.
+The shipped bundle currently contains five DEX-focused advisory heuristics adapted from the MIT-licensed Takopii detection rules (source revision documented in NOTICE and docs/THIRD_PARTY_LICENSES.md). Each rule sets metadata classification=suspicious and a low/medium/high severity. A YARA heuristic alone contributes SUSPICIOUS, not a definitive THREAT. YARA plus ML probability >= 0.85 can contribute an ENSEMBLE THREAT under ThreatEnsembleEvaluator; exact hash and conclusive signals retain precedence.
 
-Rules: source [Takopii detection corpus](https://github.com/F2u0a0d3/takopii/tree/2e539dc150228a06cc983c33367b06d605c12a85/detection/yara),
-revision `2e539dc150228a06cc983c33367b06d605c12a85`,
-Copyright (c) 2026 Takopii Project Contributors, MIT. Five adaptations
-cover multi-vector overlays, reflective dynamic DEX loading, RAT capability
-combination, authenticator targeting and dropper fetch patterns. Original
-ZIP-header conditions were removed for extracted DEX inputs. See NOTICE for
-complete MIT permission/warranty text. No GPL/AGPL patterns are included.
+## Runtime limits and evidence
 
-Existing `YaraRuleImportStore` persists user-selected `.yar` under
-`noBackupFilesDir/yara-rules/pending`, max 2 MiB, review-only. Imported files
-are not loaded, compiled or scanned. Bundled assets are authenticated as part
-of Android's APK signing chain; there is no separate, independently signed
-hot-update rule protocol or owner-approved external feed. A new bundle requires
-a normal signed app release. This is **not** a substitute for a verified native
-YARA engine, unpacking, real malware test corpora or measured accuracy.
+- Native YARA-X rules parse and execute locally; no network access is performed.
+- APK ZIP/DEX extraction is bounded and runs on scan dispatchers.
+- Missing or invalid rule assets, parser/compile errors, native library failures and scan errors are represented as DISABLED or NOT_SCANNED, never silently treated as a clean match.
+- The synthetic DEX instrumentation test exercises the compressed production asset via YaraScanner.scanComponent and verifies a suspicious result.
+- Five heuristic rules are not a broad or independently validated malware signature corpus. TPR, FPR, precision, recall and family coverage are NOT MEASURED without authorized APK corpora and physical-device runs.
+
+## Other YARA-related paths
+
+BundledYaraEngine remains a legacy local capability/smoke-test path and also reads the compressed raw asset. It is not the YARA-X compiler used by PackageScanner.
+
+User-selected YARA imports are stored under app-private no-backup storage as PENDING / NOT EXECUTED. Imported text is not loaded into the production scanner or executed. Bundled rules are authenticated as part of the signed APK; there is no separate hot-update rule feed.
+
+## Provenance
+
+The five bundled rules are adapted from MIT-licensed Takopii rules (banker-shape, dynamic DEX loader anti-forensics, RAT capability combination, TOTP scraping and dropper configuration patterns). Preserve MIT attribution and warranty text in NOTICE and docs/THIRD_PARTY_LICENSES.md. These are heuristic behavior patterns, not verified family-specific signatures.
+
+The offline definition bundle is separately packaged as assets/offline-threat-definitions.json.dat; its current raw content is the EICAR test SHA-256 fixture. The mock HSB bundle is separately packaged as assets/signatures/mock_signatures.hsb.dat and is also a single EICAR fixture. Neither is a representative production threat database. A signed production hash database is a distinct data source and must be evaluated independently.
