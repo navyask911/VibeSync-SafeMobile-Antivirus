@@ -45,7 +45,7 @@ internal object DrebinFeatureContract {
 
     fun featureIndexMap(schema: List<String>): Map<String, Int> {
         require(schema.size == COUNT) { "Drebin schema must contain exactly $COUNT features" }
-        require(schema.all(String::isNotBlank)) { "Drebin schema feature names must be non-empty" }
+        require(schema.all { it.isNotBlank() }) { "Drebin schema feature names must be non-empty" }
         require(schema.distinct().size == COUNT) { "Drebin schema feature names must be unique" }
         return schema.mapIndexed { index, feature -> feature to index }.toMap()
             .also { index ->
@@ -58,8 +58,20 @@ internal object DrebinFeatureContract {
     fun loadFeatureIndexMap(assets: AssetManager): Map<String, Int>? =
         loadSchema(assets)?.let { schema -> runCatching { featureIndexMap(schema) }.getOrNull() }
 
-    fun vector(schema: List<String>, observed: Observed): FloatArray {
-        require(schema.size == COUNT && schema.distinct().size == COUNT)
+    fun vector(schema: List<String>, observed: Observed): FloatArray =
+        vector(featureIndexMap(schema), observed)
+
+    /** Maps each named schema feature into its exact model input slot. */
+    fun vector(schemaIndex: Map<String, Int>, observed: Observed): FloatArray {
+        require(schemaIndex.size == COUNT)
+        require(schemaIndex.values.toSet() == (0 until COUNT).toSet())
+        val namesByIndex = Array(COUNT) { "" }
+        schemaIndex.forEach { (name, index) ->
+            require(name.isNotBlank())
+            require(namesByIndex[index].isEmpty()) { "Duplicate feature index: $index" }
+            namesByIndex[index] = name
+        }
+        require(namesByIndex.all { it.isNotBlank() })
         val permissions = observed.permissions.mapNotNull { full ->
             when {
                 full.startsWith("android.permission.") -> full.removePrefix("android.permission.")
@@ -79,7 +91,7 @@ internal object DrebinFeatureContract {
             }
         }
         return FloatArray(COUNT) { index ->
-            val feature = schema[index]
+            val feature = namesByIndex[index]
             val found = when {
                 feature.isNotBlank() && feature.all { it.isUpperCase() || it.isDigit() || it == '_' } ->
                     feature in permissions
