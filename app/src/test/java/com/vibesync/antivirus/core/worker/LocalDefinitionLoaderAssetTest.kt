@@ -44,12 +44,13 @@ class LocalDefinitionLoaderAssetTest {
     @Test
     fun malformedGzipDoesNotSilentlyFallBackToUncompressedAsset() {
         val opened = mutableListOf<String>()
-        val stream = LocalDefinitionLoader.openBundledAsset({ name ->
-            opened += name
-            if (name.endsWith(".dat")) ByteArrayInputStream("not-gzip".toByteArray())
-            else ByteArrayInputStream("plain".toByteArray())
-        }, "offline-threat-definitions.json")
-        assertTrue(runCatching { stream.use { it.readBytes() } }.isFailure)
+        assertTrue(runCatching {
+            LocalDefinitionLoader.openBundledAsset({ name ->
+                opened += name
+                if (name.endsWith(".dat")) ByteArrayInputStream("not-gzip".toByteArray())
+                else ByteArrayInputStream("plain".toByteArray())
+            }, "offline-threat-definitions.json").use { it.readBytes() }
+        }.isFailure)
         assertEquals(listOf("offline-threat-definitions.json.dat"), opened)
     }
 }
