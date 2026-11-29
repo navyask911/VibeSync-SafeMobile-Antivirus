@@ -14,6 +14,29 @@ class DrebinFeatureContractTest {
         this[141] = "/system/bin"
     }
 
+    @Test fun schemaNameIndexMapPreservesAll215Indices() {
+        val index = names.mapIndexed { position, feature -> feature to position }.toMap()
+        assertEquals(215, index.size)
+        assertEquals(6, index["SEND_SMS"])
+        assertEquals(25, index["android.intent.action.BOOT_COMPLETED"])
+        assertEquals(128, index["Runtime.exec"])
+        assertEquals((0 until 215).toSet(), index.values.toSet())
+    }
+
+    @Test fun manifestComponentsAreIncludedAsClassSignals() {
+        val componentClass = "com.example.sample.ProbeService"
+        val signals = DrebinFeatureContract.Observed(
+            permissions = emptySet(),
+            actions = emptySet(),
+            classes = setOf(componentClass),
+            calls = emptySet(),
+            callbacks = emptySet(),
+            literals = emptySet()
+        )
+        val schema = names.toMutableList().apply { this[44] = componentClass }
+        assertEquals(1f, DrebinFeatureContract.vector(schema, signals)[44])
+    }
+
     @Test fun schemaOrderMatchesExactPositionsWithoutNameSubstringMatching() {
         val signals = DrebinFeatureContract.Observed(
             permissions = setOf("android.permission.SEND_SMS", "android.permission.READ_SMS"),
