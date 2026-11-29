@@ -1,9 +1,11 @@
 # Detection metrics
 
-**Status:** NOT MEASURED — there is no legally verified, labeled APK malware test corpus and no >=1,000-sample benign APK corpus available as an approved local CI fixture. The checked-in research dataset is a hash manifest, not an APK binary corpus. CI must not invent effectiveness values from the EICAR test marker.
+**Runtime status:** TFLite Drebin-215 inference and the bundled YARA-X DEX heuristic rules are wired into the on-device package scan path. Runtime availability is not classifier validation or an efficacy claim. The baseline model remains labelled research_candidate; no independent real-APK parity or representative physical-device validation has been approved.
 
-Last documentation review: 2026-10-24.
-Code snapshot reviewed: `470f9de208b3c4a26e551921356ca3c75d96a2ff` (Phase C static-analysis head at the time this document was first prepared). This is a code-review reference, not a benchmark run.
+**Empirical effectiveness status:** NOT MEASURED for a validated production corpus. There is no approved, independently adjudicated malware APK split and no >=1,000-sample benign APK corpus for a product-level TPR/FPR claim. The checked-in research dataset is a hash manifest, not an APK binary corpus. CI must not infer effectiveness values from EICAR or synthetic parser fixtures.
+
+Last documentation review: 2026-11-29.
+Code snapshot: updated by validation branch fix/2026-11-29-saf-sentinel-ml-runtime; this is a code-review reference, not a benchmark run.
 
 | Metric | Value | Reason / interpretation |
 |---|---|---|
@@ -12,9 +14,22 @@ Code snapshot reviewed: `470f9de208b3c4a26e551921356ca3c75d96a2ff` (Phase C stat
 | Precision | NOT MEASURED | No paired labeled malware/benign end-to-end corpus run. |
 | Per-sample latency | NOT MEASURED | The Phase F harness and reference emulator run have not completed. |
 | Peak RSS / additional ML memory | NOT MEASURED | No full-corpus run and no ML model is shipped. |
-| TFLite accuracy / TPR / FPR / precision / recall | NOT MEASURED | ML engine is DISABLED; no validated model is loaded. |
-| YARA TPR / FPR | NOT MEASURED | YARA engine and production rule set are DISABLED. |
-| Signed hash database TPR / FPR | NOT MEASURED | Matcher implementation exists, but it is DISABLED until trusted signing configuration and a vetted production signature set are provisioned. |
+| TFLite runtime | WIRED — RESEARCH CANDIDATE | PackageScanner extracts the ordered 215-bit Drebin vector, runs the SHA-256-pinned baseline TFLite model, retains a mapped Interpreter, and attaches the bounded probability to ScanResult / RiskReport. Production validation remains closed. |
+| TFLite accuracy / TPR / FPR / precision / recall | NOT MEASURED | The model's historical fixed holdout result is not an app-parity or contemporary APK efficacy measurement. No real paired APK corpus or representative physical-device validation has been approved. |
+| YARA-X runtime | WIRED — REVIEW HEURISTICS | PackageScanner uses the bundled, GZIP-protected DEX rule pack generated from the reviewed MIT-licensed source. Matches are advisory/suspicious heuristics; they are not individually declared confirmed malware. |
+| YARA TPR / FPR | NOT MEASURED | Rule loading and synthetic smoke tests prove wiring only; no independently labelled product corpus measurement is available. |
+| Bundled hash signatures | TEST FIXTURE ONLY | The bundled legacy HSB contains the EICAR test digest; it is not a representative production malware signature corpus. The app can separately restore an authenticated signed hash database when provisioned. |
+| Signed hash database TPR / FPR | NOT MEASURED | No representative independently labelled corpus measurement is available; provisioning and activation of a verified signed database is separate from this runtime wiring. |
+
+## Runtime wiring and verdict policy
+
+- Model asset: build-time download of immutable v1.0.1-model, 18,584 bytes, SHA-256 8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061; schema SHA-256 ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac; tensor contract [1,215] FLOAT32 -> [1,1] FLOAT32. The asset is memory-mapped and the Interpreter is reused by the package scanner.
+- ML probability threshold: 0.50 raises an advisory SUSPICIOUS result. A score of 0.85 or greater can contribute to THREAT only with qualifying YARA corroboration. ML-only scores remain advisory while independent extractor parity and physical-device validation remain incomplete.
+- YARA-X compiles assets/yara/safemobile_android_dex.yar.dat, the compressed copy of the reviewed DEX rule source. The former placeholder YARA-X rule is not shipped as an active rule. The rule pack is a constrained heuristic set, not a broad malware signature database.
+- Bundled offline threat definitions are loaded from the generated GZIP asset offline-threat-definitions.json.dat; plain JSON is used only as a compatibility fallback when the compressed asset is absent.
+- All inference and rule evaluation are on-device and offline. No new background telemetry or passive contribution path is introduced.
+
+The historical docs/BENCHMARK_REPORT.md is a separate recorded run. It reported zero ML samples scored; these code/runtime changes do not retroactively change that benchmark or authorize replacing its measurements. Re-run the offline benchmark harness on the exact build/device/corpus before publishing any new metric.
 
 ## Benchmark provenance
 
