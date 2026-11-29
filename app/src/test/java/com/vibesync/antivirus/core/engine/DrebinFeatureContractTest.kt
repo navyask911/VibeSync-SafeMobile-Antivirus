@@ -24,7 +24,7 @@ class DrebinFeatureContractTest {
     }
 
     @Test fun manifestComponentsAreIncludedAsClassSignals() {
-        val componentClass = "com.example.sample.ProbeService"
+        val componentClass = "com.example.sample.DexClassLoader"
         val signals = DrebinFeatureContract.Observed(
             permissions = emptySet(),
             actions = emptySet(),
@@ -33,7 +33,7 @@ class DrebinFeatureContractTest {
             callbacks = emptySet(),
             literals = emptySet()
         )
-        val schema = names.toMutableList().apply { this[44] = componentClass }
+        val schema = names.toMutableList().apply { this[44] = "DexClassLoader" }
         assertEquals(1f, DrebinFeatureContract.vector(schema, signals)[44])
     }
 
