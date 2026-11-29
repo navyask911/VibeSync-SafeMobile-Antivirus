@@ -1,8 +1,31 @@
-# SafeMobile bundled DEX rule subset
+# YARA-X status and rule provenance
 
-This is a reviewed, locally shipped **limited YARA-compatible subset**, not libyara and not full YARA execution.
-Only ASCII literal strings and explicitly referenced AND/OR/parenthesized boolean conditions are supported. No regex, byte masks, wildcards, modules, imports, numerical expressions, wide/nocase modifiers, user rule activation, unpacking, or emulation. The loader rejects all unsupported syntax for the entire pack and disables the capability. DEX input is bounded to 16 MiB per entry, and existing APK archive extraction limits remain in force.
+**Production package-scan path: WIRED.** PackageScanner uses the native YARA-X scanner (Compiler -> Rules -> Scanner) for APK DEX/component content. The production scanner compiles the generated compressed asset at:
 
-The bundled `safemobile_android_dex.yar` is adapted from MIT-licensed Takopii detection rules (source: https://github.com/F2u0a0d3/takopii/tree/master/detection/yara). Specifically adapted from banker-shape.yar, dcl-antiforensics.yar, rat-capabilities.yar and dropper.yar. Original APK ZIP header conditions were removed to target already-extracted DEX; some original conditions were narrowed/recast for the supported grammar. These are behavioral **heuristics**, not verified family-specific detections. Source authors: Takopii Framework / Takopii Project Contributors (2026), MIT. Preserve upstream attribution and MIT notice in docs/THIRD_PARTY_LICENSES.md and NOTICE.
+- Source reviewed in: app/src/main/raw_assets/yara/safemobile_android_dex.yar
+- Packaged asset: assets/yara/safemobile_android_dex.yar.dat
+- Packaging: packageProtectedSecurityAssets GZIP-compresses the raw source during the Android build.
+- Runtime: YaraRuleManager GZIP-decodes this asset, validates UTF-8 and size, and compiles it once per process.
+- The obsolete yara_rules/placeholder.yar is not loaded and has been removed.
 
-Rules never access the network. The APK signature authenticates bundled assets; this does not implement independent signed rule updates. Pending third-party imports stay **PENDING / NOT EXECUTED**. A no-match is never proof that an APK is safe.
+The shipped bundle currently contains five DEX-focused advisory heuristics adapted from the MIT-licensed Takopii detection rules (source revision documented in NOTICE and docs/THIRD_PARTY_LICENSES.md). Each rule sets metadata classification=suspicious and a low/medium/high severity. A YARA heuristic alone contributes SUSPICIOUS, not a definitive THREAT. YARA plus ML probability >= 0.85 can contribute an ENSEMBLE THREAT under ThreatEnsembleEvaluator; exact hash and conclusive signals retain precedence.
+
+## Runtime limits and evidence
+
+- Native YARA-X rules parse and execute locally; no network access is performed.
+- APK ZIP/DEX extraction is bounded and runs on scan dispatchers.
+- Missing or invalid rule assets, parser/compile errors, native library failures and scan errors are represented as DISABLED or NOT_SCANNED, never silently treated as a clean match.
+- The synthetic DEX instrumentation test exercises the compressed production asset via YaraScanner.scanComponent and verifies a suspicious result.
+- Five heuristic rules are not a broad or independently validated malware signature corpus. TPR, FPR, precision, recall and family coverage are NOT MEASURED without authorized APK corpora and physical-device runs.
+
+## Other YARA-related paths
+
+BundledYaraEngine remains a legacy local capability/smoke-test path and also reads the compressed raw asset. It is not the YARA-X compiler used by PackageScanner.
+
+User-selected YARA imports are stored under app-private no-backup storage as PENDING / NOT EXECUTED. Imported text is not loaded into the production scanner or executed. Bundled rules are authenticated as part of the signed APK; there is no separate hot-update rule feed.
+
+## Provenance
+
+The five bundled rules are adapted from MIT-licensed Takopii rules (banker-shape, dynamic DEX loader anti-forensics, RAT capability combination, TOTP scraping and dropper configuration patterns). Preserve MIT attribution and warranty text in NOTICE and docs/THIRD_PARTY_LICENSES.md. These are heuristic behavior patterns, not verified family-specific signatures.
+
+The offline definition bundle is separately packaged as assets/offline-threat-definitions.json.dat; its current raw content is the EICAR test SHA-256 fixture. The mock HSB bundle is separately packaged as assets/signatures/mock_signatures.hsb.dat and is also a single EICAR fixture. Neither is a representative production threat database. A signed production hash database is a distinct data source and must be evaluated independently.
