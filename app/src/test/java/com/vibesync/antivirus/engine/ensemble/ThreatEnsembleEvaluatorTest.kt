@@ -117,18 +117,56 @@ class ThreatEnsembleEvaluatorTest {
     }
 
     @Test
-    fun mlProbabilityBelowPointSixFiveIsNoMatch() {
-        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.649f))
+    fun mlProbabilityBelowPointFiveIsNoMatch() {
+        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.499f))
         assertEquals(ScanVerdict.NO_MATCH, output.verdict)
         assertEquals(DetectionSource.NONE, output.detectionSource)
     }
 
     @Test
-    fun mlProbabilityAtPointSixFiveIsSuspicious() {
-        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.65f))
+    fun mlProbabilityAtPointFiveIsSuspicious() {
+        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.50f))
         assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
         assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
-        assertEquals(0.65f, output.confidence, 0.0f)
+        assertEquals(0.50f, output.confidence, 0.0f)
+    }
+
+    @Test
+    fun mlThresholdConstantsMatchTheDocumentedAdvisoryPolicy() {
+        assertEquals(0.50f, ThreatEnsembleEvaluator.ML_SUSPICIOUS_THRESHOLD, 0.0f)
+        assertEquals(0.85f, ThreatEnsembleEvaluator.ML_THREAT_THRESHOLD, 0.0f)
+    }
+
+    @Test
+    fun qualifyingYaraAndMlJustBelowThreatFloorRemainSuspicious() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(
+                verdict = ScanVerdict.SUSPICIOUS,
+                source = DetectionSource.YARA,
+                mlProbability = 0.849f,
+                yaraFindings = listOf(
+                    RiskFinding("YARAX_HIGH", RiskSeverity.HIGH, "Corroborating YARA fixture", 70)
+                )
+            )
+        )
+        assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
+        assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
+    }
+
+    @Test
+    fun qualifyingYaraAndMlAtThreatFloorProduceThreat() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(
+                verdict = ScanVerdict.SUSPICIOUS,
+                source = DetectionSource.YARA,
+                mlProbability = 0.85f,
+                yaraFindings = listOf(
+                    RiskFinding("YARAX_HIGH", RiskSeverity.HIGH, "Corroborating YARA fixture", 70)
+                )
+            )
+        )
+        assertEquals(ScanVerdict.THREAT, output.verdict)
+        assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
     }
 
     @Test
