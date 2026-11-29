@@ -43,6 +43,11 @@ internal object DrebinFeatureContract {
         }.also { require(it.distinct().size == COUNT) }
     }.getOrNull()
 
+    /** Map each canonical feature name to its exact ordered tensor index. */
+    fun loadSchemaIndex(assets: AssetManager): Map<String, Int>? =
+        loadSchema(assets)?.mapIndexed { index, feature -> feature to index }?.toMap()
+            ?.takeIf { it.size == COUNT && it.values.toSet() == (0 until COUNT).toSet() }
+
     fun vector(schema: List<String>, observed: Observed): FloatArray {
         require(schema.size == COUNT && schema.distinct().size == COUNT)
         val permissions = observed.permissions.mapNotNull { full ->
