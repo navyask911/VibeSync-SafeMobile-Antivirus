@@ -23,6 +23,23 @@ class DrebinFeatureContractTest {
         assertEquals((0 until 215).toSet(), index.values.toSet())
     }
 
+    @Test fun indexedSchemaProducesIdentical215BitVector() {
+        val signals = DrebinFeatureContract.Observed(
+            permissions = setOf("android.permission.SEND_SMS"),
+            actions = setOf("android.intent.action.BOOT_COMPLETED"),
+            classes = setOf("Ldalvik/system/DexClassLoader;"),
+            calls = setOf("Ljava/lang/Runtime;" to "exec"),
+            callbacks = setOf("onBind"),
+            literals = setOf("chmod /system/bin/sh")
+        )
+        val schemaIndex = names.mapIndexed { index, feature -> feature to index }.toMap()
+        val listVector = DrebinFeatureContract.vector(names, signals)
+        val indexedVector = DrebinFeatureContract.vector(schemaIndex, signals)
+        assertEquals(215, indexedVector.size)
+        assertArrayEquals(listVector, indexedVector, 0.0f)
+        assertEquals((0 until 215).toSet(), schemaIndex.values.toSet())
+    }
+
     @Test fun manifestComponentsAreIncludedAsClassSignals() {
         val componentClass = "com.example.sample.ServiceConnection"
         val signals = DrebinFeatureContract.Observed(
