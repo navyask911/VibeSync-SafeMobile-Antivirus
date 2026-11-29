@@ -316,7 +316,7 @@ class DrebinDeviceValidationHarnessTest {
                     require(components.count { it.first == "base" } == 1)
                     require(components.map { it.first }.distinct().size == components.size)
                     val digestInput = components.sortedBy { it.first }
-                        .joinToString(separator = "", postfix = "") { "${it.first}\\t${it.third}\\n" }
+                        .joinToString(separator = "", postfix = "") { "${it.first}\t${it.third}\n" }
                     val groupSha = sha256(digestInput.toByteArray(Charsets.UTF_8))
                     val componentRecords = JSONArray().also { array ->
                         components.sortedBy { it.first }.forEach { component ->
