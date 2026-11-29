@@ -1,4 +1,6 @@
 package com.vibesync.antivirus.core.engine
+
+import com.vibesync.antivirus.core.logging.ScanDebugLog
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -67,7 +69,7 @@ internal suspend fun publishScanResultSafely(
  publish: suspend () -> Unit,
  logFailure: (String, Throwable) -> Unit = { pkg, error ->
   val userId = android.os.Process.myUid() / 100000
-  Log.e("ScanDebug", "pkg_fail pkg=$pkg stage=publish userId=$userId", error)
+  ScanDebugLog.e("ScanDebug", "pkg_fail pkg=$pkg stage=publish userId=$userId", error)
  }
 ): Boolean {
  return try {
@@ -120,7 +122,7 @@ class PackageScanner(
     if (diagnostics != null) diagnostics.fail(name, "resolve", error)
     else {
      val userId = android.os.Process.myUid() / 100000
-     Log.e("ScanDebug", "pkg_fail pkg=$name stage=resolve userId=$userId", error)
+     ScanDebugLog.e("ScanDebug", "pkg_fail pkg=$name stage=resolve userId=$userId", error)
     }
     0
    }
@@ -274,7 +276,7 @@ class PackageScanner(
  private suspend fun runMachineLearning(apks: List<File>): Float? {
   val extraction = drebinFeatureExtractor.extractFeaturesAsync(apks)
   if (extraction is com.vibesync.antivirus.core.engine.DrebinApkExtractor.Outcome.Unscannable) {
-   Log.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${apks.size}")
+   ScanDebugLog.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${apks.size}")
   }
   // Typed inference accepts only complete extraction results; a genuine parsed
   // all-zero vector remains valid and is not confused with an extraction failure.
@@ -292,7 +294,7 @@ class PackageScanner(
   }
   return packages.asSequence().filter { info ->
    val appInfo = info.applicationInfo ?: run {
-    Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
+    ScanDebugLog.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
     return@filter false
    }
       val flags = appInfo.flags
@@ -304,24 +306,24 @@ class PackageScanner(
      TrustedPackageWhitelist.hasSystemFlags(flags) -> "inventory_system_flags"
      else -> "inventory_not_user_installed"
     }
-    Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason flags=$flags userId=$userId source=user_apps_inventory")
+    ScanDebugLog.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason flags=$flags userId=$userId source=user_apps_inventory")
    }
    included
   }.mapNotNull { info ->
    val appInfo = info.applicationInfo ?: run {
-    Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
+    ScanDebugLog.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=inventory_application_info_missing userId=$userId source=all_apps_inventory")
     return@mapNotNull null
    }
    val label = try {
     appInfo.loadLabel(pm)?.toString().orEmpty().ifBlank { info.packageName }
    } catch (error: Exception) {
-    Log.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=label userId=$userId", error)
+    ScanDebugLog.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=label userId=$userId", error)
     info.packageName
    }
    val apkSize = try {
     installedApkBytes(appInfo) ?: 0L
    } catch (error: Exception) {
-    Log.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=resolve userId=$userId", error)
+    ScanDebugLog.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=resolve userId=$userId", error)
     0L
    }
    val isSystem = appInfo.flags and
@@ -387,7 +389,7 @@ class PackageScanner(
   diagnostics.setTotal(enumeratedTotal)
   try { dao.updateScanSessionInventory(scanSessionId, enumeratedTotal, all.size, diagnostics.skipped) }
   catch (error: Exception) { diagnostics.fail("*", "inventory_persist", error) }
-  Log.i("ScanDebug", "pkg_inventory enumerated=$enumeratedTotal eligible=${all.size} excluded=${diagnostics.skipped} userId=${diagnostics.userId}")
+  ScanDebugLog.i("ScanDebug", "pkg_inventory enumerated=$enumeratedTotal eligible=${all.size} excluded=${diagnostics.skipped} userId=${diagnostics.userId}")
 
   val completed = all.count { it in completedPackageNames }
   // Resumed rows already exist in the Room session; count them as published,
@@ -405,13 +407,13 @@ class PackageScanner(
    progress(completed, all.size)
   } catch (cancelled: CancellationException) {
    if (!currentCoroutineContext().isActive) throw cancelled
-   Log.e("ScanDebug", "Initial scan progress callback cancelled.", cancelled)
+   ScanDebugLog.e("ScanDebug", "Initial scan progress callback cancelled.", cancelled)
   } catch (error: Exception) {
-   Log.e("ScanDebug", "Could not publish initial scan progress.", error)
+   ScanDebugLog.e("ScanDebug", "Could not publish initial scan progress.", error)
   }
   val results = try {
    pending.map { packageName ->
-    Log.d("ScanDebug", "Starting scan for package: $packageName")
+    ScanDebugLog.d("ScanDebug", "Starting scan for package: $packageName")
     async(Dispatchers.IO) {
      var stage = "resolve"
      diagnostics.iconNotApplicable(packageName)
@@ -429,13 +431,13 @@ class PackageScanner(
        } catch (cancelled: CancellationException) {
         if (!currentCoroutineContext().isActive) throw cancelled
         diagnostics.fail(packageName, stage, cancelled)
-        Log.e("ScanDebug", "Package scan cancelled locally: $packageName", cancelled)
+        ScanDebugLog.e("ScanDebug", "Package scan cancelled locally: $packageName", cancelled)
         result(packageName, packageName, null, null, ScanVerdict.NOT_SCANNED,
          listOf(context.getString(R.string.file_could_not_read)), start)
          .copy(packageName = packageName, scanSessionId = scanSessionId)
        } catch (error: Exception) {
         diagnostics.fail(packageName, stage, error)
-        Log.e("ScanDebug", "Package scan failed: $packageName", error)
+        ScanDebugLog.e("ScanDebug", "Package scan failed: $packageName", error)
         val failed = result(packageName, packageName, null, null, ScanVerdict.NOT_SCANNED,
          listOf(context.getString(R.string.file_could_not_read)), start)
          .copy(packageName = packageName, scanSessionId = scanSessionId)
@@ -446,13 +448,13 @@ class PackageScanner(
      } catch (cancelled: CancellationException) {
       if (!currentCoroutineContext().isActive) throw cancelled
       diagnostics.fail(packageName, stage, cancelled)
-      Log.e("ScanDebug", "Scan task cancelled before package analysis: $packageName", cancelled)
+      ScanDebugLog.e("ScanDebug", "Scan task cancelled before package analysis: $packageName", cancelled)
       result(packageName, packageName, null, null, ScanVerdict.NOT_SCANNED,
        listOf(context.getString(R.string.file_could_not_read)), System.nanoTime())
        .copy(packageName = packageName, scanSessionId = scanSessionId)
      } catch (error: Exception) {
       diagnostics.fail(packageName, stage, error)
-      Log.e("ScanDebug", "Scan task failed before package analysis: $packageName", error)
+      ScanDebugLog.e("ScanDebug", "Scan task failed before package analysis: $packageName", error)
       result(packageName, packageName, null, null, ScanVerdict.NOT_SCANNED,
        listOf(context.getString(R.string.file_could_not_read)), System.nanoTime())
        .copy(packageName = packageName, scanSessionId = scanSessionId)
@@ -469,9 +471,9 @@ class PackageScanner(
       mutex.withLock { progress(completed + count.incrementAndGet(), all.size) }
      } catch (cancelled: CancellationException) {
       if (!currentCoroutineContext().isActive) throw cancelled
-      Log.e("ScanDebug", "Scan progress callback cancelled for package: $packageName", cancelled)
+      ScanDebugLog.e("ScanDebug", "Scan progress callback cancelled for package: $packageName", cancelled)
      } catch (error: Exception) {
-      Log.e("ScanDebug", "Could not update scan progress for package: $packageName", error)
+      ScanDebugLog.e("ScanDebug", "Could not update scan progress for package: $packageName", error)
      }
      scanResult
     }
@@ -479,7 +481,7 @@ class PackageScanner(
   } catch (cancelled: CancellationException) {
    if (!currentCoroutineContext().isActive) throw cancelled
    pending.forEach { packageName -> diagnostics.fail(packageName, "publish", cancelled) }
-   Log.e("ScanDebug", "A package task was cancelled independently; retaining per-package outcomes.", cancelled)
+   ScanDebugLog.e("ScanDebug", "A package task was cancelled independently; retaining per-package outcomes.", cancelled)
    pending.map { packageName ->
     result(packageName, packageName, null, null, ScanVerdict.NOT_SCANNED,
      listOf(context.getString(R.string.file_could_not_read)), System.nanoTime())
@@ -487,7 +489,7 @@ class PackageScanner(
    }
   } catch (error: Exception) {
    pending.forEach { packageName -> diagnostics.fail(packageName, "publish", error) }
-   Log.e("ScanDebug", "Installed-app scan queue failed while awaiting package tasks.", error)
+   ScanDebugLog.e("ScanDebug", "Installed-app scan queue failed while awaiting package tasks.", error)
    pending.map { packageName ->
     result(packageName, packageName, null, null, ScanVerdict.NOT_SCANNED,
      listOf(context.getString(R.string.file_could_not_read)), System.nanoTime())
@@ -528,7 +530,7 @@ class PackageScanner(
     TrustedPackageWhitelist.hasSystemFlags(appInfo.flags) -> "system_or_updated_system_app"
     else -> "not_user_installed"
    }
-   Log.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason source=direct_installed_scan")
+   ScanDebugLog.i("ScanDebug", "pkg_skipped pkg=${info.packageName} reason=$reason source=direct_installed_scan")
    return null
   }
   if (trustedAppStore.isTrusted(name)) return trustedResult(name, scanSessionId, System.nanoTime())
@@ -832,7 +834,7 @@ class PackageScanner(
   if (cached?.verdict == ScanVerdict.NOT_SCANNED.name) {
    try {
     dao.deleteAppScanCache(info.packageName)
-    Log.i("ScanDebug", "pkg_cache_bypass pkg=${info.packageName} reason=legacy_not_scanned_cache_removed userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
+    ScanDebugLog.i("ScanDebug", "pkg_cache_bypass pkg=${info.packageName} reason=legacy_not_scanned_cache_removed userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
    } catch (cancelled: CancellationException) {
     throw cancelled
    } catch (error: Exception) {
@@ -850,7 +852,7 @@ class PackageScanner(
     null
    }
    if (cachedVerdict != null && AppScanCachePolicy.canReuse(cachedVerdict)) {
-    Log.i("ScanDebug", "pkg_cache_hit pkg=${info.packageName} verdict=$cachedVerdict reason=unchanged_apk userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
+    ScanDebugLog.i("ScanDebug", "pkg_cache_hit pkg=${info.packageName} verdict=$cachedVerdict reason=unchanged_apk userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
     val label = loadPackageLabelOrFallback(info, diagnostics, stageCallback)
     val cachedResult = ScanResult(
      packageOrPath = info.packageName, displayName = label,
@@ -899,9 +901,9 @@ class PackageScanner(
     Log.w(TAG, "Could not update installed-app cache; scan result remains valid.", error)
    }
   } else if (!cacheProfileReady) {
-   Log.w("ScanDebug", "pkg_cache_bypass pkg=${info.packageName} reason=cache_profile_invalidation_unavailable")
+   ScanDebugLog.w("ScanDebug", "pkg_cache_bypass pkg=${info.packageName} reason=cache_profile_invalidation_unavailable")
   } else if (finalResult.verdict == ScanVerdict.NOT_SCANNED) {
-   Log.i("ScanDebug", "pkg_retry_required pkg=${info.packageName} reason=incomplete_analysis_not_cached userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
+   ScanDebugLog.i("ScanDebug", "pkg_retry_required pkg=${info.packageName} reason=incomplete_analysis_not_cached userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
   }
   return finalResult
  }
@@ -1126,7 +1128,7 @@ class PackageScanner(
   onStageChange("ml")
   val installedApkFiles = resolveDrebinApkComponents(info)
   if (installedApkFiles == null) {
-   Log.i("ScanDebug", "ml_skip reason=INSTALLED_COMPONENT_METADATA_UNAVAILABLE")
+   ScanDebugLog.i("ScanDebug", "ml_skip reason=INSTALLED_COMPONENT_METADATA_UNAVAILABLE")
   }
   val mlProbability = if (
    isProtectedPlatformPackage(info.packageName, appInfo, diagnostics) || installedApkFiles == null
@@ -1197,7 +1199,7 @@ class PackageScanner(
      // Old cache rows predate split-APK and embedded-archive coverage. Never reuse them.
      dao.clearAppScanCache()
      if (!preferences.edit().putInt("profile_version", APP_SCAN_CACHE_PROFILE_VERSION).commit()) {
-      Log.w("ScanDebug", "pkg_cache_bypass reason=cache_profile_version_not_persisted")
+      ScanDebugLog.w("ScanDebug", "pkg_cache_bypass reason=cache_profile_version_not_persisted")
       return@withLock false
      }
     }
@@ -1206,7 +1208,7 @@ class PackageScanner(
    } catch (cancelled: CancellationException) {
     throw cancelled
    } catch (error: Exception) {
-    Log.w("ScanDebug", "pkg_cache_bypass reason=cache_profile_invalidation_failed", error)
+    ScanDebugLog.w("ScanDebug", "pkg_cache_bypass reason=cache_profile_invalidation_failed", error)
     false
    }
   }
@@ -1282,7 +1284,7 @@ class PackageScanner(
    } catch (error: Exception) {
     val userId = diagnostics?.userId ?: (android.os.Process.myUid() / 100000)
     diagnostics?.fail(packageName, "split_scan", error)
-    Log.w("ScanDebug", "pkg_split_incomplete pkg=$packageName split=${split.name} userId=$userId", error)
+    ScanDebugLog.w("ScanDebug", "pkg_split_incomplete pkg=$packageName split=${split.name} userId=$userId", error)
     splitIssues += "Split APK scan incomplete: ${split.name.take(120)} (${error.javaClass.simpleName})."
    }
   }
@@ -1557,17 +1559,16 @@ class PackageScanner(
   val splitCount = try {
    app?.splitSourceDirs?.size ?: 0
   } catch (error: Exception) {
-   Log.w("ScanDebug", "pkg_meta_read_failed pkg=${info.packageName} field=splitCount userId=${diagnostics.userId}", error)
+   ScanDebugLog.w("ScanDebug", "pkg_meta_read_failed pkg=${info.packageName} field=splitCount userId=${diagnostics.userId}", error)
    -1
   }
   val apkBytes = try {
    installedApkBytes(app) ?: -1L
   } catch (error: Exception) {
-   Log.w("ScanDebug", "pkg_meta_read_failed pkg=${info.packageName} field=apkBytes userId=${diagnostics.userId}", error)
+   ScanDebugLog.w("ScanDebug", "pkg_meta_read_failed pkg=${info.packageName} field=apkBytes userId=${diagnostics.userId}", error)
    -1L
   }
-  Log.i(
-   "ScanDebug",
+  ScanDebugLog.i("ScanDebug",
    "pkg_meta pkg=${info.packageName} userId=${diagnostics.userId}" +
     " system=${flags and ApplicationInfo.FLAG_SYSTEM != 0}" +
     " updatedSystem=${flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0}" +
@@ -1609,7 +1610,7 @@ class PackageScanner(
     diagnostics.fail(packageName, stage, error.cause ?: error)
    } else {
     val userId = android.os.Process.myUid() / 100000
-    Log.e("ScanDebug", "pkg_fail pkg=$packageName stage=$stage userId=$userId", error)
+    ScanDebugLog.e("ScanDebug", "pkg_fail pkg=$packageName stage=$stage userId=$userId", error)
    }
   }
  }
@@ -1646,7 +1647,7 @@ class PackageScanner(
    hashStore.revealMetadata(value, purpose)
   } catch (error: Exception) {
    val userId = android.os.Process.myUid() / 100000
-   Log.e("ScanDebug", "metadata_decode_failed purpose=$purpose userId=$userId", error)
+   ScanDebugLog.e("ScanDebug", "metadata_decode_failed purpose=$purpose userId=$userId", error)
    value
   }
 
@@ -1697,7 +1698,7 @@ class PackageScanner(
   if (diagnostics != null) diagnostics.fail(packageName, "resolve", error)
   else {
    val userId = android.os.Process.myUid() / 100000
-   Log.e("ScanDebug", "pkg_fail pkg=$packageName stage=resolve userId=$userId", error)
+   ScanDebugLog.e("ScanDebug", "pkg_fail pkg=$packageName stage=resolve userId=$userId", error)
   }
   Log.w(TAG, "Package signing metadata unavailable for " + packageName + "; scanning without signer trust.", error)
   null
@@ -1752,7 +1753,7 @@ class PackageScanner(
     if (diagnostics != null) diagnostics.fail(info.packageName, "resolve", error)
     else {
      val userId = android.os.Process.myUid() / 100000
-     Log.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=resolve userId=$userId", error)
+     ScanDebugLog.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=resolve userId=$userId", error)
     }
     null
    }
@@ -1776,7 +1777,7 @@ class PackageScanner(
   if (diagnostics != null) diagnostics.fail(info.packageName, "resolve", error)
   else {
    val userId = android.os.Process.myUid() / 100000
-   Log.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=resolve userId=$userId", error)
+   ScanDebugLog.e("ScanDebug", "pkg_fail pkg=${info.packageName} stage=resolve userId=$userId", error)
   }
   false
  }
