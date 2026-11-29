@@ -1,7 +1,6 @@
 package com.vibesync.antivirus.engine.ml
 
 import android.content.Context
-import android.content.res.AssetFileDescriptor
 import com.vibesync.antivirus.core.engine.DrebinApkExtractor
 import java.io.FileInputStream
 import java.nio.ByteBuffer
