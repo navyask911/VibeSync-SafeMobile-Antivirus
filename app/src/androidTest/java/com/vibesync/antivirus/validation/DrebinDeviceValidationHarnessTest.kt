@@ -112,10 +112,14 @@ class DrebinDeviceValidationHarnessTest {
         // Optional candidate sidecar probe. This is test-only: it never touches
         // MachineLearningScanner's production flags, Gradle asset pins, or model selection.
         val candidateModelFile = File(root, "models/candidate/model.tflite")
-        val candidateModelBytes = if (candidateModelFile.isFile &&
+        val candidateSidecarPresent = candidateModelFile.isFile
+        val candidateModelBytes = if (candidateSidecarPresent &&
             candidateModelFile.length() == EXPECTED_CANDIDATE_MODEL_BYTES.toLong()) {
             candidateModelFile.readBytes()
         } else null
+        require(!candidateSidecarPresent || candidateModelBytes != null) {
+            "Candidate model sidecar has an unexpected file size"
+        }
         val candidateModelSha = candidateModelBytes?.let(::sha256)
         val candidateInterpreter = candidateModelBytes?.let { bytes ->
             require(candidateModelSha == EXPECTED_CANDIDATE_MODEL_SHA256) {
@@ -376,7 +380,9 @@ class DrebinDeviceValidationHarnessTest {
                 candidateModelBytes == null && candidateRequired -> "REQUIRED_MISSING_OR_INVALID"
                 candidateModelBytes == null -> "NOT_SUPPLIED"
                 candidateNullScores > 0 -> "INFERENCE_ERRORS"
-                apkFiles.isEmpty() && componentGroupCount == 0 -> "PASS_TENSOR_ONLY_NO_APK_SAMPLES"
+                candidateInferenceNs.isEmpty() && apkFiles.isEmpty() && componentGroupCount == 0 ->
+                    "PASS_TENSOR_ONLY_NO_APK_SAMPLES"
+                candidateInferenceNs.isEmpty() -> "PASS_TENSOR_ONLY_NO_FEATURE_VECTORS"
                 else -> "PASS"
             })
             .put("test_only_sidecar", true)
