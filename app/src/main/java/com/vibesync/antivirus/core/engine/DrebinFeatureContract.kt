@@ -43,6 +43,21 @@ internal object DrebinFeatureContract {
         }.also { require(it.distinct().size == COUNT) }
     }.getOrNull()
 
+    fun featureIndexMap(schema: List<String>): Map<String, Int> {
+        require(schema.size == COUNT) { "Drebin schema must contain exactly $COUNT features" }
+        require(schema.all(String::isNotBlank)) { "Drebin schema feature names must be non-empty" }
+        require(schema.distinct().size == COUNT) { "Drebin schema feature names must be unique" }
+        return schema.mapIndexed { index, feature -> feature to index }.toMap()
+            .also { index ->
+                require(index.size == COUNT && index.values.toSet() == (0 until COUNT).toSet()) {
+                    "Drebin feature index map must cover every index 0..${COUNT - 1}"
+                }
+            }
+    }
+
+    fun loadFeatureIndexMap(assets: AssetManager): Map<String, Int>? =
+        loadSchema(assets)?.let { schema -> runCatching { featureIndexMap(schema) }.getOrNull() }
+
     fun vector(schema: List<String>, observed: Observed): FloatArray {
         require(schema.size == COUNT && schema.distinct().size == COUNT)
         val permissions = observed.permissions.mapNotNull { full ->
