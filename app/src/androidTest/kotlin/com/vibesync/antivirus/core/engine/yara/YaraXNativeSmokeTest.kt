@@ -17,6 +17,7 @@ class YaraXNativeSmokeTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scanner = YaraScanner(context)
         try {
+            assertTrue("Active compressed YARA-X DEX rules must compile.", scanner.isAvailable())
             val markers = """
                 AccessibilityService
                 onAccessibilityEvent
