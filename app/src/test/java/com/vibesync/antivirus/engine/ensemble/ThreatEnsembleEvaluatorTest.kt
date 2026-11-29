@@ -117,18 +117,49 @@ class ThreatEnsembleEvaluatorTest {
     }
 
     @Test
-    fun mlProbabilityBelowPointSixFiveIsNoMatch() {
-        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.649f))
+    fun mlProbabilityBelowPointFiveIsNoMatch() {
+        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.499f))
         assertEquals(ScanVerdict.NO_MATCH, output.verdict)
         assertEquals(DetectionSource.NONE, output.detectionSource)
     }
 
     @Test
-    fun mlProbabilityAtPointSixFiveIsSuspicious() {
-        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.65f))
+    fun mlProbabilityAtPointFiveIsSuspicious() {
+        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.50f))
         assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
         assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
-        assertEquals(0.65f, output.confidence, 0.0f)
+        assertEquals(0.50f, output.confidence, 0.0f)
+    }
+
+    @Test
+    fun scoreJustBelowPointEightFiveRemainsSuspiciousEvenWithLowYaraCorroboration() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(
+                verdict = ScanVerdict.SUSPICIOUS,
+                source = DetectionSource.YARA,
+                mlProbability = 0.849f,
+                yaraFindings = listOf(lowYaraFinding(1), lowYaraFinding(2))
+            )
+        )
+        assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
+        assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
+        assertNull(output.threatEventId)
+    }
+
+    @Test
+    fun scoreAtPointEightFiveAndQualifyingYaraCorroborationIsThreat() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(
+                verdict = ScanVerdict.SUSPICIOUS,
+                source = DetectionSource.YARA,
+                mlProbability = 0.85f,
+                yaraFindings = listOf(lowYaraFinding(1), lowYaraFinding(2))
+            )
+        )
+        assertEquals(ScanVerdict.THREAT, output.verdict)
+        assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
+        assertEquals(0.85f, output.confidence, 0.0f)
+        assertNotNull(output.threatEventId)
     }
 
     @Test
