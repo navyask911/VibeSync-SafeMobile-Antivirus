@@ -9,7 +9,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.documentfile.provider.DocumentFile
 import com.vibesync.antivirus.BuildConfig
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
@@ -44,7 +43,7 @@ class StorageSentinelService : Service() {
     private val sweepMutex = Mutex()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val observerLock = Any()
-    private var observedTreeUris: Set<String> = emptySet()
+    private var configuredTreeUris: Set<String> = emptySet()
     @Volatile private var destroyed = false
     private val privateTextStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         EncryptedHashStore(applicationContext)
@@ -88,15 +87,14 @@ class StorageSentinelService : Service() {
     private fun refreshTreeObservers(roots: List<Uri>) {
         val requested = roots.map(Uri::toString).toSet()
         synchronized(observerLock) {
-            if (requested == observedTreeUris) return
-            if (observedTreeUris.isNotEmpty()) {
+            if (requested == configuredTreeUris) return
+            if (configuredTreeUris.isNotEmpty()) {
                 runCatching { contentResolver.unregisterContentObserver(treeObserver) }
             }
-            observedTreeUris = emptySet()
+            configuredTreeUris = requested
             requested.forEach { rawUri ->
                 runCatching {
                     contentResolver.registerContentObserver(Uri.parse(rawUri), true, treeObserver)
-                    observedTreeUris = observedTreeUris + rawUri
                 }.onFailure {
                     Log.w(TAG, "Could not register selected SAF tree observer; fallback sweep remains enabled.")
                 }
@@ -170,7 +168,6 @@ class StorageSentinelService : Service() {
         }
     }
 
-    private fun candidate(name: String): Boolean = SafDocumentPolicy.isScanCandidate(name)
     private fun hasStorage() = StorageAccessPreferences.hasAccess(this)
  private suspend fun process(r:ScanResult,name:String,path:String,file:File?,uri:Uri?){
   if (r.trustedByUser || r.packageName?.let {
