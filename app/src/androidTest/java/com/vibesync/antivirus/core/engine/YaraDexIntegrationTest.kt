@@ -27,7 +27,7 @@ class YaraDexIntegrationTest {
     @Test fun productionYaraXManagerCompilesCompressedRulesAndClassifiesMatch() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dex = ByteArray(512)
-        val magic = "dex\\n035\\u0000".toByteArray(StandardCharsets.ISO_8859_1)
+        val magic = "dex\n035\u0000".toByteArray(StandardCharsets.ISO_8859_1)
         System.arraycopy(magic, 0, dex, 0, magic.size)
         val markers = "AccessibilityService onAccessibilityEvent WindowManager SMS_RECEIVED"
             .toByteArray(StandardCharsets.US_ASCII)
