@@ -100,6 +100,7 @@ internal object DrebinApkExtractor {
                         ?: return Outcome.Unscannable(Reason.MANIFEST_INVALID)
                     permissions.addAll(parsed.permissions)
                     actions.addAll(parsed.actions)
+                    classes.addAll(parsed.components)
 
                     val entries = archive.entries()
                     while (entries.hasMoreElements()) {
@@ -204,7 +205,11 @@ internal object DrebinApkExtractor {
  * attributes, not simply searching a manifest's string pool for suspicious tokens.
  */
 internal object BinaryAndroidManifest {
-    data class Manifest(val permissions: Set<String>, val actions: Set<String>)
+    data class Manifest(
+        val permissions: Set<String>,
+        val actions: Set<String>,
+        val components: Set<String>
+    )
 
     fun parse(bytes: ByteArray): Manifest? {
         return try {
@@ -216,6 +221,9 @@ internal object BinaryAndroidManifest {
         var strings: List<String>? = null
         val permissions = mutableSetOf<String>()
         val actions = mutableSetOf<String>()
+        val components = mutableSetOf<String>()
+        var manifestPackage = ""
+        val componentTags = setOf("activity", "activity-alias", "service", "receiver", "provider")
         var elements = 0
         while (offset + 8 <= bytes.size) {
             val type = u16(b, offset)
@@ -239,23 +247,31 @@ internal object BinaryAndroidManifest {
                 for (index in 0 until count) {
                     val at = begin + index * attributeSize
                     val name = pool.getOrNull(b.getInt(at + 4)) ?: continue
-                    if (name != "name") continue
                     val rawIndex = b.getInt(at + 8)
                     val typeCode = b.get(at + 15).toInt() and 0xff
                     val valueIndex = if (rawIndex >= 0) rawIndex
                         else if (typeCode == 0x03) b.getInt(at + 16) else -1
                     val value = pool.getOrNull(valueIndex) ?: continue
                     when {
-                        tag == "action" -> actions.add(value)
-                        tag == "uses-permission" || tag == "uses-permission-sdk-23" ||
-                            tag == "uses-permission-sdk-m" -> permissions.add(value)
+                        tag == "manifest" && name == "package" -> manifestPackage = value
+                        tag == "action" && name == "name" -> actions.add(value)
+                        (tag == "uses-permission" || tag == "uses-permission-sdk-23" ||
+                            tag == "uses-permission-sdk-m") && name == "name" -> permissions.add(value)
+                        tag in componentTags && name == "name" -> {
+                            val qualified = when {
+                                value.startsWith(".") -> manifestPackage + value
+                                '.' !in value && manifestPackage.isNotBlank() -> "$manifestPackage.$value"
+                                else -> value
+                            }
+                            if (qualified.isNotBlank()) components.add(qualified)
+                        }
                     }
                 }
             }
             offset += size
         }
         if (strings == null || elements == 0 || offset != bytes.size) null
-        else Manifest(permissions, actions)
+        else Manifest(permissions, actions, components)
         } catch (_: Exception) { null }
     }
 
