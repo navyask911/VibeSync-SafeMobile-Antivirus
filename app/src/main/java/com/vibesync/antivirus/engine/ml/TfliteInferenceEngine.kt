@@ -2,7 +2,6 @@ package com.vibesync.antivirus.engine.ml
 
 import android.content.Context
 import com.vibesync.antivirus.core.engine.DrebinApkExtractor
-import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
