@@ -73,7 +73,7 @@ class MachineLearningScanner(context: Context) {
         score(apks, allowResearch = true)
 
     suspend fun isResearchCandidateAvailable(): Boolean = withContext(Dispatchers.IO) {
-        val schema = DrebinFeatureContract.loadSchema(app.assets)
+        val schemaIndex = DrebinFeatureContract.loadFeatureIndexMap(app.assets)
         val researchMetadataEnabled = MODEL_TRAINED && !MODEL_VALIDATED &&
             !MODEL_PRODUCTION_READY && !MODEL_DUMMY_UNTRAINED &&
             MODEL_STATUS == "research_candidate"
