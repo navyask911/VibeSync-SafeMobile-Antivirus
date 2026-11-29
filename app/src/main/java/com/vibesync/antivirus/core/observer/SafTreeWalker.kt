@@ -17,6 +17,7 @@ object SafTreeWalker {
         roots: List<Uri>,
         maxDepth: Int = 10,
         maxFiles: Int = 1_000,
+        skipHiddenEntries: Boolean = false,
         onFileError: (Uri, Exception) -> Unit = { _, _ -> }
     ): Sequence<DocumentFile> = sequence {
         data class PendingDirectory(val document: DocumentFile, val depth: Int)
@@ -59,6 +60,9 @@ object SafTreeWalker {
             for (child in children) {
                 if (inspectedFiles >= maxFiles) break
                 try {
+                    if (skipHiddenEntries && !SafSentinelPolicy.shouldVisitName(child.name)) {
+                        continue
+                    }
                     val childUri = child.uri
                     when {
                         child.isDirectory -> {
