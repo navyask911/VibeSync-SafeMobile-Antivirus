@@ -30,6 +30,7 @@ import com.vibesync.antivirus.core.engine.DetectionCoverage
 import com.vibesync.antivirus.core.engine.yara.YaraScanner
 import com.vibesync.antivirus.core.engine.DetectionLayerState
 import com.vibesync.antivirus.core.hashdb.HashDatabaseCapability
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun DetectionCapabilitiesScreen(
@@ -45,12 +46,21 @@ fun DetectionCapabilitiesScreen(
     var mlResearchCandidateAvailable by remember { mutableStateOf(false) }
     var yaraXAvailable by remember { mutableStateOf(false) }
     LaunchedEffect(context) {
-        mlResearchCandidateAvailable = runCatching {
+        mlResearchCandidateAvailable = try {
             MachineLearningScanner(context).isResearchCandidateAvailable()
-        }.getOrDefault(false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+
         val scanner = YaraScanner(context)
         yaraXAvailable = try {
             scanner.isAvailable()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         } finally {
             scanner.close()
         }
