@@ -67,7 +67,13 @@ class DrebinDeviceValidationHarnessTest {
         val schema = DrebinFeatureContract.loadSchema(context.assets)
             ?: error("Packaged 215-feature schema could not be loaded")
         assertEquals(215, schema.size)
+        val schemaIndex = DrebinFeatureContract.loadSchemaIndex(context.assets)
+            ?: error("Packaged schema name-to-index map could not be loaded")
+        assertEquals(215, schemaIndex.size)
+        assertEquals((0 until 215).toSet(), schemaIndex.values.toSet())
         val contractFixtureSummary = verifyFeatureContractFixtures(schema)
+            .put("schema_name_index_count", schemaIndex.size)
+            .put("schema_name_index_covers_all_indices", schemaIndex.values.toSet() == (0 until 215).toSet())
 
         val root = File(
             requireNotNull(context.getExternalFilesDir("drebin-validation")) {
@@ -437,6 +443,7 @@ class DrebinDeviceValidationHarnessTest {
         }
         assertEquals(setOf("android.permission.INTERNET"), parsed.permissions)
         assertEquals(setOf("android.intent.action.BOOT_COMPLETED"), parsed.actions)
+        assertEquals(setOf("com.example.sample.ProbeService"), parsed.components)
 
         val missingDex = File(root, "fixture-manifest-without-dex.apk")
         writeZipFixture(missingDex, manifest = manifest, includeDummyDex = false)
