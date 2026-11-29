@@ -101,6 +101,9 @@ class StorageSentinelService : Service() {
             runSafSweep()
             while (currentCoroutineContext().isActive) {
                 delay(FALLBACK_SWEEP_INTERVAL_MS)
+                // This is the deliberate reconciliation sweep: refresh directory listings,
+                // while retaining file fingerprints so unchanged files are not rescanned.
+                processedDirectories.clear()
                 runSafSweep()
             }
         }
@@ -120,8 +123,10 @@ class StorageSentinelService : Service() {
     }
 
     private fun scheduleDebouncedSweep(changedUri: Uri? = null) {
-        if (changedUri == null) fullSweepRequested = true
-        else pendingChangedUris.add(changedUri)
+        if (changedUri == null) {
+            fullSweepRequested = true
+            processedDirectories.clear()
+        } else pendingChangedUris.add(changedUri)
         observerHandler.removeCallbacks(debouncedSweep)
         observerHandler.postDelayed(debouncedSweep, CHANGE_DEBOUNCE_MS)
     }
