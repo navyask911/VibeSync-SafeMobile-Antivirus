@@ -31,10 +31,11 @@ class SafSentinelPolicyTest {
     }
 
     @Test
-    fun onlyVisibleApkAndExeFilesAreCandidates() {
+    fun everyVisibleNonTemporaryFileRemainsEligible() {
         assertTrue(SafSentinelPolicy.isCandidate("clean.apk"))
         assertTrue(SafSentinelPolicy.isCandidate("tool.EXE"))
-        assertFalse(SafSentinelPolicy.isCandidate("image.jpg"))
+        assertTrue(SafSentinelPolicy.isCandidate("document.pdf"))
+        assertTrue(SafSentinelPolicy.isCandidate("archive.zip"))
         assertFalse(SafSentinelPolicy.isCandidate(null))
     }
 
