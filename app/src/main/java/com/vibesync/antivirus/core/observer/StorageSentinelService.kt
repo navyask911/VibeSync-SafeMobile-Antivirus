@@ -35,8 +35,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * User-enabled SAF folder monitor. It polls the persisted, user-selected directory instead of
- * requesting MANAGE_EXTERNAL_STORAGE or reading the public shared-storage filesystem directly.
+ * User-enabled SAF folder monitor. It observes persisted, user-selected trees and performs
+ * debounced, bounded sweeps instead of requesting MANAGE_EXTERNAL_STORAGE or polling constantly.
  */
 class StorageSentinelService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
