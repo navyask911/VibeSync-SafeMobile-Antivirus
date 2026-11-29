@@ -43,7 +43,7 @@ fun DetectionCapabilitiesScreen(
 ) {
     val context = LocalContext.current
     var mlAvailable by remember { mutableStateOf(false) }
-    LaunchedEffect(context) { mlAvailable = MachineLearningScanner(context).isAvailable() }
+    LaunchedEffect(context) { mlAvailable = MachineLearningScanner(context).isResearchCandidateAvailable() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.detection_capabilities_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.detection_capabilities_description), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
