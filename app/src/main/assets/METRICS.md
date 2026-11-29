@@ -13,7 +13,7 @@ Code snapshot: updated by validation branch fix/2026-11-29-saf-sentinel-ml-runti
 | Benign false-positive rate (FPR) | NOT MEASURED | No approved corpus of at least 1,000 benign F-Droid APK binaries has been placed in CI; heuristics have not been evaluated against that corpus. |
 | Precision | NOT MEASURED | No paired labeled malware/benign end-to-end corpus run. |
 | Per-sample latency | NOT MEASURED | The Phase F harness and reference emulator run have not completed. |
-| Peak RSS / additional ML memory | NOT MEASURED | No full-corpus run and no ML model is shipped. |
+| Peak RSS / additional ML memory | NOT MEASURED | The model is packaged and runtime inference is wired, but no representative physical-device/corpus memory benchmark has been approved. |
 | TFLite runtime | WIRED — RESEARCH CANDIDATE | PackageScanner extracts the ordered 215-bit Drebin vector, runs the SHA-256-pinned baseline TFLite model, retains a mapped Interpreter, and attaches the bounded probability to ScanResult / RiskReport. Production validation remains closed. |
 | TFLite accuracy / TPR / FPR / precision / recall | NOT MEASURED | The model's historical fixed holdout result is not an app-parity or contemporary APK efficacy measurement. No real paired APK corpus or representative physical-device validation has been approved. |
 | YARA-X runtime | WIRED — REVIEW HEURISTICS | PackageScanner uses the bundled, GZIP-protected DEX rule pack generated from the reviewed MIT-licensed source. Matches are advisory/suspicious heuristics; they are not individually declared confirmed malware. |
