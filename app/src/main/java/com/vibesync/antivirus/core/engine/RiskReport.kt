@@ -27,7 +27,7 @@ data class RiskReport(
         "Packer/entropy indicators are heuristic and may flag legitimate protectors or compressed/encrypted content."
     ),
     val yaraResult: YaraScanResult? = null,
-    /** Only populated when a validated, digest-matched local model was successfully run. */
+    /** Optional local model probability; this records inference availability, not independent validation. */
     val mlProbability: Float? = null
 ) {
     init { require(riskScore in 0..100) }
