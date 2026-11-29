@@ -11,7 +11,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.ServiceCompat
-import androidx.documentfile.provider.DocumentFile
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
 import com.vibesync.antivirus.core.engine.ScanResult
@@ -21,7 +20,6 @@ import com.vibesync.antivirus.data.local.SecurityIncidentEntity
 import com.vibesync.antivirus.data.local.QuarantineVaultEntity
 import java.io.File
 import java.io.IOException
-import java.util.LinkedHashMap
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +53,9 @@ class StorageSentinelService : Service() {
         }
 
         override fun onChange(selfChange: Boolean, uri: Uri?) {
-            uri?.let(SafSentinelPolicy::documentId)?.let(processed::invalidateDocument)
+            val changedDocumentId = uri?.let(SafSentinelPolicy::documentId)
+            if (changedDocumentId != null) processed.invalidateDocument(changedDocumentId)
+            else processed.clear()
             scheduleDebouncedSweep()
         }
     }
@@ -194,6 +194,8 @@ class StorageSentinelService : Service() {
     }
    }
  }
+
+ private fun hasStorage(): Boolean = StorageAccessPreferences.hasAccess(this)
 
  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val prefs = getSharedPreferences(SafeMobileApp.SECURITY_PREFS, MODE_PRIVATE)
