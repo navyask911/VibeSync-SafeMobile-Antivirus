@@ -48,8 +48,8 @@ class MachineLearningScanner(context: Context) {
 
     /** True only after independent validation and explicit production approval. */
     suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
-        val schema = DrebinFeatureContract.loadSchema(app.assets)
-        schema != null && runCatching { validatedModelBytes(schema) != null }.getOrDefault(false)
+        val schemaIndex = DrebinFeatureContract.loadFeatureIndexMap(app.assets)
+        schemaIndex != null && runCatching { validatedModelBytes(schemaIndex) != null }.getOrDefault(false)
     }
 
     /** Used by validation tests and future approved scanners; returns explicit Unscannable
@@ -59,10 +59,10 @@ class MachineLearningScanner(context: Context) {
         extractFeatureVector(listOf(apk))
 
     internal suspend fun extractFeatureVector(apks: List<File>): DrebinApkExtractor.Outcome {
-        val schema = DrebinFeatureContract.loadSchema(app.assets)
+        val schemaIndex = DrebinFeatureContract.loadFeatureIndexMap(app.assets)
             ?: return DrebinApkExtractor.Outcome.Unscannable(
                 DrebinApkExtractor.Reason.SCHEMA_INVALID)
-        return DrebinApkExtractor.extract(apks, schema)
+        return DrebinApkExtractor.extract(apks, schemaIndex)
     }
 
     // Explicit research-only score path. This never upgrades the normal production gate.
@@ -77,8 +77,8 @@ class MachineLearningScanner(context: Context) {
         val researchMetadataEnabled = MODEL_TRAINED && !MODEL_VALIDATED &&
             !MODEL_PRODUCTION_READY && !MODEL_DUMMY_UNTRAINED &&
             MODEL_STATUS == "research_candidate"
-        schema != null && researchMetadataEnabled &&
-            runCatching { validatedModelBytes(schema, allowResearch = true) != null }.getOrDefault(false)
+        schemaIndex != null && researchMetadataEnabled &&
+            runCatching { validatedModelBytes(schemaIndex, allowResearch = true) != null }.getOrDefault(false)
     }
 
     suspend fun scan(apk: File, info: PackageInfo?): Prediction? {
@@ -97,10 +97,10 @@ class MachineLearningScanner(context: Context) {
         withTimeoutOrNull(TOTAL_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
                 try {
-                    val schema = DrebinFeatureContract.loadSchema(app.assets)
+                    val schemaIndex = DrebinFeatureContract.loadFeatureIndexMap(app.assets)
                         ?: return@withContext null
-                    val model = validatedModelBytes(schema, allowResearch) ?: return@withContext null
-                    val vector = when (val extracted = DrebinApkExtractor.extract(apks, schema)) {
+                    val model = validatedModelBytes(schemaIndex, allowResearch) ?: return@withContext null
+                    val vector = when (val extracted = DrebinApkExtractor.extract(apks, schemaIndex)) {
                         is DrebinApkExtractor.Outcome.Features -> extracted.vector
                         is DrebinApkExtractor.Outcome.Unscannable -> {
                             Log.i(
@@ -120,7 +120,7 @@ class MachineLearningScanner(context: Context) {
                             return@withContext null
                         val input = interpreter.getInputTensor(0)
                         val output = interpreter.getOutputTensor(0)
-                        if (!input.shape().contentEquals(intArrayOf(1, schema.size)) ||
+                        if (!input.shape().contentEquals(intArrayOf(1, schemaIndex.size)) ||
                             !output.shape().contentEquals(intArrayOf(1, 1)) ||
                             input.dataType() != DataType.FLOAT32 || output.dataType() != DataType.FLOAT32)
                             return@withContext null
@@ -144,13 +144,14 @@ class MachineLearningScanner(context: Context) {
      * SHA/schema/tensor compatibility proves artifact integrity, not classifier validation.
      * The normal production path remains closed until independent validation and approval.
      */
-    private fun validatedModelBytes(schema: List<String>, allowResearch: Boolean = false): ByteArray? {
+    private fun validatedModelBytes(schemaIndex: Map<String, Int>, allowResearch: Boolean = false): ByteArray? {
         val approvedProduction = !allowResearch && MODEL_VALIDATED && MODEL_PRODUCTION_READY &&
             MODEL_STATUS == "active"
         val approvedResearch = allowResearch && MODEL_TRAINED &&
             !MODEL_VALIDATED && !MODEL_PRODUCTION_READY &&
             !MODEL_DUMMY_UNTRAINED && MODEL_STATUS == "research_candidate"
-        if ((!approvedProduction && !approvedResearch) || schema.size != FEATURE_COUNT) return null
+        if ((!approvedProduction && !approvedResearch) || schemaIndex.size != FEATURE_COUNT ||
+            schemaIndex.values.toSet() != (0 until FEATURE_COUNT).toSet()) return null
 
         val schemaBytes = app.assets.open(SCHEMA_ASSET_NAME).use { input ->
             input.readBytes().takeIf { it.size in 100..MAX_SCHEMA_BYTES } ?: return null
