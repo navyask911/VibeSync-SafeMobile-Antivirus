@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.database.ContentObserver
 import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -41,11 +43,21 @@ import kotlinx.coroutines.sync.withLock
 class StorageSentinelService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val processed = SafDocumentScanCache(MAX_CACHED_DOCUMENTS)
+    private val processedDirectories = SafDocumentScanCache(MAX_CACHED_DIRECTORIES)
     private val observerHandler = Handler(Looper.getMainLooper())
     private val sweepMutex = Mutex()
+    private val pendingChangedUris = linkedSetOf<Uri>()
+    private var fullSweepRequested = false
     private var observedTrees: List<Uri> = emptyList()
     private val debouncedSweep = Runnable {
-        scope.launch { runSafSweep() }
+        val changedUris = pendingChangedUris.toList()
+        pendingChangedUris.clear()
+        val runFullSweep = fullSweepRequested || changedUris.isEmpty()
+        fullSweepRequested = false
+        scope.launch {
+            if (runFullSweep) runSafSweep()
+            else changedUris.forEach { scanChangedDocument(it) }
+        }
     }
     private val treeObserver = object : ContentObserver(observerHandler) {
         override fun onChange(selfChange: Boolean) {
@@ -53,11 +65,15 @@ class StorageSentinelService : Service() {
         }
 
         override fun onChange(selfChange: Boolean, uri: Uri?) {
-            uri?.let(SafSentinelPolicy::documentId)?.let(processed::invalidateDocument)
-            // Providers that omit the changed URI do not invalidate the entire cache:
-            // changed size/mtime is still detected during the sweep, while unchanged
-            // siblings remain deduplicated.
-            scheduleDebouncedSweep()
+            if (uri == null) {
+                scheduleDebouncedSweep()
+            } else {
+                uri.let(SafSentinelPolicy::documentId)?.let { documentId ->
+                    processed.invalidateDocument(documentId)
+                    processedDirectories.invalidateDocument(documentId)
+                }
+                scheduleDebouncedSweep(uri)
+            }
         }
     }
     private val privateTextStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -103,64 +119,146 @@ class StorageSentinelService : Service() {
         }
     }
 
-    private fun scheduleDebouncedSweep() {
+    private fun scheduleDebouncedSweep(changedUri: Uri? = null) {
+        if (changedUri == null) fullSweepRequested = true
+        else pendingChangedUris.add(changedUri)
         observerHandler.removeCallbacks(debouncedSweep)
         observerHandler.postDelayed(debouncedSweep, CHANGE_DEBOUNCE_MS)
     }
 
-    /** Full traversal occurs only at startup, after a debounced provider event, or on fallback. */
-    private suspend fun runSafSweep() = sweepMutex.withLock {
+    private suspend fun currentAccessibleTrees(): List<Uri>? {
         val prefs = getSharedPreferences(SafeMobileApp.SECURITY_PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(SafeMobileApp.KEY_DOWNLOAD_SENTINEL_ENABLED, false)) {
             stopSelf()
-            return@withLock
+            return null
         }
         val roots = StorageAccessPreferences.accessibleTreeUris(this)
         if (roots.isEmpty()) {
             stopSelf()
-            return@withLock
+            return null
         }
         registerTreeObservers(roots)
+        return roots
+    }
 
+    /** Full traversal occurs at startup, when a provider omits its changed URI, or at fallback. */
+    private suspend fun runSafSweep() = sweepMutex.withLock {
+        val roots = currentAccessibleTrees() ?: return@withLock
+        scanDocuments(
+            SafTreeWalker.files(
+                context = this,
+                roots = roots,
+                maxFiles = MAX_MONITORED_FILES,
+                skipHiddenEntries = true,
+                directoryCache = processedDirectories
+            )
+        )
+    }
+
+    /** Use the provider's changed document URI rather than walking every selected root. */
+    private suspend fun scanChangedDocument(uri: Uri) = sweepMutex.withLock {
+        currentAccessibleTrees() ?: return@withLock
+
+        val document = runCatching {
+            if (DocumentsContract.isTreeUri(uri)) {
+                DocumentFile.fromTreeUri(this, uri)
+            } else {
+                DocumentFile.fromSingleUri(this, uri)
+            }
+        }.getOrNull()
+
+        when {
+            document == null -> {
+                // Unknown provider URI shape: fail safe to a bounded full sweep.
+                val roots = StorageAccessPreferences.accessibleTreeUris(this)
+                scanDocuments(
+                    SafTreeWalker.files(
+                        context = this,
+                        roots = roots,
+                        maxFiles = MAX_MONITORED_FILES,
+                        skipHiddenEntries = true,
+                        directoryCache = processedDirectories
+                    )
+                )
+            }
+            document.isFile -> scanDocuments(sequenceOf(document))
+            document.isDirectory -> {
+                val subtreeUri = if (DocumentsContract.isTreeUri(uri)) {
+                    uri
+                } else {
+                    val authority = uri.authority
+                    val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+                    if (authority.isNullOrBlank() || documentId.isNullOrBlank()) {
+                        null
+                    } else {
+                        DocumentsContract.buildTreeDocumentUri(authority, documentId)
+                    }
+                }
+                if (subtreeUri == null) {
+                    val roots = StorageAccessPreferences.accessibleTreeUris(this)
+                    scanDocuments(
+                        SafTreeWalker.files(
+                            context = this,
+                            roots = roots,
+                            maxFiles = MAX_MONITORED_FILES,
+                            skipHiddenEntries = true,
+                            directoryCache = processedDirectories
+                        )
+                    )
+                } else {
+                    scanDocuments(
+                        SafTreeWalker.files(
+                            context = this,
+                            roots = listOf(subtreeUri),
+                            maxFiles = MAX_MONITORED_FILES,
+                            skipHiddenEntries = true,
+                            directoryCache = processedDirectories
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun scanDocuments(documents: Sequence<DocumentFile>) {
         var visited = 0
-        for (child in SafTreeWalker.files(
-            context = this,
-            roots = roots,
-            maxFiles = MAX_MONITORED_FILES,
-            skipHiddenEntries = true
-        )) {
+        for (child in documents) {
             currentCoroutineContext().ensureActive()
             if (++visited % 128 == 0) delay(25L)
-            try {
-                val name = child.name?.take(180).orEmpty()
-                if (!SafSentinelPolicy.isCandidate(name)) continue
-                val fingerprint = SafSentinelPolicy.fingerprint(
-                    uri = child.uri,
-                    lastModified = child.lastModified(),
-                    size = child.length()
-                ) ?: continue
-                if (!processed.shouldScan(fingerprint)) continue
+            scanSafDocument(child)
+        }
+    }
 
-                delay(FILE_SETTLE_DELAY_MS)
-                if (!child.exists() || !child.canRead() ||
-                    child.length() != fingerprint.size ||
-                    child.lastModified() != fingerprint.lastModified
-                ) continue
+    private suspend fun scanSafDocument(child: DocumentFile) {
+        try {
+            val name = child.name?.take(180).orEmpty()
+            if (!SafSentinelPolicy.isCandidate(name)) return
+            val fingerprint = SafSentinelPolicy.fingerprint(
+                uri = child.uri,
+                lastModified = child.lastModified(),
+                size = child.length()
+            ) ?: return
+            if (!processed.shouldScan(fingerprint)) return
 
-                val result = (application as SafeMobileApp).repository.scanUri(child.uri)
-                if (!(application as SafeMobileApp).repository.isReviewableResult(result)) {
-                    processed.markScanned(fingerprint)
-                    continue
-                }
-                if (result.verdict != ScanVerdict.NOT_SCANNED) {
-                    process(result, name, name, null, child.uri)
-                    processed.markScanned(fingerprint)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                Log.w(TAG, "Granted file scan failed; continuing with other files", failure)
+            delay(FILE_SETTLE_DELAY_MS)
+            if (!child.exists() || !child.canRead() ||
+                child.length() != fingerprint.size ||
+                child.lastModified() != fingerprint.lastModified
+            ) return
+
+            val result = (application as SafeMobileApp).repository.scanUri(child.uri)
+            if (!(application as SafeMobileApp).repository.isReviewableResult(result)) {
+                processed.markScanned(fingerprint)
+                return
             }
+            if (result.verdict != ScanVerdict.NOT_SCANNED) {
+                process(result, name, name, null, child.uri)
+                processed.markScanned(fingerprint)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Granted file scan failed; continuing with other files", failure)
         }
     }
 
@@ -214,6 +312,8 @@ class StorageSentinelService : Service() {
     }
     observedTrees = emptyList()
     processed.clear()
+    processedDirectories.clear()
+    pendingChangedUris.clear()
     scope.cancel()
     super.onDestroy()
  }
@@ -226,6 +326,7 @@ class StorageSentinelService : Service() {
     private const val FALLBACK_SWEEP_INTERVAL_MS = 30L * 60L * 1_000L
     private const val FILE_SETTLE_DELAY_MS = 800L
     private const val MAX_CACHED_DOCUMENTS = 4_096
+    private const val MAX_CACHED_DIRECTORIES = 2_048
     private const val MAX_MONITORED_FILES = 5_000
  }
 }
