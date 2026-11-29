@@ -2,20 +2,23 @@ package com.vibesync.antivirus.core.observer
 
 import android.app.Service
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import com.vibesync.antivirus.BuildConfig
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
 import com.vibesync.antivirus.core.engine.ScanResult
 import com.vibesync.antivirus.core.engine.ScanVerdict
-import com.vibesync.antivirus.core.observer.SecurityAlertNotifier
 import com.vibesync.antivirus.data.local.SecurityIncidentEntity
 import com.vibesync.antivirus.data.local.QuarantineVaultEntity
 import java.io.File
 import java.io.IOException
-import java.util.LinkedHashMap
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,15 +30,34 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
- * User-enabled SAF folder monitor. It polls the persisted, user-selected directory instead of
- * requesting MANAGE_EXTERNAL_STORAGE or reading the public shared-storage filesystem directly.
+ * User-enabled SAF folder monitor. Provider notifications trigger a debounced local sweep;
+ * a 30-minute fallback recovers providers that do not reliably deliver tree notifications.
+ * The monitor never requests broad shared-storage access and never uploads document metadata.
  */
 class StorageSentinelService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val recent = LinkedHashMap<String, Long>()
- private val privateTextStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { EncryptedHashStore(applicationContext) }
+    private val processedDocuments = SafDocumentScanCache()
+    private val sweepMutex = Mutex()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val observerLock = Any()
+    private var observedTreeUris: Set<String> = emptySet()
+    @Volatile private var destroyed = false
+    private val privateTextStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        EncryptedHashStore(applicationContext)
+    }
+
+    private val pendingDebouncedSweep = Runnable {
+        if (!destroyed) scope.launch { runSweepSafely("content_change") }
+    }
+
+    private val treeObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) = scheduleDebouncedSweep()
+        override fun onChange(selfChange: Boolean, uri: Uri?) = scheduleDebouncedSweep()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -46,55 +68,110 @@ class StorageSentinelService : Service() {
             stopSelf()
             return
         }
+
+        refreshTreeObservers(StorageAccessPreferences.accessibleTreeUris(this))
         scope.launch {
+            runSweepSafely("initial")
             while (currentCoroutineContext().isActive) {
-                try {
-                    val roots = StorageAccessPreferences.accessibleTreeUris(this@StorageSentinelService)
-                    if (roots.isEmpty()) { stopSelf(); break }
-                    var visited = 0
-                    for (child in SafTreeWalker.files(this@StorageSentinelService, roots)) {
-                        currentCoroutineContext().ensureActive()
-                        if (++visited % 128 == 0) delay(25L)
-                        try {
-                            val name = child.name?.take(180).orEmpty()
-                            if (!candidate(name)) continue
-                            val size = child.length()
-                            val modified = child.lastModified()
-                            val identity = child.uri.toString()
-                            if (!shouldProcess(identity, size, modified)) continue
-                            delay(FILE_SETTLE_DELAY_MS)
-                            if (!child.exists() || !child.canRead() || child.length() != size || child.lastModified() != modified) continue
-                            val result = (application as SafeMobileApp).repository.scanUri(child.uri)
-                            if (!(application as SafeMobileApp).repository.isReviewableResult(result)) {
-                                rememberProcessed(identity, size, modified)
-                                continue
-                            }
-                            if (result.verdict != ScanVerdict.NOT_SCANNED) {
-                                process(result, name, name, null, child.uri)
-                                rememberProcessed(identity, size, modified)
-                            }
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { Log.w(TAG, "Granted file scan failed; continuing with other files", failure) }
-                    }
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: Exception) { Log.w(TAG, "Folder sweep failed; retrying without losing saved grants", failure) }
-                delay(POLL_INTERVAL_MS)
+                delay(FALLBACK_SWEEP_INTERVAL_MS)
+                runSweepSafely("fallback")
             }
         }
     }
 
- private fun candidate(n:String)=n.endsWith(".apk",true)||n.endsWith(".exe",true)
- private fun hasStorage() = StorageAccessPreferences.hasAccess(this)
- private fun shouldProcess(uri: String, size: Long, modified: Long): Boolean = synchronized(recent) {
-    val key = "$uri:$size:$modified"
-    val seen = recent[key] ?: return@synchronized true
-    // Providers without a modification timestamp are periodically rechecked.
-    modified == 0L && System.currentTimeMillis() - seen >= 60_000L
- }
- private fun rememberProcessed(uri: String, size: Long, modified: Long) = synchronized(recent) {
-    recent["$uri:$size:$modified"] = System.currentTimeMillis()
-    while (recent.size > 4096) { val iterator = recent.entries.iterator(); iterator.next(); iterator.remove() }
- }
+    private fun scheduleDebouncedSweep() {
+        if (destroyed) return
+        mainHandler.removeCallbacks(pendingDebouncedSweep)
+        mainHandler.postDelayed(pendingDebouncedSweep, CONTENT_CHANGE_DEBOUNCE_MS)
+    }
+
+    private fun refreshTreeObservers(roots: List<Uri>) {
+        val requested = roots.map(Uri::toString).toSet()
+        synchronized(observerLock) {
+            if (requested == observedTreeUris) return
+            if (observedTreeUris.isNotEmpty()) {
+                runCatching { contentResolver.unregisterContentObserver(treeObserver) }
+            }
+            observedTreeUris = emptySet()
+            requested.forEach { rawUri ->
+                runCatching {
+                    contentResolver.registerContentObserver(Uri.parse(rawUri), true, treeObserver)
+                    observedTreeUris = observedTreeUris + rawUri
+                }.onFailure {
+                    Log.w(TAG, "Could not register selected SAF tree observer; fallback sweep remains enabled.")
+                }
+            }
+        }
+    }
+
+    private suspend fun runSweepSafely(trigger: String) {
+        try {
+            runSafSweep(trigger)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Selected-folder sweep failed; saved grants remain available.", failure)
+        }
+    }
+
+    private suspend fun runSafSweep(trigger: String) = sweepMutex.withLock {
+        currentCoroutineContext().ensureActive()
+        val roots = StorageAccessPreferences.accessibleTreeUris(this)
+        if (roots.isEmpty()) {
+            stopSelf()
+            return@withLock
+        }
+        refreshTreeObservers(roots)
+
+        var candidatesSeen = 0
+        var documentsScanned = 0
+        for (child in SafTreeWalker.files(this, roots)) {
+            currentCoroutineContext().ensureActive()
+            val name = child.name?.take(180).orEmpty()
+            if (!SafDocumentPolicy.isScanCandidate(name)) continue
+
+            try {
+                val size = child.length()
+                val modified = child.lastModified()
+                val uri = child.uri
+                val documentId = runCatching { DocumentsContract.getDocumentId(uri) }
+                    .getOrNull()
+                val fingerprint = SafDocumentPolicy.fingerprint(
+                    documentId, modified, size, uri.toString()
+                )
+                if (!processedDocuments.shouldScan(fingerprint)) continue
+                candidatesSeen++
+
+                // Allow a provider's partially-written document to settle after notification.
+                delay(FILE_SETTLE_DELAY_MS)
+                if (!child.exists() || !child.canRead() ||
+                    child.length() != size || child.lastModified() != modified
+                ) continue
+
+                val result = (application as SafeMobileApp).repository.scanUri(uri)
+                if (!(application as SafeMobileApp).repository.isReviewableResult(result)) {
+                    processedDocuments.markScanned(fingerprint)
+                    continue
+                }
+                if (result.verdict != ScanVerdict.NOT_SCANNED) {
+                    process(result, name, name, null, uri)
+                    processedDocuments.markScanned(fingerprint)
+                    documentsScanned++
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Granted document scan failed; a later notification or fallback may retry.", failure)
+            }
+        }
+
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "SAF sweep trigger=$trigger newCandidates=$candidatesSeen scanned=$documentsScanned cacheSize=${processedDocuments.size()}")
+        }
+    }
+
+    private fun candidate(name: String): Boolean = SafDocumentPolicy.isScanCandidate(name)
+    private fun hasStorage() = StorageAccessPreferences.hasAccess(this)
  private suspend fun process(r:ScanResult,name:String,path:String,file:File?,uri:Uri?){
   if (r.trustedByUser || r.packageName?.let {
    com.vibesync.antivirus.core.security.TrustedAppStore(this).isTrusted(it)
@@ -137,7 +214,15 @@ class StorageSentinelService : Service() {
  }
 
  override fun onDestroy() {
-    synchronized(recent) { recent.clear() }
+    destroyed = true
+    mainHandler.removeCallbacks(pendingDebouncedSweep)
+    synchronized(observerLock) {
+        if (observedTreeUris.isNotEmpty()) {
+            runCatching { contentResolver.unregisterContentObserver(treeObserver) }
+        }
+        observedTreeUris = emptySet()
+    }
+    processedDocuments.clear()
     scope.cancel()
     super.onDestroy()
  }
@@ -146,7 +231,8 @@ class StorageSentinelService : Service() {
 
  companion object {
     private const val TAG = "SafeMobileSentinel"
-    private const val POLL_INTERVAL_MS = 4_000L
+    private const val CONTENT_CHANGE_DEBOUNCE_MS = 4_000L
+    private const val FALLBACK_SWEEP_INTERVAL_MS = 30 * 60 * 1000L
     private const val FILE_SETTLE_DELAY_MS = 800L
  }
 }
