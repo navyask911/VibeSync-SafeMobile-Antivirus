@@ -4,7 +4,6 @@ import com.vibesync.antivirus.core.logging.ScanDebugLog
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.util.ArrayDeque
 
@@ -18,6 +17,7 @@ object SafTreeWalker {
         maxDepth: Int = 10,
         maxFiles: Int = 1_000,
         skipHiddenEntries: Boolean = false,
+        directoryCache: SafDocumentScanCache? = null,
         onFileError: (Uri, Exception) -> Unit = { _, _ -> }
     ): Sequence<DocumentFile> = sequence {
         data class PendingDirectory(val document: DocumentFile, val depth: Int)
@@ -48,8 +48,22 @@ object SafTreeWalker {
                 duplicateDirectoryCount++
                 continue
             }
+            val directoryFingerprint = directoryCache?.let {
+                SafSentinelPolicy.fingerprint(directory.uri, directory.lastModified(), directory.length())
+            }
+            if (directoryFingerprint != null &&
+                directoryCache != null && !directoryCache.shouldScan(directoryFingerprint)
+            ) {
+                continue
+            }
+
+            var enumerationComplete = false
             val children = try {
-                if (directory.canRead()) directory.listFiles() else emptyArray()
+                if (directory.canRead()) {
+                    directory.listFiles().also { enumerationComplete = true }
+                } else {
+                    emptyArray()
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -58,7 +72,10 @@ object SafTreeWalker {
             }
 
             for (child in children) {
-                if (inspectedFiles >= maxFiles) break
+                if (inspectedFiles >= maxFiles) {
+                    enumerationComplete = false
+                    break
+                }
                 try {
                     if (skipHiddenEntries && !SafSentinelPolicy.shouldVisitName(child.name)) {
                         continue
@@ -77,6 +94,7 @@ object SafTreeWalker {
                                 else {
                                     unreadableFileCount++
                                     onFileError(childUri, SecurityException("The selected SAF document is not readable."))
+                                    enumerationComplete = false
                                 }
                             }
                         }
@@ -84,10 +102,14 @@ object SafTreeWalker {
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    enumerationComplete = false
                     val failedUri = runCatching { child.uri }.getOrNull()
                     if (failedUri != null) onFileError(failedUri, error)
                     else ScanDebugLog.e("ScanDebug", "Skipping an SAF entry whose URI could not be read.", error)
                 }
+            }
+            if (enumerationComplete && directoryFingerprint != null) {
+                directoryCache?.markScanned(directoryFingerprint)
             }
         }
         ScanDebugLog.d("ScanDebug",
