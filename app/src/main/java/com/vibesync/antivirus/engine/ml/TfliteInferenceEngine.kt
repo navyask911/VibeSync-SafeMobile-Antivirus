@@ -71,8 +71,8 @@ class TfliteInferenceEngine(context: Context) {
 
     /**
      * Maps the stored, non-compressed asset instead of copying its complete bytes into
-     * a ByteArray on every package scan. ParcelFileDescriptor.dup keeps the AFD and
-     * mapped channel lifetimes independent and closes both deterministically.
+     * a ByteArray on every package scan. The AssetFileDescriptor bounds the mapped
+     * range to this exact APK asset and is closed after the mapping is established.
      */
     private fun createValidatedInterpreter(): Interpreter? {
         val modelBuffer = mapModelAsset() ?: return null
