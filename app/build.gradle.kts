@@ -107,6 +107,10 @@ android {
   targetCompatibility = JavaVersion.VERSION_17
  }
  kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+ androidResources {
+  // TFLite is memory-mapped at runtime; keep the verified FlatBuffer uncompressed.
+  noCompress += "tflite"
+ }
  packaging { resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1") }
 }
 
