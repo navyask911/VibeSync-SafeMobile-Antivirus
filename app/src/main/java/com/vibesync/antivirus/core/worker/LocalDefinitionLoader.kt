@@ -7,8 +7,9 @@ import com.vibesync.antivirus.data.local.ThreatSignature
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.IOException
+import java.io.FileNotFoundException
 import java.io.InputStream
+import java.util.zip.GZIPInputStream
 
 /**
  * Imports user-selected local JSON definitions.
@@ -28,8 +29,8 @@ class LocalDefinitionLoader(
         try {
             if (dao.countSignatures() > 0) return 0
             val stream = try {
-                context.assets.open("offline-threat-definitions.json")
-            } catch (_: IOException) {
+                openBundledAsset(context.assets::open, "offline-threat-definitions.json")
+            } catch (_: FileNotFoundException) {
                 return 0
             }
             return parseAndImport(stream)
@@ -114,6 +115,19 @@ class LocalDefinitionLoader(
     }
 
     companion object {
+        /** Generated .dat assets are GZIP-compressed; plain source assets remain a compatibility fallback. */
+        internal fun openBundledAsset(
+            openAsset: (String) -> InputStream,
+            assetName: String
+        ): InputStream {
+            val compressed = try {
+                openAsset("$assetName.dat")
+            } catch (_: FileNotFoundException) {
+                null
+            }
+            return compressed?.let(::GZIPInputStream) ?: openAsset(assetName)
+        }
+
         private const val SUPPORTED_SCHEMA_VERSION = 1
         private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
         private const val MAX_DEFINITIONS = 50_000
