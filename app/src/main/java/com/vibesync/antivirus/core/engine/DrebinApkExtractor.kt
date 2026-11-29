@@ -38,11 +38,22 @@ internal object DrebinApkExtractor {
 
     suspend fun extract(apk: File, schema: List<String>): Outcome = extract(listOf(apk), schema)
 
-    /** Extract an ordered base APK + split APK set atomically; no partial vectors. */
+    suspend fun extract(apk: File, schemaIndex: Map<String, Int>): Outcome =
+        extract(listOf(apk), schemaIndex)
+
+    /** Compatibility entry point; malformed schemas fail closed as SCHEMA_INVALID. */
     suspend fun extract(apks: List<File>, schema: List<String>): Outcome {
-        if (schema.size != DrebinFeatureContract.COUNT ||
-            schema.distinct().size != DrebinFeatureContract.COUNT ||
-            schema.any { it.isBlank() }) return Outcome.Unscannable(Reason.SCHEMA_INVALID)
+        val schemaIndex = runCatching { DrebinFeatureContract.featureIndexMap(schema) }.getOrNull()
+            ?: return Outcome.Unscannable(Reason.SCHEMA_INVALID)
+        return extract(apks, schemaIndex)
+    }
+
+    /** Extract an ordered base APK + split APK set atomically; no partial vectors. */
+    suspend fun extract(apks: List<File>, schemaIndex: Map<String, Int>): Outcome {
+        if (schemaIndex.size != DrebinFeatureContract.COUNT ||
+            schemaIndex.keys.any { it.isBlank() } ||
+            schemaIndex.values.toSet() != (0 until DrebinFeatureContract.COUNT).toSet()
+        ) return Outcome.Unscannable(Reason.SCHEMA_INVALID)
 
         val components = apks.distinctBy { it.absolutePath }
         if (components.isEmpty()) return Outcome.Unscannable(Reason.UNREADABLE_APK)
@@ -158,7 +169,7 @@ internal object DrebinApkExtractor {
             if (dexCount == 0) Outcome.Unscannable(Reason.DEX_MISSING)
             else Outcome.Features(
                 DrebinFeatureContract.vector(
-                    schema,
+                    schemaIndex,
                     DrebinFeatureContract.Observed(permissions, actions, classes, calls, callbacks, literals)
                 ),
                 apkCount = components.size,
