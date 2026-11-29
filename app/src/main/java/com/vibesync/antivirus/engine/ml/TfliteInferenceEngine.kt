@@ -29,7 +29,7 @@ class TfliteInferenceEngine(context: Context) {
             is DrebinApkExtractor.Outcome.Unscannable -> null
         }
 
-    suspend fun runInference(features: FloatArray): Float? =
+    private suspend fun runInference(features: FloatArray): Float? =
         withTimeoutOrNull(INFERENCE_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
                 if (features.size != INPUT_FEATURE_COUNT ||

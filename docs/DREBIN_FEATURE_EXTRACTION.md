@@ -5,8 +5,12 @@
 For an installed third-party package, `PackageScanner` resolves
 `ApplicationInfo.sourceDir` as the base APK and reads every path in
 `ApplicationInfo.splitSourceDirs`. The base path is passed first, followed by
-the distinct split paths. All of those APKs now feed one package-wide
-`DrebinApkExtractor` call and one 215-feature vector.
+the distinct split paths. The shared resolver is used by both installed-package
+ML entry points. If `PackageInfo`, `ApplicationInfo`, or `sourceDir` is
+missing, or split metadata is malformed, ML is skipped with a diagnostic reason;
+the scanner never silently downgrades an installed-package request to base-only
+extraction. All resolved APKs feed one package-wide `DrebinApkExtractor` call
+and one 215-feature vector.
 
 Each supplied APK must be readable, contain a valid binary
 `AndroidManifest.xml`, and be completely traversable within the parser limits.

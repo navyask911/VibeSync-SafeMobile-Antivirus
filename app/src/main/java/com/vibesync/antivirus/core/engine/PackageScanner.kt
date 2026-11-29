@@ -271,10 +271,10 @@ class PackageScanner(
   isSystemApp = isSystemApp
  )
 
- private suspend fun runMachineLearning(apk: File, splitApks: List<File> = emptyList()): Float? {
-  val extraction = drebinFeatureExtractor.extractFeaturesAsync(listOf(apk) + splitApks)
+ private suspend fun runMachineLearning(apks: List<File>): Float? {
+  val extraction = drebinFeatureExtractor.extractFeaturesAsync(apks)
   if (extraction is com.vibesync.antivirus.core.engine.DrebinApkExtractor.Outcome.Unscannable) {
-   Log.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${1 + splitApks.size}")
+   Log.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${apks.size}")
   }
   // Typed inference accepts only complete extraction results; a genuine parsed
   // all-zero vector remains valid and is not confused with an extraction failure.
@@ -673,7 +673,7 @@ class PackageScanner(
 
    // Do not execute the Drebin model for installed system apps or Google Play Services.
    val mlProbability = if (isApk && !protectedPlatformApk) {
-    runMachineLearning(file)
+    runMachineLearning(listOf(file))
    } else null
    val staticReport = if (isApk) {
     // Reuse the early PackageManager manifest/permission parse instead of parsing the APK twice.
@@ -1124,16 +1124,13 @@ class PackageScanner(
   }
 
   onStageChange("ml")
-  val splitApkFiles = try {
-   appInfo.splitSourceDirs.orEmpty().distinct().map(::File)
-  } catch (error: Exception) {
-   diagnostics?.fail(info.packageName, "ml_split_resolve", error)
-   Log.w("ScanDebug", "ml_skip reason=SPLIT_PATHS_UNAVAILABLE", error)
-   null
+  val installedApkFiles = resolveDrebinApkComponents(info)
+  if (installedApkFiles == null) {
+   Log.i("ScanDebug", "ml_skip reason=INSTALLED_COMPONENT_METADATA_UNAVAILABLE")
   }
   val mlProbability = if (
-   isProtectedPlatformPackage(info.packageName, appInfo, diagnostics) || splitApkFiles == null
-  ) null else runMachineLearning(apk, splitApkFiles)
+   isProtectedPlatformPackage(info.packageName, appInfo, diagnostics) || installedApkFiles == null
+  ) null else runMachineLearning(installedApkFiles)
   completedStages += if (mlProbability != null) "ML" else "ML_UNAVAILABLE"
   diagnostics?.stage(info.packageName, "ml", if (mlProbability != null) "completed" else "unavailable")
   onStageChange("static_analysis")

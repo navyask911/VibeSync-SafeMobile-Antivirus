@@ -2,6 +2,7 @@ package com.vibesync.antivirus.core.engine
 
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -13,6 +14,23 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
+
+/**
+ * Resolve an installed package as one ordered base + split set. Missing package
+ * metadata is a failure, not permission to downgrade an installed scan to base-only.
+ */
+internal fun resolveDrebinApkComponents(info: PackageInfo?): List<File>? {
+    return try {
+        val applicationInfo = info?.applicationInfo ?: return null
+        val basePath = applicationInfo.sourceDir?.takeIf { it.isNotBlank() } ?: return null
+        val splitPaths = applicationInfo.splitSourceDirs.orEmpty()
+        if (splitPaths.any { it.isBlank() }) return null
+        (listOf(File(basePath)) + splitPaths.map(::File))
+            .distinctBy { it.absolutePath }
+    } catch (_: Exception) {
+        null
+    }
+}
 
 /**
  * Fully offline, typed 215-feature extraction. The v1.0.1-model bundle is retrieved
@@ -64,11 +82,12 @@ class MachineLearningScanner(context: Context) {
     }
 
     suspend fun scan(apk: File, info: PackageInfo?): Prediction? {
-        val components = try {
-            (listOf(apk) + info?.applicationInfo?.splitSourceDirs.orEmpty().map(::File))
-                .distinctBy { it.absolutePath }
-        } catch (_: Exception) {
-            // Incomplete installed-package component metadata must not produce a base-only score.
+        val components = resolveDrebinApkComponents(info) ?: run {
+            Log.i("MachineLearningScanner", "ml_skip reason=INSTALLED_COMPONENT_METADATA_UNAVAILABLE")
+            return null
+        }
+        if (components.first().absolutePath != apk.absolutePath) {
+            Log.i("MachineLearningScanner", "ml_skip reason=BASE_APK_PATH_MISMATCH")
             return null
         }
         return score(components, allowResearch = false)
@@ -81,9 +100,16 @@ class MachineLearningScanner(context: Context) {
                     val schema = DrebinFeatureContract.loadSchema(app.assets)
                         ?: return@withContext null
                     val model = validatedModelBytes(schema, allowResearch) ?: return@withContext null
-                    val extracted = DrebinApkExtractor.extract(apks, schema)
-                    val vector = (extracted as? DrebinApkExtractor.Outcome.Features)?.vector
-                        ?: return@withContext null // Explicit UNSCANNABLE never becomes benign.
+                    val vector = when (val extracted = DrebinApkExtractor.extract(apks, schema)) {
+                        is DrebinApkExtractor.Outcome.Features -> extracted.vector
+                        is DrebinApkExtractor.Outcome.Unscannable -> {
+                            Log.i(
+                                "MachineLearningScanner",
+                                "ml_skip reason=${extracted.reason.name} componentCount=${apks.size}"
+                            )
+                            return@withContext null
+                        }
+                    }
                     val inputBuffer = ByteBuffer.allocateDirect(model.size)
                         .order(ByteOrder.nativeOrder())
                     inputBuffer.put(model)

@@ -1,6 +1,9 @@
 package com.vibesync.antivirus.core.engine
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import com.vibesync.antivirus.engine.ml.TfliteInferenceEngine
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -59,8 +62,17 @@ class DrebinSchemaInstrumentedTest {
             writeFixtureApk(split, manifest = createBinaryManifestFixture(
                 action = "android.intent.action.BOOT_COMPLETED"
             ), dex = createEmptyDexFixture())
+            val packageInfo = PackageInfo().apply {
+                applicationInfo = ApplicationInfo().apply {
+                    sourceDir = base.absolutePath
+                    splitSourceDirs = arrayOf(split.absolutePath)
+                }
+            }
+            val resolvedComponents = requireNotNull(resolveDrebinApkComponents(packageInfo))
+            assertEquals(listOf(base.absolutePath, split.absolutePath),
+                resolvedComponents.map { it.absolutePath })
             val baseOnly = DrebinApkExtractor.extract(base, schema)
-            val packageResult = DrebinApkExtractor.extract(listOf(base, split), schema)
+            val packageResult = DrebinApkExtractor.extract(resolvedComponents, schema)
             assertTrue(baseOnly is DrebinApkExtractor.Outcome.Features)
             assertTrue(packageResult is DrebinApkExtractor.Outcome.Features)
             val baseVector = (baseOnly as DrebinApkExtractor.Outcome.Features).vector
@@ -163,6 +175,35 @@ class DrebinSchemaInstrumentedTest {
             corruptSplit.delete()
             malformedDex.delete()
             root.delete()
+        }
+    }
+
+
+    @Test fun missingInstalledApplicationInfoNeverFallsBackToBaseOnly() {
+        assertNull(resolveDrebinApkComponents(PackageInfo()))
+    }
+
+    @Test fun typedInferenceSkipsUnscannableButAcceptsAParsedZeroVector() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val schema = requireNotNull(DrebinFeatureContract.loadSchema(app.assets))
+        val apk = File.createTempFile("drebin-typed-zero-", ".apk", app.cacheDir)
+        try {
+            writeFixtureApk(apk, manifest = createBinaryManifestFixture(), dex = createEmptyDexFixture())
+            val extraction = DrebinApkExtractor.extract(apk, schema)
+            assertTrue(extraction is DrebinApkExtractor.Outcome.Features)
+            val features = (extraction as DrebinApkExtractor.Outcome.Features).vector
+            assertEquals(215, features.size)
+            assertTrue(features.all { it == 0f })
+
+            val inference = TfliteInferenceEngine(app)
+            assertNull("Failed extraction must never reach model inference.",
+                inference.runInference(
+                    DrebinApkExtractor.Outcome.Unscannable(DrebinApkExtractor.Reason.DEX_MISSING)
+                ))
+            assertNotNull("A successfully parsed zero-match vector remains a valid input.",
+                inference.runInference(extraction))
+        } finally {
+            apk.delete()
         }
     }
 
