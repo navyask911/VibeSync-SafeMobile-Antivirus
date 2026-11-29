@@ -15,7 +15,10 @@ import java.util.UUID
  * but cannot create a THREAT verdict without qualifying YARA support.
  */
 object ThreatEnsembleEvaluator {
-    private const val ML_SUSPICIOUS_THRESHOLD = 0.65f
+    /** Model-only review floor. This score is advisory and cannot independently confirm malware. */
+    const val ML_SUSPICIOUS_THRESHOLD = 0.50f
+    /** Minimum ML score when supported by at least one qualifying YARA signal. */
+    const val ML_THREAT_THRESHOLD = 0.85f
     private const val YARA_RULE_PREFIX = "YARAX_"
 
     /**
@@ -107,7 +110,7 @@ object ThreatEnsembleEvaluator {
         val yaraSuspicious = hasQualifyingYaraSignal(scanResult)
 
         return when {
-            yaraSuspicious && probability != null && probability > 0.7f -> {
+            yaraSuspicious && probability != null && probability >= ML_THREAT_THRESHOLD -> {
                 scanResult.copy(
                     verdict = ScanVerdict.THREAT,
                     detectionSource = DetectionSource.ENSEMBLE,
