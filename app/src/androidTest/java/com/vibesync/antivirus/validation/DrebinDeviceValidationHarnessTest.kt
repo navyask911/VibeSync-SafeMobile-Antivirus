@@ -27,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.tensorflow.lite.DataType
@@ -49,6 +50,12 @@ class DrebinDeviceValidationHarnessTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val args = InstrumentationRegistry.getArguments()
+        val additionalOutputPath = args.getString("additionalTestOutputDir")
+            ?.takeIf { it.isNotBlank() }
+        assumeTrue(
+            "Dedicated Drebin device harness requires AndroidJUnitRunner additionalTestOutputDir.",
+            additionalOutputPath != null,
+        )
         val appCommit = args.getString("appCommit").orEmpty()
         require(appCommit.matches(Regex("[0-9a-fA-F]{40}"))) {
             "Pass the exact Android source SHA using -e appCommit=<sha>"
@@ -330,10 +337,7 @@ class DrebinDeviceValidationHarnessTest {
         // Android Gradle Plugin's connected-test task uninstalls the target app
         // after the run. Write only this sanitized summary to UTP's additional
         // output directory so the host can collect it before app removal.
-        val additionalOutputPath = args.getString("additionalTestOutputDir")
-            ?.takeIf { it.isNotBlank() }
-            ?: error("AndroidJUnitRunner additionalTestOutputDir was not provided")
-        val additionalOutputDirectory = File(additionalOutputPath)
+        val additionalOutputDirectory = File(requireNotNull(additionalOutputPath))
         check(additionalOutputDirectory.mkdirs() || additionalOutputDirectory.isDirectory) {
             "Could not create AndroidJUnitRunner additional test output directory"
         }
