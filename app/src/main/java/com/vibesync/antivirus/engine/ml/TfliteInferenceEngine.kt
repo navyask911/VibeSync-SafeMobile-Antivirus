@@ -2,7 +2,6 @@ package com.vibesync.antivirus.engine.ml
 
 import android.content.Context
 import android.content.res.AssetFileDescriptor
-import android.os.ParcelFileDescriptor
 import com.vibesync.antivirus.core.engine.DrebinApkExtractor
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -124,15 +123,15 @@ class TfliteInferenceEngine(context: Context) {
             if (asset.length != APPROVED_MODEL_SIZE.toLong() || asset.length <= 0L) {
                 return@use null
             }
-            val duplicate = ParcelFileDescriptor.dup(asset.fileDescriptor)
-            duplicate.use { parcel ->
-                FileInputStream(parcel.fileDescriptor).channel.use { channel ->
-                    channel.map(
-                        FileChannel.MapMode.READ_ONLY,
-                        asset.startOffset,
-                        asset.length
-                    ).order(ByteOrder.nativeOrder()) as MappedByteBuffer
-                }
+            val input = asset.createInputStream()
+            input.use { stream ->
+                val mapped = stream.channel.map(
+                    FileChannel.MapMode.READ_ONLY,
+                    asset.startOffset,
+                    asset.length
+                )
+                mapped.order(ByteOrder.nativeOrder())
+                mapped
             }
         }
     }
