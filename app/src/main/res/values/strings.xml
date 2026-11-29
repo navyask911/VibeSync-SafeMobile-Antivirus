@@ -664,6 +664,8 @@
     <string name="ml_high_finding">ML static heuristic: high score from permissions and API patterns; advisory only, not proof of malware.</string>
     <string name="ml_active_body">Validated on-device static ML model available. Results are advisory and do not prove malware.</string>
     <string name="ml_engine_active_status" translatable="false">AI Engine: Active</string>
+    <string name="ml_research_candidate_body" translatable="false">The pinned Drebin-215 research candidate runs locally. Scores are advisory only; independent APK parity and physical-device validation are still required before production approval.</string>
+    <string name="yara_x_active_body" translatable="false">The bundled YARA-X DEX heuristic rules are loaded. Matches are advisory signals, not confirmed malware detections.</string>
 
     <!-- Threat Intelligence Engine: release training statistics cached for offline display. -->
     <string name="threat_intelligence_title">Threat Intelligence Engine</string>
