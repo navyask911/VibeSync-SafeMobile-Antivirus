@@ -24,10 +24,10 @@ internal class DrebinFeatureExtractor(context: Context) {
 
     suspend fun extractFeaturesAsync(apkFiles: List<File>): DrebinApkExtractor.Outcome =
         withContext(Dispatchers.IO) {
-            val schema = DrebinFeatureContract.loadSchema(appContext.assets)
+            val schemaIndex = DrebinFeatureContract.loadFeatureIndexMap(appContext.assets)
                 ?: return@withContext DrebinApkExtractor.Outcome.Unscannable(
                     DrebinApkExtractor.Reason.SCHEMA_INVALID
                 )
-            DrebinApkExtractor.extract(apkFiles, schema)
+            DrebinApkExtractor.extract(apkFiles, schemaIndex)
         }
 }
