@@ -183,39 +183,21 @@ class StorageSentinelService : Service() {
             }
             document.isFile -> scanDocuments(sequenceOf(document))
             document.isDirectory -> {
-                val subtreeUri = if (DocumentsContract.isTreeUri(uri)) {
-                    uri
-                } else {
-                    val authority = uri.authority
-                    val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
-                    if (authority.isNullOrBlank() || documentId.isNullOrBlank()) {
-                        null
-                    } else {
-                        DocumentsContract.buildTreeDocumentUri(authority, documentId)
-                    }
-                }
-                if (subtreeUri == null) {
-                    val roots = StorageAccessPreferences.accessibleTreeUris(this)
-                    scanDocuments(
-                        SafTreeWalker.files(
-                            context = this,
-                            roots = roots,
-                            maxFiles = MAX_MONITORED_FILES,
-                            skipHiddenEntries = true,
-                            directoryCache = processedDirectories
-                        )
+                // A child folder's tree URI may not itself carry the original persisted
+                // tree grant on every OEM provider. Invalidate directory-listing fingerprints
+                // and walk the already-granted selected roots; processed file fingerprints
+                // still prevent unchanged documents from being scanned again.
+                processedDirectories.clear()
+                val roots = StorageAccessPreferences.accessibleTreeUris(this)
+                scanDocuments(
+                    SafTreeWalker.files(
+                        context = this,
+                        roots = roots,
+                        maxFiles = MAX_MONITORED_FILES,
+                        skipHiddenEntries = true,
+                        directoryCache = processedDirectories
                     )
-                } else {
-                    scanDocuments(
-                        SafTreeWalker.files(
-                            context = this,
-                            roots = listOf(subtreeUri),
-                            maxFiles = MAX_MONITORED_FILES,
-                            skipHiddenEntries = true,
-                            directoryCache = processedDirectories
-                        )
-                    )
-                }
+                )
             }
         }
     }
