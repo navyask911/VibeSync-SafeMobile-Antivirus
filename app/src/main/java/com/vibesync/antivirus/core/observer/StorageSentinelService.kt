@@ -164,9 +164,11 @@ class StorageSentinelService : Service() {
         }
 
         if (BuildConfig.DEBUG) {
-            if (BuildConfig.DEBUG) {
-            Log.d(TAG, "SAF sweep trigger=$trigger newCandidates=$candidatesSeen scanned=$documentsScanned cacheSize=${processedDocuments.size()}")
-        }
+            Log.d(
+                TAG,
+                "SAF sweep trigger=$trigger newCandidates=$candidatesSeen " +
+                    "scanned=$documentsScanned cacheSize=${processedDocuments.size()}"
+            )
         }
     }
 
