@@ -109,6 +109,35 @@ class DrebinDeviceValidationHarnessTest {
             interpreterInitNs += SystemClock.elapsedRealtimeNanos() - initStart
         }
 
+        // Optional candidate sidecar probe. This is test-only: it never touches
+        // MachineLearningScanner's production flags, Gradle asset pins, or model selection.
+        val candidateModelFile = File(root, "models/candidate/model.tflite")
+        val candidateModelBytes = if (candidateModelFile.isFile &&
+            candidateModelFile.length() == EXPECTED_CANDIDATE_MODEL_BYTES.toLong()) {
+            candidateModelFile.readBytes()
+        } else null
+        val candidateModelSha = candidateModelBytes?.let(::sha256)
+        val candidateInterpreter = candidateModelBytes?.let { bytes ->
+            require(candidateModelSha == EXPECTED_CANDIDATE_MODEL_SHA256) {
+                "Candidate sidecar SHA-256 mismatch"
+            }
+            createInterpreter(bytes).also(::validateTensorContract)
+        }
+        val candidateRequired = args.getString("requireCandidateModel")
+            .equals("true", ignoreCase = true)
+        require(!candidateRequired || candidateInterpreter != null) {
+            "Candidate model sidecar is required but missing or invalid"
+        }
+        val candidateZeroVectorScore = candidateInterpreter?.let {
+            invoke(it, arrayOf(FloatArray(DrebinFeatureContract.COUNT))).also { score ->
+                require(score.isFinite() && score in 0.0f..1.0f) {
+                    "Candidate model zero-vector inference returned an invalid score"
+                }
+            }
+        }
+        val candidateInferenceNs = mutableListOf<Long>()
+        var candidateNullScores = 0
+
         val retained = createInterpreter(modelBytes)
         validateTensorContract(retained)
         val input = arrayOf(FloatArray(215))
@@ -217,6 +246,20 @@ class DrebinDeviceValidationHarnessTest {
                     val score = engine.runInference(result)
                     if (score == null) nullApkScores++
                     record.put("android_probability", score ?: JSONObject.NULL)
+                    val candidate = candidateInterpreter
+                    if (candidate != null) {
+                        val candidateStart = SystemClock.elapsedRealtimeNanos()
+                        val candidateScore = runCatching { invoke(candidate, arrayOf(result.vector)) }.getOrNull()
+                        candidateInferenceNs += SystemClock.elapsedRealtimeNanos() - candidateStart
+                        if (candidateScore == null || !candidateScore.isFinite() || candidateScore !in 0.0f..1.0f) {
+                            candidateNullScores++
+                            record.put("candidate_probability", JSONObject.NULL)
+                        } else {
+                            record.put("candidate_probability", candidateScore)
+                        }
+                    } else {
+                        record.put("candidate_probability", JSONObject.NULL)
+                    }
                     record.put("android_reason", JSONObject.NULL)
                 }
                 is DrebinApkExtractor.Outcome.Unscannable -> {
@@ -225,11 +268,29 @@ class DrebinDeviceValidationHarnessTest {
                     record.put("android_reason", result.reason.name)
                     record.put("android_vector", JSONObject.NULL)
                     record.put("android_probability", JSONObject.NULL)
+                    record.put("candidate_probability", JSONObject.NULL)
                 }
             }
             extractAndInferNs += SystemClock.elapsedRealtimeNanos() - pipelineStart
             apkResults.put(record)
         }
+        candidateInterpreter?.close()
+        val candidateModelProbe = JSONObject()
+            .put("status", when {
+                candidateModelBytes == null && candidateRequired -> "REQUIRED_MISSING_OR_INVALID"
+                candidateModelBytes == null -> "NOT_SUPPLIED"
+                candidateNullScores > 0 -> "INFERENCE_ERRORS"
+                else -> "PASS"
+            })
+            .put("test_only_sidecar", true)
+            .put("model_bytes", candidateModelBytes?.size ?: JSONObject.NULL)
+            .put("model_sha256", candidateModelSha ?: JSONObject.NULL)
+            .put("expected_model_sha256", EXPECTED_CANDIDATE_MODEL_SHA256)
+            .put("tensor_contract_validated", candidateInterpreter != null || candidateModelBytes == null)
+            .put("zero_vector_inference_score", candidateZeroVectorScore ?: JSONObject.NULL)
+            .put("corpus_inference_count", candidateInferenceNs.size)
+            .put("corpus_null_or_invalid_scores", candidateNullScores)
+            .put("corpus_inference_latency", summarize(candidateInferenceNs))
         val memoryAfterCorpus = memorySnapshot(context)
         val packageScannerBenchmark = if (
             args.getString("runPackageScanner").equals("true", ignoreCase = true)
@@ -246,6 +307,7 @@ class DrebinDeviceValidationHarnessTest {
             .put("schema_sha256", schemaSha)
             .put("model_sha256", modelSha)
             .put("model_bytes", modelBytes.size)
+            .put("candidate_model_probe", candidateModelProbe)
             .put("android_app", JSONObject()
                 .put("commit", appCommit.lowercase())
                 .put("version_name", BuildConfig.VERSION_NAME)
@@ -318,6 +380,7 @@ class DrebinDeviceValidationHarnessTest {
             .put("schema_sha256", schemaSha)
             .put("model_sha256", modelSha)
             .put("model_bytes", modelBytes.size)
+            .put("candidate_model_probe", candidateModelProbe)
             .put("android_app", output.getJSONObject("android_app"))
             .put("benchmark", output.getJSONObject("benchmark"))
             .put("apk_corpus", output.getJSONObject("apk_corpus"))
@@ -773,5 +836,8 @@ class DrebinDeviceValidationHarnessTest {
             "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061"
         const val EXPECTED_SCHEMA_SHA256 =
             "ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac"
+        const val EXPECTED_CANDIDATE_MODEL_BYTES = 18_584
+        const val EXPECTED_CANDIDATE_MODEL_SHA256 =
+            "14a85fdd9b2099bcfe08f5513ca45976a94874171b6eaa95b5fbc50bbf948d63"
     }
 }
