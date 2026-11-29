@@ -437,6 +437,7 @@ class DrebinDeviceValidationHarnessTest {
         }
         assertEquals(setOf("android.permission.INTERNET"), parsed.permissions)
         assertEquals(setOf("android.intent.action.BOOT_COMPLETED"), parsed.actions)
+        assertEquals(setOf("com.example.TestActivity"), parsed.components)
 
         val missingDex = File(root, "fixture-manifest-without-dex.apk")
         writeZipFixture(missingDex, manifest = manifest, includeDummyDex = false)
@@ -532,6 +533,7 @@ class DrebinDeviceValidationHarnessTest {
         val strings = listOf(
             "uses-permission", "action", "name",
             "android.permission.INTERNET", "android.intent.action.BOOT_COMPLETED",
+            "activity", "com.example.TestActivity",
         )
         val stringData = ByteArrayOutputStream()
         val offsets = mutableListOf<Int>()
@@ -591,7 +593,8 @@ class DrebinDeviceValidationHarnessTest {
 
         val permission = startElement(0, 3)
         val action = startElement(1, 4)
-        val totalSize = 8 + poolSize + permission.size + action.size
+        val component = startElement(5, 6)
+        val totalSize = 8 + poolSize + permission.size + action.size + component.size
         val rootHeader = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             .putShort(0x0003.toShort())
             .putShort(8.toShort())
@@ -599,7 +602,7 @@ class DrebinDeviceValidationHarnessTest {
             .array()
         return ByteArray(totalSize).also { output ->
             var offset = 0
-            listOf(rootHeader, pool.array(), permission, action).forEach { chunk ->
+            listOf(rootHeader, pool.array(), permission, action, component).forEach { chunk ->
                 chunk.copyInto(output, offset)
                 offset += chunk.size
             }
