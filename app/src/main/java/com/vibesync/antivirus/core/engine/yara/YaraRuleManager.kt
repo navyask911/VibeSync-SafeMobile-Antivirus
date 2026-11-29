@@ -25,6 +25,21 @@ class YaraRuleManager(context: Context) {
     @Volatile
     private var compiledRules: Rules? = null
 
+    /** Compile/load the bundled ruleset without scanning a sample. */
+    suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            scanMutex.withLock {
+                loadOrCompileRules().isOpen
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        } catch (_: LinkageError) {
+            false
+        }
+    }
+
     suspend fun scanBytes(bytes: ByteArray): String = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty()) { "Cannot scan an empty APK component." }
         scanMutex.withLock {
@@ -106,5 +121,6 @@ class YaraRuleManager(context: Context) {
         const val MAX_RULE_FILE_BYTES = 256 * 1024
         const val SCAN_TIMEOUT_SECONDS = 30
         const val MAX_MATCHES_PER_PATTERN = 32
+        const val BUNDLED_RULE_COUNT = 5
     }
 }
