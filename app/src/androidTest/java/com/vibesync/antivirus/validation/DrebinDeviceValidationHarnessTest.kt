@@ -44,6 +44,7 @@ import java.util.UUID
  */
 @RunWith(AndroidJUnit4::class)
 class DrebinDeviceValidationHarnessTest {
+    // Dedicated API 35 rerun from merged main; keep the collector on JUnit 4 AndroidJUnitRunner.
     @Test
     public fun exportPairedVectorsAndMeasureInference(): Unit {
         runBlocking {
