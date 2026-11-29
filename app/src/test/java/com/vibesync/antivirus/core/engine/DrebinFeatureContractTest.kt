@@ -14,6 +14,23 @@ class DrebinFeatureContractTest {
         this[141] = "/system/bin"
     }
 
+    @Test fun schemaFeatureIndexMapCoversAll215NamesInStableOrder() {
+        val index = DrebinFeatureContract.featureIndexMap(names)
+        assertEquals(215, index.size)
+        assertEquals((0 until 215).toSet(), index.values.toSet())
+        names.forEachIndexed { position, feature ->
+            assertEquals(position, index[feature])
+        }
+        assertEquals(6, index["SEND_SMS"])
+        assertEquals(25, index["android.intent.action.BOOT_COMPLETED"])
+        assertEquals(128, index["Runtime.exec"])
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun featureIndexMapRejectsDuplicateNames() {
+        DrebinFeatureContract.featureIndexMap(List(215) { "duplicate" })
+    }
+
     @Test fun schemaOrderMatchesExactPositionsWithoutNameSubstringMatching() {
         val signals = DrebinFeatureContract.Observed(
             permissions = setOf("android.permission.SEND_SMS", "android.permission.READ_SMS"),
