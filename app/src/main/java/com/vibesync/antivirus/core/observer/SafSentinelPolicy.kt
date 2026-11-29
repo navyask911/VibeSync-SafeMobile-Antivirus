@@ -31,28 +31,33 @@ internal object SafSentinelPolicy {
     /** Keeps the sentinel's existing all-file coverage while filtering hidden/partial names. */
     fun isCandidate(displayName: String?): Boolean = shouldVisitName(displayName)
 
+    private fun providerDocumentId(uri: Uri): String? =
+        runCatching {
+            if (DocumentsContract.isTreeUri(uri)) {
+                DocumentsContract.getTreeDocumentId(uri)
+            } else {
+                DocumentsContract.getDocumentId(uri)
+            }
+        }.getOrNull()?.takeIf(String::isNotBlank)
+
     fun fingerprint(
         uri: Uri,
         lastModified: Long,
         size: Long
     ): SafDocumentFingerprint? {
-        val providerDocumentId = runCatching {
-            DocumentsContract.getDocumentId(uri)
-        }.getOrNull()?.takeIf(String::isNotBlank) ?: return null
+        val id = providerDocumentId(uri) ?: return null
         val authority = uri.authority?.takeIf(String::isNotBlank) ?: return null
         return SafDocumentFingerprint(
-            documentId = "$authority:$providerDocumentId",
+            documentId = "$authority:$id",
             lastModified = lastModified,
             size = size
         )
     }
 
     fun documentId(uri: Uri): String? {
-        val providerDocumentId = runCatching {
-            DocumentsContract.getDocumentId(uri)
-        }.getOrNull()?.takeIf(String::isNotBlank) ?: return null
+        val id = providerDocumentId(uri) ?: return null
         val authority = uri.authority?.takeIf(String::isNotBlank) ?: return null
-        return "$authority:$providerDocumentId"
+        return "$authority:$id"
     }
 }
 
