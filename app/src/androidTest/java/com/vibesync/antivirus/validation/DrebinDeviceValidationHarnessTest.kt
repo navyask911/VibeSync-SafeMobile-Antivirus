@@ -280,13 +280,14 @@ class DrebinDeviceValidationHarnessTest {
                 candidateModelBytes == null && candidateRequired -> "REQUIRED_MISSING_OR_INVALID"
                 candidateModelBytes == null -> "NOT_SUPPLIED"
                 candidateNullScores > 0 -> "INFERENCE_ERRORS"
+                apkFiles.isEmpty() -> "PASS_TENSOR_ONLY_NO_APK_SAMPLES"
                 else -> "PASS"
             })
             .put("test_only_sidecar", true)
             .put("model_bytes", candidateModelBytes?.size ?: JSONObject.NULL)
             .put("model_sha256", candidateModelSha ?: JSONObject.NULL)
             .put("expected_model_sha256", EXPECTED_CANDIDATE_MODEL_SHA256)
-            .put("tensor_contract_validated", candidateInterpreter != null || candidateModelBytes == null)
+            .put("tensor_contract_validated", candidateInterpreter != null)
             .put("zero_vector_inference_score", candidateZeroVectorScore ?: JSONObject.NULL)
             .put("corpus_inference_count", candidateInferenceNs.size)
             .put("corpus_null_or_invalid_scores", candidateNullScores)
