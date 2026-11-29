@@ -26,7 +26,12 @@ internal class SafDocumentScanCache(
 
     @Synchronized
     fun shouldScan(fingerprint: SafDocumentFingerprint): Boolean =
-        !processed.containsKey(fingerprint)
+        if (processed.containsKey(fingerprint)) {
+            processed[fingerprint] = Unit // refresh the LRU position for a repeatedly observed document
+            false
+        } else {
+            true
+        }
 
     @Synchronized
     fun markScanned(fingerprint: SafDocumentFingerprint) {
@@ -61,7 +66,7 @@ internal object SafDocumentPolicy {
         val name = displayName?.trim().orEmpty()
         if (name.isEmpty() || name.startsWith(".")) return false
         val lower = name.lowercase(Locale.ROOT)
-        return temporaryExtensions.none(lower::endsWith)
+        return temporaryExtensions.none { extension -> lower.endsWith(extension) }
     }
 
     fun isScanCandidate(displayName: String?): Boolean {
@@ -72,7 +77,7 @@ internal object SafDocumentPolicy {
     }
 
     fun fingerprint(documentId: String?, lastModified: Long, size: Long, fallbackUri: String): SafDocumentFingerprint {
-        val stableId = documentId?.takeIf(String::isNotBlank) ?: fallbackUri
+        val stableId = documentId?.takeIf { it.isNotBlank() } ?: fallbackUri
         return SafDocumentFingerprint(stableId, lastModified, size)
     }
 }
