@@ -674,7 +674,7 @@
     <string name="ml_probability">ಎಂಎಲ್ ಅಪಾಯದ ಸಾಧ್ಯತೆ: %1$d%%</string>
     <string name="ml_high_finding">ಸ್ಥಿರ ಎಂಎಲ್ ವಿಶ್ಲೇಷಣೆ: ಅನುಮತಿಗಳು ಮತ್ತು ಎಪಿಐ ಮಾದರಿಗಳ ಆಧಾರದಲ್ಲಿ ಹೆಚ್ಚಿನ ಅಂಕ; ಇದು ಸೂಚನೆ ಮಾತ್ರ, ಮಾಲ್‌ವೇರ್‌ನ ಪುರಾವೆಯಲ್ಲ.</string>
     <string name="ml_active_body">ಪರಿಶೀಲಿತ ಸಾಧನದಲ್ಲೇ ಕಾರ್ಯನಿರ್ವಹಿಸುವ ಸ್ಥಿರ ಎಂಎಲ್ ಮಾದರಿ ಲಭ್ಯವಿದೆ. ಫಲಿತಾಂಶಗಳು ಸೂಚನೆ ಮಾತ್ರ; ಮಾಲ್‌ವೇರ್‌ನ ಪುರಾವೆಯಲ್ಲ.</string>
-    <string name="ml_engine_active_status">AI ಎಂಜಿನ್: ಸಕ್ರಿಯ</string>
+    <string name="ml_engine_active_status">AI ಎಂಜಿನ್: ಸಕ್ರಿಯ (ಸಲಹಾ ಮೋಡ್)</string>
     <string name="ml_research_active_body">ಸಾಧನದಲ್ಲಿನ TFLite ಸ್ಕೋರಿಂಗ್ ಸಲಹಾ ವಿಧಾನದಲ್ಲಿ ಸಕ್ರಿಯವಾಗಿದೆ. ಒಳಗೊಂಡಿರುವ ಮಾದರಿ ಸಂಶೋಧನಾ ಅಭ್ಯರ್ಥಿಯಾಗಿದ್ದು, ಸ್ವತಂತ್ರವಾಗಿ ಪರಿಶೀಲಿಸಲ್ಪಟ್ಟಿಲ್ಲ; ಅದು ಸ್ವತಃ ಮಾಲ್‌ವೇರ್ ಅನ್ನು ದೃಢೀಕರಿಸುವುದಿಲ್ಲ.</string>
 
     <!-- Threat Intelligence Engine: release training statistics cached for offline display. -->
