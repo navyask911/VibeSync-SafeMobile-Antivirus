@@ -1,4 +1,6 @@
 package com.vibesync.antivirus.data.repository
+
+import com.vibesync.antivirus.core.logging.ScanDebugLog
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -136,7 +138,7 @@ class ThreatRepository(
  private val safInventorySnapshots = SafInventorySnapshotCache<SelectedFolderFile>()
 
  private fun recordSkippedSafFile(sessionId: String, uri: Uri, error: Exception) {
-  Log.e("ScanDebug", "Skipping file: $uri", error)
+  ScanDebugLog.e("ScanDebug", "Skipping file: $uri", error)
   if (error is SecurityException || error is IllegalArgumentException) {
    skippedSafFileCounts.computeIfAbsent(sessionId) { AtomicInteger(0) }.incrementAndGet()
   }
@@ -333,13 +335,13 @@ class ThreatRepository(
     storedPackageName = item.packageName
    )
    if (!PersistedScanResultPolicy.hasDisplayableIdentity(item.itemType, packageName)) {
-    Log.w("ScanDebug", "session_row_skip sessionId=$sessionId itemKey=${item.itemKey} reason=app_package_identity_missing")
+    ScanDebugLog.w("ScanDebug", "session_row_skip sessionId=$sessionId itemKey=${item.itemKey} reason=app_package_identity_missing")
     return@mapNotNull null
    }
    val verdict = try {
     ScanVerdict.valueOf(item.verdict)
    } catch (error: Exception) {
-    Log.e("ScanDebug", "session_row_skip sessionId=$sessionId itemKey=${item.itemKey} pkg=$packageName reason=invalid_verdict value=${item.verdict}", error)
+    ScanDebugLog.e("ScanDebug", "session_row_skip sessionId=$sessionId itemKey=${item.itemKey} pkg=$packageName reason=invalid_verdict value=${item.verdict}", error)
     return@mapNotNull null
    }
    val path = revealPrivateTextSafely(item.itemPath, "scan-progress-path")
@@ -348,7 +350,7 @@ class ThreatRepository(
    val source = try {
     com.vibesync.antivirus.core.engine.DetectionSource.valueOf(item.detectionSource)
    } catch (error: Exception) {
-    Log.e("ScanDebug", "session_row_metadata_fallback sessionId=$sessionId itemKey=${item.itemKey} pkg=$packageName field=detection_source value=${item.detectionSource}", error)
+    ScanDebugLog.e("ScanDebug", "session_row_metadata_fallback sessionId=$sessionId itemKey=${item.itemKey} pkg=$packageName field=detection_source value=${item.detectionSource}", error)
     com.vibesync.antivirus.core.engine.DetectionSource.NONE
    }
    val sourceKind = runCatching {
@@ -527,7 +529,7 @@ class ThreatRepository(
     else -> "consumer_review_filter_system_flags_or_package_lookup"
    }
    val userId = android.os.Process.myUid() / 100000
-   Log.i("ScanDebug", "pkg_skipped pkg=$packageName reason=$reason userId=$userId source=review_filter")
+   ScanDebugLog.i("ScanDebug", "pkg_skipped pkg=$packageName reason=$reason userId=$userId source=review_filter")
   }
   eligible
  }
@@ -539,7 +541,7 @@ class ThreatRepository(
   try {
    privateTextStore.revealPrivateText(value, purpose)
   } catch (error: Exception) {
-   Log.e("ScanDebug", "session_metadata_decode_failed purpose=$purpose", error)
+   ScanDebugLog.e("ScanDebug", "session_metadata_decode_failed purpose=$purpose", error)
    "[Encrypted local metadata unavailable]"
   }
  fun observeActiveThreatIndicatorCount(): Flow<Int> = threatIntelligence.observeActiveIndicatorCount()
@@ -568,7 +570,7 @@ class ThreatRepository(
   withInstalledAppScanTimeout {
    scanner.scanInstalledAppsForSession(scanSessionId, completedPackageNames = done,
     onItemCompleted = { result ->
-     Log.d("ScanDebug", "Scanning: ${result.packageName ?: result.displayName}")
+     ScanDebugLog.d("ScanDebug", "Scanning: ${result.packageName ?: result.displayName}")
      recordScanItemCompleted(scanSessionId, "app:" + (result.packageName ?: result.displayName), "app", result)
     },
     progress = { scanned, total -> updateScanSessionTotal(scanSessionId, total); progress(scanned, total) })
@@ -593,7 +595,7 @@ class ThreatRepository(
    scanner.scanInstalledAppsForSession(scanSessionId,
     completedPackageNames = doneApps,
     onItemCompleted = { result ->
-     Log.d("ScanDebug", "Scanning: ${result.packageName ?: result.displayName}")
+     ScanDebugLog.d("ScanDebug", "Scanning: ${result.packageName ?: result.displayName}")
      recordScanItemCompleted(scanSessionId, "app:" + (result.packageName ?: result.displayName), "app", result)
     },
     progress = { scanned, total ->
@@ -608,7 +610,7 @@ class ThreatRepository(
   for (file in files) {
    currentCoroutineContext().ensureActive()
    if (fileItemKey(file.uri) in done) continue
-   Log.d("ScanDebug", "Scanning: ${file.displayName}")
+   ScanDebugLog.d("ScanDebug", "Scanning: ${file.displayName}")
    val result = scanSafFile(file.uri, file.displayName, scanSessionId)
    try {
       recordScanItemCompleted(scanSessionId, fileItemKey(file.uri), "file", result)
@@ -654,7 +656,7 @@ class ThreatRepository(
     currentCoroutineContext().ensureActive()
     val label = file.displayName
     onFileStarted(label)
-    Log.d("ScanDebug", "Scanning: $label")
+    ScanDebugLog.d("ScanDebug", "Scanning: $label")
     val result = scanSafFile(file.uri, label, scanSessionId)
     try {
       recordScanItemCompleted(scanSessionId, fileItemKey(file.uri), "file", result)
