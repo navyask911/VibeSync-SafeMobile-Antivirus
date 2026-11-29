@@ -37,7 +37,12 @@ class OfflineMlLayerTest {
 
     @Test
     fun inferenceReturnsProbabilityFor215BinaryFeatures() = runBlocking {
-        val probability = TfliteInferenceEngine(context).runInference(FloatArray(215))
+        val validZeroMatch = com.vibesync.antivirus.core.engine.DrebinApkExtractor.Outcome.Features(
+            vector = FloatArray(215),
+            apkCount = 1,
+            dexCount = 1
+        )
+        val probability = TfliteInferenceEngine(context).runInference(validZeroMatch)
         assertNotNull("The SHA-pinned model asset must be downloaded by the Gradle ML bridge.", probability)
         assertTrue(probability!! in 0.0f..1.0f)
         assertTrue(TfliteInferenceEngine.MODEL_REPORTED_THRESHOLD == 0.5f)
@@ -45,6 +50,11 @@ class OfflineMlLayerTest {
 
     @Test
     fun inferenceRejectsIncorrectInputWidth() = runBlocking {
-        assertNull(TfliteInferenceEngine(context).runInference(FloatArray(32)))
+        val invalidWidth = com.vibesync.antivirus.core.engine.DrebinApkExtractor.Outcome.Features(
+            vector = FloatArray(32),
+            apkCount = 1,
+            dexCount = 1
+        )
+        assertNull(TfliteInferenceEngine(context).runInference(invalidWidth))
     }
 }
