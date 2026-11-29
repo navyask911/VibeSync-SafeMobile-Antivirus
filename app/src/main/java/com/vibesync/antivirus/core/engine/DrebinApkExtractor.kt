@@ -100,6 +100,7 @@ internal object DrebinApkExtractor {
                         ?: return Outcome.Unscannable(Reason.MANIFEST_INVALID)
                     permissions.addAll(parsed.permissions)
                     actions.addAll(parsed.actions)
+                    classes.addAll(parsed.components)
 
                     val entries = archive.entries()
                     while (entries.hasMoreElements()) {
@@ -204,7 +205,11 @@ internal object DrebinApkExtractor {
  * attributes, not simply searching a manifest's string pool for suspicious tokens.
  */
 internal object BinaryAndroidManifest {
-    data class Manifest(val permissions: Set<String>, val actions: Set<String>)
+    data class Manifest(
+        val permissions: Set<String>,
+        val actions: Set<String>,
+        val components: Set<String> = emptySet()
+    )
 
     fun parse(bytes: ByteArray): Manifest? {
         return try {
@@ -216,6 +221,7 @@ internal object BinaryAndroidManifest {
         var strings: List<String>? = null
         val permissions = mutableSetOf<String>()
         val actions = mutableSetOf<String>()
+        val components = mutableSetOf<String>()
         var elements = 0
         while (offset + 8 <= bytes.size) {
             val type = u16(b, offset)
@@ -249,13 +255,16 @@ internal object BinaryAndroidManifest {
                         tag == "action" -> actions.add(value)
                         tag == "uses-permission" || tag == "uses-permission-sdk-23" ||
                             tag == "uses-permission-sdk-m" -> permissions.add(value)
+                        tag == "activity" || tag == "activity-alias" ||
+                            tag == "service" || tag == "receiver" ||
+                            tag == "provider" || tag == "application" -> components.add(value)
                     }
                 }
             }
             offset += size
         }
         if (strings == null || elements == 0 || offset != bytes.size) null
-        else Manifest(permissions, actions)
+        else Manifest(permissions, actions, components)
         } catch (_: Exception) { null }
     }
 
