@@ -117,15 +117,20 @@ class DrebinDeviceValidationHarnessTest {
 
         val memoryBefore = memorySnapshot(context)
         val engine = TfliteInferenceEngine(context)
+        val zeroFeatureOutcome = DrebinApkExtractor.Outcome.Features(
+            vector = FloatArray(DrebinFeatureContract.COUNT),
+            apkCount = 1,
+            dexCount = 1,
+        )
         repeat(PRODUCTION_WARMUP_CALLS) {
-            check(engine.runInference(FloatArray(215)) != null) { "Production inference warmup failed" }
+            check(engine.runInference(zeroFeatureOutcome) != null) { "Production inference warmup failed" }
         }
         val productionCallsNs = mutableListOf<Long>()
         val memoryMilestones = JSONObject()
         var nullProductionScores = 0
         repeat(PRODUCTION_PATH_ITERATIONS) { index ->
             val start = SystemClock.elapsedRealtimeNanos()
-            val score = engine.runInference(FloatArray(215))
+            val score = engine.runInference(zeroFeatureOutcome)
             productionCallsNs += SystemClock.elapsedRealtimeNanos() - start
             if (score == null) nullProductionScores++
             val completed = index + 1
@@ -202,7 +207,7 @@ class DrebinDeviceValidationHarnessTest {
                     record.put("android_vector", JSONArray().also { vector ->
                         result.vector.forEach { vector.put(it.toInt()) }
                     })
-                    val score = engine.runInference(result.vector)
+                    val score = engine.runInference(result)
                     if (score == null) nullApkScores++
                     record.put("android_probability", score ?: JSONObject.NULL)
                     record.put("android_reason", JSONObject.NULL)
