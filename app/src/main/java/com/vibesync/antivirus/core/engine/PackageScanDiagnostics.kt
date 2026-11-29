@@ -2,6 +2,7 @@ package com.vibesync.antivirus.core.engine
 
 import android.os.Process
 import android.util.Log
+import com.vibesync.antivirus.BuildConfig
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -49,7 +50,7 @@ internal class PackageScanDiagnostics(
     fun stage(packageName: String, stage: String, status: String) {
         val safeStage = stage.lowercase().replace(Regex("[^a-z0-9_]+"), "_").take(40)
         val safeStatus = status.lowercase().replace(Regex("[^a-z0-9_]+"), "_").take(40)
-        Log.i("ScanDebug", "pkg_stage pkg=$packageName stage=$safeStage status=$safeStatus userId=$userId")
+        if (BuildConfig.DEBUG) Log.d("ScanDebug", "pkg_stage pkg=$packageName stage=$safeStage status=$safeStatus userId=$userId")
     }
 
     fun recordResult(result: ScanResult) {
@@ -57,7 +58,7 @@ internal class PackageScanDiagnostics(
         else completedVerdictCount.incrementAndGet()
         if (result.scanSource == ScanSource.CACHE_HIT) cacheHitCount.incrementAndGet()
         val pkg = result.packageName ?: result.packageOrPath
-        Log.i("ScanDebug", "pkg_complete pkg=$pkg verdict=${result.verdict} source=${result.scanSource} " +
+        if (BuildConfig.DEBUG) Log.d("ScanDebug", "pkg_complete pkg=$pkg verdict=${result.verdict} source=${result.scanSource} " +
             "durationMs=${result.durationMs} apkBytes=${result.apkSizeBytes ?: -1L} stages=${result.analysisStages.joinToString(",")}")
     }
 
@@ -78,33 +79,33 @@ internal class PackageScanDiagnostics(
     fun queue(packageName: String, reason: String, flags: Int) {
         val safeReason = reason.replace('\n', ' ').take(120)
         if (queuedReasons.putIfAbsent(packageName, safeReason) == null) {
-            Log.i("ScanDebug", "pkg_queued pkg=$packageName reason=$safeReason flags=$flags userId=$userId")
+            if (BuildConfig.DEBUG) Log.d("ScanDebug", "pkg_queued pkg=$packageName reason=$safeReason flags=$flags userId=$userId")
         }
     }
 
     fun resume(packageName: String) {
         if (resumedPackages.add(packageName)) {
-            Log.i("ScanDebug", "pkg_resume pkg=$packageName reason=already_completed_in_this_session userId=$userId")
+            if (BuildConfig.DEBUG) Log.d("ScanDebug", "pkg_resume pkg=$packageName reason=already_completed_in_this_session userId=$userId")
         }
     }
 
     fun skip(packageName: String, reason: String) {
         val safeReason = reason.replace('\n', ' ').take(240)
         if (skippedReasons.putIfAbsent(packageName, safeReason) == null) {
-            Log.i("ScanDebug", "pkg_skipped pkg=$packageName reason=$safeReason userId=$userId")
+            if (BuildConfig.DEBUG) Log.d("ScanDebug", "pkg_skipped pkg=$packageName reason=$safeReason userId=$userId")
         }
     }
 
     fun iconNotApplicable(packageName: String) {
         // The current scanner does not load application icons at any scan stage.
-        Log.d(
+        if (BuildConfig.DEBUG) Log.d(
             "ScanDebug",
             "pkg_stage pkg=$packageName stage=icon status=not_applicable userId=$userId"
         )
     }
 
     fun logSummary() {
-        Log.i(
+        if (BuildConfig.DEBUG) Log.d(
             "ScanDebug",
             "scan_summary enumerated=$total queued=$queued resumed=$resumed pending=${(queued - resumed).coerceAtLeast(0)} published=$published completed=$completed pendingRetries=$pendingRetries cacheHits=$cacheHits failed=$failed skipped=$skipped userId=$userId"
         )
