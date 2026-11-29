@@ -1,6 +1,7 @@
 rule Takopii_Overlay_Banker_DEX {
  meta:
   description = "Accessibility, notification and overlay banker capability combination (advisory)"
+  classification = "suspicious"
   severity = "high"
   mitre = "T1626"
  strings:
@@ -16,6 +17,7 @@ rule Takopii_Overlay_Banker_DEX {
 rule Takopii_DCL_AntiForensics_DEX {
  meta:
   description = "Dynamic DEX loader with reflection and cleanup markers (advisory)"
+  classification = "suspicious"
   severity = "high"
   mitre = "T1407"
  strings:
@@ -31,6 +33,7 @@ rule Takopii_DCL_AntiForensics_DEX {
 rule Takopii_RAT_Composite_DEX {
  meta:
   description = "Multiple remote-access capabilities in one DEX (generic heuristic)"
+  classification = "suspicious"
   severity = "medium"
   mitre = "T1512"
  strings:
@@ -46,6 +49,7 @@ rule Takopii_RAT_Composite_DEX {
 rule Takopii_TOTP_Scraping_DEX {
  meta:
   description = "Authenticator targeting plus TOTP extraction markers (advisory)"
+  classification = "suspicious"
   severity = "high"
   mitre = "T1517"
  strings:
@@ -60,6 +64,7 @@ rule Takopii_TOTP_Scraping_DEX {
 rule Takopii_Dropper_Config_DEX {
  meta:
   description = "Config-then-download dropper indicators (generic heuristic)"
+  classification = "suspicious"
   severity = "medium"
   mitre = "T1437"
  strings:
