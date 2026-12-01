@@ -40,7 +40,7 @@ data class ScanResult(
  val sha1: String? = null,
  /** Structured, local-only static analysis findings; not persisted as an unencrypted database object. */
  val riskReport: RiskReport? = null,
- /** Optional on-device model probability. Presence indicates inference ran, not independent model validation. */
+ /** Optional local model probability; advisory until the model is independently validated. */
  val mlProbability: Float? = null,
  /** User override; no detection engine was executed. */
  val trustedByUser: Boolean = false,

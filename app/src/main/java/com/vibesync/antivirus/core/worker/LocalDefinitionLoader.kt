@@ -29,7 +29,10 @@ class LocalDefinitionLoader(
         try {
             if (dao.countSignatures() > 0) return 0
             val stream = try {
-                openBundledAsset(context.assets::open, "offline-threat-definitions.json")
+                openBundledAsset(
+                    context.applicationContext.assets::open,
+                    LEGACY_UNCOMPRESSED_ASSET
+                )
             } catch (_: FileNotFoundException) {
                 return 0
             }
@@ -115,7 +118,7 @@ class LocalDefinitionLoader(
     }
 
     companion object {
-        /** Generated .dat assets are GZIP-compressed; plain source assets remain a compatibility fallback. */
+        /** Generated .dat assets are GZIP-compressed; plain source assets are a missing-compressed-file fallback only. */
         internal fun openBundledAsset(
             openAsset: (String) -> InputStream,
             assetName: String
@@ -129,6 +132,8 @@ class LocalDefinitionLoader(
         }
 
         private const val SUPPORTED_SCHEMA_VERSION = 1
+        private const val BUNDLED_DEFINITIONS_ASSET = "offline-threat-definitions.json.dat"
+        private const val LEGACY_UNCOMPRESSED_ASSET = "offline-threat-definitions.json"
         private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
         private const val MAX_DEFINITIONS = 50_000
         private const val MAX_FAMILY_LENGTH = 120

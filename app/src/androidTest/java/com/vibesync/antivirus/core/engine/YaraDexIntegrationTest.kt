@@ -8,6 +8,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.vibesync.antivirus.core.engine.yara.YaraScanner as YaraXScanner
+import com.vibesync.antivirus.core.engine.yara.YaraXScanState
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -20,6 +23,43 @@ import java.util.zip.ZipOutputStream
 class YaraDexIntegrationTest {
     private fun readGzipAsset(assets: AssetManager, path: String): ByteArray =
         GZIPInputStream(assets.open(path)).use { it.readBytes() }
+
+    @Test fun productionYaraXManagerCompilesCompressedRulesAndClassifiesMatch() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dex = ByteArray(512)
+        val magic = "dex\n035\u0000".toByteArray(StandardCharsets.ISO_8859_1)
+        System.arraycopy(magic, 0, dex, 0, magic.size)
+        val markers = "AccessibilityService onAccessibilityEvent WindowManager SMS_RECEIVED"
+            .toByteArray(StandardCharsets.US_ASCII)
+        System.arraycopy(markers, 0, dex, 128, markers.size)
+
+        val scanner = YaraXScanner(context)
+        try {
+            val result = scanner.scanComponent("classes.dex", dex)
+            assertEquals(YaraXScanState.MATCHES, result.state)
+            assertTrue(
+                result.suspiciousMatches.any {
+                    it.ruleIdentifier == "Takopii_Overlay_Banker_DEX" &&
+                        it.classification == "suspicious" &&
+                        it.severity == "high"
+                }
+            )
+
+            // Retain #90's false-positive guard alongside #91's metadata classification test.
+            val loneMarkerDex = ByteArray(512)
+            System.arraycopy(magic, 0, loneMarkerDex, 0, magic.size)
+            val loneMarker = "AccessibilityService".toByteArray(StandardCharsets.US_ASCII)
+            System.arraycopy(loneMarker, 0, loneMarkerDex, 128, loneMarker.size)
+            val loneMarkerResult = scanner.scanComponent("classes.dex", loneMarkerDex)
+            assertFalse(
+                loneMarkerResult.suspiciousMatches.any {
+                    it.ruleIdentifier == "Takopii_Overlay_Banker_DEX"
+                }
+            )
+        } finally {
+            scanner.close()
+        }
+    }
 
     @Test fun extractedDexProducesAdvisoryRuleFindingWithoutExternalNetwork() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

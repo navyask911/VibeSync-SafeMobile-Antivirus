@@ -10,6 +10,8 @@ import org.revengi.abhi.yarax.Rules
 import org.revengi.abhi.yarax.Scanner
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.util.zip.GZIPInputStream
 
 /**
@@ -24,21 +26,6 @@ class YaraRuleManager(context: Context) {
 
     @Volatile
     private var compiledRules: Rules? = null
-
-    /** Compile/load the bundled ruleset without scanning a sample. */
-    suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            scanMutex.withLock {
-                loadOrCompileRules().isOpen
-            }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
-        } catch (_: LinkageError) {
-            false
-        }
-    }
 
     suspend fun scanBytes(bytes: ByteArray): String = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty()) { "Cannot scan an empty APK component." }
@@ -76,16 +63,13 @@ class YaraRuleManager(context: Context) {
         compiledRules?.let { if (it.isOpen) return@withLock it }
 
         val source = readBundledRuleSource()
-
         val compiler = Compiler()
         var compilerConsumed = false
         try {
-            compiler.newNamespace("safemobile_android_dex")
-            // The vendored Compiler wrapper maps newNamespace to the exact
-            // createNamespace JNI export in the pinned Rust wrapper.
+            compiler.newNamespace(RULE_NAMESPACE)
             val error = compiler.addSource(source)
             check(error.isNullOrBlank()) {
-                "YARA-X rejected the bundled DEX rule set: ${error.orEmpty().take(500)}"
+                "YARA-X rejected the production DEX rule set: ${error.orEmpty().take(500)}"
             }
 
             val rules = compiler.build()
@@ -97,30 +81,36 @@ class YaraRuleManager(context: Context) {
         }
     }
 
-    /** Loads the same reviewed source that Gradle gzip-packages from raw_assets/yara. */
+    /** Uses the generated, compressed production rule source; never compiles placeholder.yar. */
     private fun readBundledRuleSource(): String {
         val output = ByteArrayOutputStream()
-        GZIPInputStream(appContext.assets.open(RULES_ASSET_PATH)).use { input ->
+        GZIPInputStream(appContext.assets.open(RULE_ASSET_PATH)).use { input ->
             val buffer = ByteArray(BUFFER_SIZE)
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (count == 0) continue
                 if (output.size() + count > MAX_RULE_FILE_BYTES) {
-                    throw IOException("Bundled YARA-X rules exceed their size limit.")
+                    throw IOException("Bundled YARA-X DEX rule source exceeds its size limit.")
                 }
                 output.write(buffer, 0, count)
             }
         }
-        return output.toByteArray().toString(Charsets.UTF_8)
+        val decoded = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(output.toByteArray()))
+            .toString()
+        require(decoded.isNotBlank()) { "Bundled YARA-X DEX rule source is empty." }
+        return decoded
     }
 
     private companion object {
-        const val RULES_ASSET_PATH = "yara/safemobile_android_dex.yar.dat"
+        const val RULE_ASSET_PATH = "yara/safemobile_android_dex.yar.dat"
+        const val RULE_NAMESPACE = "safemobile_android_dex"
         const val BUFFER_SIZE = 8192
         const val MAX_RULE_FILE_BYTES = 256 * 1024
         const val SCAN_TIMEOUT_SECONDS = 30
         const val MAX_MATCHES_PER_PATTERN = 32
-        const val BUNDLED_RULE_COUNT = 5
     }
 }

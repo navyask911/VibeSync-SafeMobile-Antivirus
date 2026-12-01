@@ -18,24 +18,24 @@ internal data class SafDocumentFingerprint(
 internal class SafDocumentScanCache(
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES
 ) {
-    private val processed = LinkedHashMap<SafDocumentFingerprint, Unit>(16, 0.75f, true)
+    private val processed = LinkedHashMap<String, SafDocumentFingerprint>(16, 0.75f, true)
 
     init {
         require(maxEntries > 0)
     }
 
     @Synchronized
-    fun shouldScan(fingerprint: SafDocumentFingerprint): Boolean =
-        if (processed.containsKey(fingerprint)) {
-            processed[fingerprint] = Unit // refresh the LRU position for a repeatedly observed document
-            false
-        } else {
-            true
-        }
+    fun shouldScan(fingerprint: SafDocumentFingerprint): Boolean {
+        // Providers that report neither timestamp nor size must be retried on reconciliation.
+        if (fingerprint.lastModified <= 0L && fingerprint.size <= 0L) return true
+        return processed[fingerprint.documentId] != fingerprint
+    }
 
     @Synchronized
     fun markScanned(fingerprint: SafDocumentFingerprint) {
-        processed[fingerprint] = Unit
+        if (fingerprint.lastModified <= 0L && fingerprint.size <= 0L) return
+        processed.remove(fingerprint.documentId)
+        processed[fingerprint.documentId] = fingerprint
         while (processed.size > maxEntries) {
             val iterator = processed.entries.iterator()
             if (iterator.hasNext()) {
@@ -43,6 +43,11 @@ internal class SafDocumentScanCache(
                 iterator.remove()
             }
         }
+    }
+
+    @Synchronized
+    fun invalidateDocument(documentId: String) {
+        processed.remove(documentId)
     }
 
     @Synchronized

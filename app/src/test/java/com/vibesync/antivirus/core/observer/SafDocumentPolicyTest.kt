@@ -11,6 +11,8 @@ class SafDocumentPolicyTest {
         assertFalse(SafDocumentPolicy.shouldTraverse(".tmp"))
         assertFalse(SafDocumentPolicy.shouldTraverse(".cache"))
         assertFalse(SafDocumentPolicy.shouldTraverse(".hidden.apk"))
+        assertFalse(SafSentinelPolicy.shouldVisitName(".hidden.apk"))
+        assertFalse(SafSentinelPolicy.isCandidate(".hidden.apk"))
         assertTrue(SafDocumentPolicy.shouldTraverse("Download"))
         assertTrue(SafDocumentPolicy.shouldTraverse("Browser"))
     }
@@ -28,6 +30,8 @@ class SafDocumentPolicyTest {
         ).forEach { assertFalse("must skip $it", SafDocumentPolicy.shouldTraverse(it)) }
         assertTrue(SafDocumentPolicy.shouldTraverse("installer.apk"))
         assertTrue(SafDocumentPolicy.shouldTraverse("payload.exe"))
+        listOf("partial.cfg-v5", "file.crdownload", "file.part", "file.tmp", "file.download")
+            .forEach { assertFalse(SafSentinelPolicy.shouldVisitName(it)) }
     }
 
     @Test
@@ -37,6 +41,9 @@ class SafDocumentPolicyTest {
         assertFalse(SafDocumentPolicy.isScanCandidate(".hidden/installer.apk"))
         assertFalse(SafDocumentPolicy.isScanCandidate("partial.apk.crdownload"))
         assertFalse(SafDocumentPolicy.isScanCandidate("readme.txt"))
+        assertTrue(SafSentinelPolicy.isCandidate("document.pdf"))
+        assertTrue(SafSentinelPolicy.isCandidate("archive.zip"))
+        assertFalse(SafSentinelPolicy.isCandidate(null))
     }
 
     @Test
@@ -46,11 +53,16 @@ class SafDocumentPolicyTest {
         assertTrue(cache.shouldScan(first))
         cache.markScanned(first)
         assertFalse(cache.shouldScan(first))
+        cache.invalidateDocument(first.documentId)
+        assertTrue(cache.shouldScan(first))
+        val noMetadata = first.copy(lastModified = 0L, size = 0L)
+        cache.markScanned(noMetadata)
+        assertTrue("Unknown provider metadata must not be permanently cached.", cache.shouldScan(noMetadata))
 
         assertTrue(cache.shouldScan(first.copy(lastModified = 1235L)))
         assertTrue(cache.shouldScan(first.copy(size = 4097L)))
         assertTrue(cache.shouldScan(first.copy(documentId = "primary:Download/Browser/renamed.apk")))
-        assertEquals(1, cache.size())
+        assertEquals(0, cache.size())
     }
 
     @Test
@@ -65,5 +77,7 @@ class SafDocumentPolicyTest {
         cache.markScanned(third)
         assertEquals(2, cache.size())
         assertTrue(cache.shouldScan(first))
+        cache.invalidateDocument(second.documentId)
+        assertEquals(1, cache.size())
     }
 }
