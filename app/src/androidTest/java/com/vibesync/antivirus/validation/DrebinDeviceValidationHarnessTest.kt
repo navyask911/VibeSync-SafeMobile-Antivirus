@@ -88,6 +88,11 @@ class DrebinDeviceValidationHarnessTest {
         val apkFiles = apkDirectory.listFiles().orEmpty()
             .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
             .sortedBy { it.name }.take(MAX_APK_SAMPLES)
+        apkFiles.forEach { apk ->
+            require(apk.length() in 1..MAX_INPUT_APK_BYTES) {
+                "APK corpus sample exceeds the supported size bound: ${apk.name}"
+            }
+        }
 
         val modelBytes = context.assets.open("model.tflite").use { it.readBytes() }
         val modelSha = sha256(modelBytes)
@@ -288,9 +293,18 @@ class DrebinDeviceValidationHarnessTest {
         var componentGroupComponentCount = 0
         val componentGroupManifest = File(root, "component-groups.jsonl")
         if (componentGroupManifest.isFile) {
+            require(componentGroupManifest.length() in 1..MAX_COMPONENT_GROUP_MANIFEST_BYTES) {
+                "Component-group manifest exceeds the supported size bound"
+            }
             val seenGroupIds = mutableSetOf<String>()
             componentGroupManifest.useLines { lines ->
                 lines.filter { it.isNotBlank() }.forEach { line ->
+                    require(line.length <= MAX_COMPONENT_GROUP_LINE_CHARS) {
+                        "Component-group manifest contains an oversized JSONL record"
+                    }
+                    require(componentGroupCount < MAX_COMPONENT_GROUPS) {
+                        "Component-group manifest exceeds the supported group count"
+                    }
                     val group = JSONObject(line)
                     val sampleId = group.getString("sample_id")
                     require(sampleId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")))
@@ -312,13 +326,19 @@ class DrebinDeviceValidationHarnessTest {
                         require(componentFile.parentFile == apkDirectory.canonicalFile) {
                             "Component path escapes the app-scoped APK directory"
                         }
-                        require(componentFile.isFile && sha256(componentFile) == expectedSha) {
+                        require(componentFile.isFile &&
+                            componentFile.length() in 1..MAX_INPUT_APK_BYTES &&
+                            sha256(componentFile) == expectedSha
+                        ) {
                             "Component APK missing or SHA-256 changed: $name"
                         }
                         Triple(name, componentFile, expectedSha)
                     }.sortedWith(compareBy<Triple<String, File, String>> { if (it.first == "base") 0 else 1 }.thenBy { it.first })
                     require(components.count { it.first == "base" } == 1)
                     require(components.map { it.first }.distinct().size == components.size)
+                    require(componentGroupComponentCount + components.size <= MAX_COMPONENT_GROUP_COMPONENTS) {
+                        "Component-group manifest exceeds the supported APK component count"
+                    }
                     val digestInput = components.sortedBy { it.first }
                         .joinToString(separator = "", postfix = "") { "${it.first}\t${it.third}\n" }
                     val groupSha = sha256(digestInput.toByteArray(Charsets.UTF_8))
@@ -343,9 +363,11 @@ class DrebinDeviceValidationHarnessTest {
                                 .put("android_vector", JSONArray().also { vector ->
                                     outcome.vector.forEach { vector.put(it.toInt()) }
                                 })
-                            candidateInterpreter?.let { candidate ->
+                            if (candidateInterpreter != null) {
                                 val start = SystemClock.elapsedRealtimeNanos()
-                                val score = runCatching { invoke(candidate, arrayOf(outcome.vector)) }.getOrNull()
+                                val score = runCatching {
+                                    invoke(candidateInterpreter, arrayOf(outcome.vector))
+                                }.getOrNull()
                                 candidateInferenceNs += SystemClock.elapsedRealtimeNanos() - start
                                 if (score == null || !score.isFinite() || score !in 0.0f..1.0f) {
                                     candidateNullScores++
@@ -353,6 +375,8 @@ class DrebinDeviceValidationHarnessTest {
                                 } else {
                                     resultJson.put("candidate_probability", score)
                                 }
+                            } else {
+                                resultJson.put("candidate_probability", JSONObject.NULL)
                             }
                         }
                         is DrebinApkExtractor.Outcome.Unscannable -> {
@@ -368,6 +392,9 @@ class DrebinDeviceValidationHarnessTest {
             }
         }
         candidateInterpreter?.close()
+        require(candidateInterpreter == null || candidateNullScores == 0) {
+            "Candidate model inference returned invalid scores for $candidateNullScores corpus vectors"
+        }
         val componentGroupSummary = JSONObject()
             .put("manifest_present", componentGroupManifest.isFile)
             .put("manifest_sha256", if (componentGroupManifest.isFile) sha256(componentGroupManifest) else JSONObject.NULL)
@@ -921,6 +948,11 @@ class DrebinDeviceValidationHarnessTest {
     private companion object {
         const val TAG = "SafeMobileValidation"
         const val MAX_APK_SAMPLES = 400
+        const val MAX_INPUT_APK_BYTES = 512L * 1024L * 1024L
+        const val MAX_COMPONENT_GROUP_MANIFEST_BYTES = 32L * 1024L * 1024L
+        const val MAX_COMPONENT_GROUP_LINE_CHARS = 128 * 1024
+        const val MAX_COMPONENT_GROUPS = 400
+        const val MAX_COMPONENT_GROUP_COMPONENTS = 400
         const val COLD_INTERPRETER_REPETITIONS = 30
         const val REUSED_INTERPRETER_ITERATIONS = 1_000
         const val PRODUCTION_WARMUP_CALLS = 5
