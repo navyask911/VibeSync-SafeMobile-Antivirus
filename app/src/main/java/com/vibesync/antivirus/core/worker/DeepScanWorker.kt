@@ -1,5 +1,7 @@
 package com.vibesync.antivirus.core.worker
 
+import com.vibesync.antivirus.core.logging.ScanDebugLog
+
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -17,8 +19,8 @@ class DeepScanWorker(context: Context, params: WorkerParameters) : CoroutineWork
         ScanForegroundNotifications.create(applicationContext, ScanForegroundNotifications.notificationId(id))
 
     override suspend fun doWork(): Result {
-        Log.d("ScanDebug", "Worker STARTED for: $tags")
-        Log.d("ScanDebug", "Worker attempt=$runAttemptCount id=$id")
+        ScanDebugLog.d("ScanDebug", "Worker STARTED for: $tags")
+        ScanDebugLog.d("ScanDebug", "Worker attempt=$runAttemptCount id=$id")
         return try {
             ScanExecutionCoordinator.mutex.withLock {
                 val safeApp = applicationContext as? SafeMobileApp
@@ -36,7 +38,7 @@ class DeepScanWorker(context: Context, params: WorkerParameters) : CoroutineWork
                             cooldownMs = DUPLICATE_COOLDOWN_MS
                         )
                     ) {
-                        Log.i("ScanDebug", "scan_dedup_skipped reason=recent_completed_clean_session ageMs=${wallNow - (lastCompletedAt ?: wallNow)}")
+                        ScanDebugLog.i("ScanDebug", "scan_dedup_skipped reason=recent_completed_clean_session ageMs=${wallNow - (lastCompletedAt ?: wallNow)}")
                         return@withLock Result.success()
                     }
 
@@ -52,12 +54,12 @@ class DeepScanWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
                     val state = safeApp.repository.scanSessionState(sessionId)
                     val publish = safeApp.repository.scanPublishSummary(sessionId)
-                    Log.i("ScanDebug", "Total publish failures: ${publish.failureCount} / ${publish.totalPackages}")
+                    ScanDebugLog.i("ScanDebug", "Total publish failures: ${publish.failureCount} / ${publish.totalPackages}")
                     val persisted = state?.scannedItems ?: 0
                     if (ScanPublishPolicy.shouldFail(persisted, publish.failureCount)) {
                         safeApp.repository.failScanSession(sessionId)
                         safeApp.repository.clearScanPublishSummary(sessionId)
-                        Log.e("ScanDebug", "Rejecting deep scan completion: persisted=$persisted, publishFailures=${publish.failureCount}")
+                        ScanDebugLog.e("ScanDebug", "Rejecting deep scan completion: persisted=$persisted, publishFailures=${publish.failureCount}")
                         return@withLock Result.failure()
                     }
 
@@ -82,25 +84,24 @@ class DeepScanWorker(context: Context, params: WorkerParameters) : CoroutineWork
                         safeApp.repository.clearScanPublishSummary(sessionId)
                         if (ScanPublishPolicy.shouldRetry(summary.pendingRetries, runAttemptCount, MAX_RETRIES)) {
                             safeApp.repository.interruptScanSession(sessionId)
-                            Log.w("ScanDebug", "scan_retry scheduled pendingRetries=${summary.pendingRetries} attempt=$runAttemptCount sessionId=$sessionId")
+                            ScanDebugLog.w("ScanDebug", "scan_retry scheduled pendingRetries=${summary.pendingRetries} attempt=$runAttemptCount sessionId=$sessionId")
                             return@withLock Result.retry()
                         }
                         // The run is terminal after its retry budget, but keep the partial
                         // report visible so pending applications are not hidden from Scan & Lab.
                         safeApp.repository.completeScanSession(sessionId, completedAt)
-                        Log.e("ScanDebug", "scan_retry_exhausted pendingRetries=${summary.pendingRetries} attempt=$runAttemptCount")
+                        ScanDebugLog.e("ScanDebug", "scan_retry_exhausted pendingRetries=${summary.pendingRetries} attempt=$runAttemptCount")
                         return@withLock Result.failure()
                     }
 
                     safeApp.repository.completeScanSession(sessionId, completedAt)
                     safeApp.repository.clearScanPublishSummary(sessionId)
-                    Log.i(
-                        "ScanDebug",
+                    ScanDebugLog.i("ScanDebug",
                         "scan_report completedApps=${summary.completedAppCount} cacheHits=${summary.cachedAppCount} " +
                             "scannedBytes=${summary.scannedApkBytes} elapsedMs=${summary.elapsedMs}"
                     )
                     val result = Result.success()
-                    Log.d("ScanDebug", "Worker FINISHED with result: $result")
+                    ScanDebugLog.d("ScanDebug", "Worker FINISHED with result: $result")
                     result
                 } catch (cancelled: CancellationException) {
                     runCatching { safeApp.repository.interruptScanSession(sessionId) }
@@ -109,20 +110,20 @@ class DeepScanWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 } catch (error: Exception) {
                     val publish = runCatching { safeApp.repository.scanPublishSummary(sessionId) }.getOrNull()
                     if (publish != null) {
-                        Log.e("ScanDebug", "Total publish failures: ${publish.failureCount} / ${publish.totalPackages}")
+                        ScanDebugLog.e("ScanDebug", "Total publish failures: ${publish.failureCount} / ${publish.totalPackages}")
                     }
                     runCatching { safeApp.repository.clearScanPublishSummary(sessionId) }
                     runCatching { safeApp.repository.interruptScanSession(sessionId) }
-                    Log.e("ScanDebug", "Worker CRASHED", error)
+                    ScanDebugLog.e("ScanDebug", "Worker CRASHED", error)
                     val result = Result.failure()
-                    Log.d("ScanDebug", "Worker FINISHED with result: $result")
+                    ScanDebugLog.d("ScanDebug", "Worker FINISHED with result: $result")
                     result
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.e("ScanDebug", "Worker CRASHED", error)
+            ScanDebugLog.e("ScanDebug", "Worker CRASHED", error)
             Result.failure()
         }
     }

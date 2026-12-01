@@ -68,6 +68,7 @@ KANNADA_JAPANESE_OVERRIDE_KEYS = {
     "console_full_screen_alerts_grant",
     "scan_stop_action",
     "ml_engine_active_status",
+    "ml_research_active_body",
     "security_advisor_all_secure",
     "scan_complete_skipped"
 }

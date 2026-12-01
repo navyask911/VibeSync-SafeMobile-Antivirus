@@ -7,7 +7,7 @@ import com.vibesync.antivirus.data.local.ThreatSignature
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 
@@ -29,13 +29,28 @@ class LocalDefinitionLoader(
         try {
             if (dao.countSignatures() > 0) return 0
             val stream = try {
-                openBundledAsset(context.assets::open, "offline-threat-definitions.json")
-            } catch (_: FileNotFoundException) {
+                openBundledDefinitionStream()
+            } catch (_: IOException) {
                 return 0
             }
             return parseAndImport(stream)
         } finally {
             importMutex.unlock()
+        }
+    }
+
+    private fun openBundledDefinitionStream(): InputStream {
+        val assets = context.applicationContext.assets
+        // Gradle packages protected definitions as GZIP at this exact .dat path.
+        // The uncompressed fallback supports explicit debug/test asset overlays.
+        return try {
+            GZIPInputStream(assets.open(BUNDLED_DEFINITIONS_ASSET))
+        } catch (compressedFailure: IOException) {
+            try {
+                assets.open(LEGACY_UNCOMPRESSED_ASSET)
+            } catch (_: IOException) {
+                throw compressedFailure
+            }
         }
     }
 
@@ -115,20 +130,9 @@ class LocalDefinitionLoader(
     }
 
     companion object {
-        /** Generated .dat assets are GZIP-compressed; plain source assets remain a compatibility fallback. */
-        internal fun openBundledAsset(
-            openAsset: (String) -> InputStream,
-            assetName: String
-        ): InputStream {
-            val compressed = try {
-                openAsset("$assetName.dat")
-            } catch (_: FileNotFoundException) {
-                null
-            }
-            return compressed?.let(::GZIPInputStream) ?: openAsset(assetName)
-        }
-
         private const val SUPPORTED_SCHEMA_VERSION = 1
+        private const val BUNDLED_DEFINITIONS_ASSET = "offline-threat-definitions.json.dat"
+        private const val LEGACY_UNCOMPRESSED_ASSET = "offline-threat-definitions.json"
         private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
         private const val MAX_DEFINITIONS = 50_000
         private const val MAX_FAMILY_LENGTH = 120

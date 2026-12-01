@@ -26,11 +26,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.vibesync.antivirus.R
+import com.vibesync.antivirus.core.engine.BundledYaraEngine
 import com.vibesync.antivirus.core.engine.DetectionCoverage
-import com.vibesync.antivirus.core.engine.yara.YaraScanner
 import com.vibesync.antivirus.core.engine.DetectionLayerState
 import com.vibesync.antivirus.core.hashdb.HashDatabaseCapability
-import kotlinx.coroutines.CancellationException
 
 @Composable
 fun DetectionCapabilitiesScreen(
@@ -43,28 +42,8 @@ fun DetectionCapabilitiesScreen(
     onRefreshThreatIntelligence: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var mlResearchCandidateAvailable by remember { mutableStateOf(false) }
-    var yaraXAvailable by remember { mutableStateOf(false) }
-    LaunchedEffect(context) {
-        mlResearchCandidateAvailable = try {
-            MachineLearningScanner(context).isResearchCandidateAvailable()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
-        }
-
-        val scanner = YaraScanner(context)
-        yaraXAvailable = try {
-            scanner.isAvailable()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
-        } finally {
-            scanner.close()
-        }
-    }
+    var mlAvailable by remember { mutableStateOf(false) }
+    LaunchedEffect(context) { mlAvailable = MachineLearningScanner(context).isResearchCandidateAvailable() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.detection_capabilities_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.detection_capabilities_description), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -89,19 +68,15 @@ fun DetectionCapabilitiesScreen(
             }
         }
 
+        val yaraCapability = BundledYaraEngine.capability
         Card(modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(stringResource(R.string.ui_yara_title), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold)
-                Text(
-                    stringResource(
-                        if (yaraXAvailable) R.string.detection_capabilities_limited
-                        else R.string.ui_yara_disabled
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Text(if (yaraCapability.active) pluralStringResource(R.plurals.l10n_rules, yaraCapability.ruleCount, yaraCapability.ruleCount)
+                    else stringResource(R.string.ui_yara_disabled), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
                 Text(pluralStringResource(R.plurals.l10n_rule_matches, yaraMatchCount, yaraMatchCount),
                     style = MaterialTheme.typography.bodySmall)
                 if (yaraMatchedRuleNames.isNotEmpty()) {
@@ -115,8 +90,7 @@ fun DetectionCapabilitiesScreen(
             val layer = DetectionCoverage.status(declared.id) ?: declared
             val statusText = when (layer.id) {
                 "signed-multi-hash-database" -> if (hashDatabaseCapability.enabled) stringResource(R.string.detection_capabilities_enabled) else stringResource(R.string.detection_capabilities_disabled)
-                "tflite-permission-model" -> if (mlResearchCandidateAvailable) stringResource(R.string.detection_capabilities_advisory) else stringResource(R.string.detection_capabilities_disabled)
-                "yara-dex-and-assets" -> if (yaraXAvailable) stringResource(R.string.detection_capabilities_advisory) else stringResource(R.string.detection_capabilities_disabled)
+                "tflite-permission-model" -> if (mlAvailable) stringResource(R.string.ml_engine_active_status) else stringResource(R.string.detection_capabilities_disabled)
                 else -> when (layer.state) {
                     DetectionLayerState.ACTIVE_LIMITED -> stringResource(R.string.detection_capabilities_limited)
                     DetectionLayerState.HEURISTIC -> stringResource(R.string.detection_capabilities_advisory)
@@ -130,20 +104,13 @@ fun DetectionCapabilitiesScreen(
                     val copy = SecurityText.coverage.getValue(layer.id)
                     Text(stringResource(copy.first), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(statusText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    val reason: String? = when (layer.id) {
+                    val reason = when (layer.id) {
                         "signed-multi-hash-database" -> SecurityText.hashStatus(hashDatabaseCapability).resolve(LocalContext.current)
-                        "yara-dex-and-assets" -> stringResource(
-                            if (yaraXAvailable) R.string.coverage_rules_body else R.string.coverage_rules_unavailable
-                        )
-                        // The localized status above deliberately says Advisory only. Avoid
-                        // showing the stale "ML disabled" explanation for a research candidate.
-                        "tflite-permission-model" -> if (mlResearchCandidateAvailable) null
-                            else stringResource(R.string.coverage_model_body)
+                        "yara-dex-and-assets" -> stringResource(if (yaraCapability.active) R.string.coverage_rules_body else R.string.coverage_rules_unavailable)
+                        "tflite-permission-model" -> stringResource(if (mlAvailable) R.string.ml_active_body else R.string.coverage_model_body)
                         else -> stringResource(copy.second)
                     }
-                    reason?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

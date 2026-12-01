@@ -53,9 +53,6 @@ class YaraScanner(context: Context) {
     private val extractor = ApkContentExtractor()
     private val ruleManager = YaraRuleManager(context.applicationContext)
 
-    /** True only when the native engine compiles the actual bundled DEX rule pack. */
-    suspend fun isAvailable(): Boolean = ruleManager.isAvailable()
-
     suspend fun scanApk(
         apk: java.io.File,
         allowManifestOnly: Boolean = false
