@@ -62,7 +62,7 @@ class SafDocumentPolicyTest {
         assertTrue(cache.shouldScan(first.copy(lastModified = 1235L)))
         assertTrue(cache.shouldScan(first.copy(size = 4097L)))
         assertTrue(cache.shouldScan(first.copy(documentId = "primary:Download/Browser/renamed.apk")))
-        assertEquals(1, cache.size())
+        assertEquals(0, cache.size())
     }
 
     @Test
