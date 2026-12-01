@@ -9,7 +9,7 @@ from pathlib import Path
 
 EXPECTED_APIS = {26, 28, 33, 34, 36}
 EXPECTED_SHARDS = 2
-EXPECTED_TESTS_PER_API = int(os.environ.get("EXPECTED_TESTS_PER_API", "92"))
+EXPECTED_TESTS_PER_API = int(os.environ.get("EXPECTED_TESTS_PER_API", "95"))
 
 
 def fail(message: str) -> None:
