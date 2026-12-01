@@ -1,6 +1,6 @@
 # Candidate model sidecar and split APK validation
 
-> This is a stacked validation change targeting `fix/2026-11-29-saf-sentinel-ml-yara-runtime` (PR #91). Merge it after PR #91 so the sidecar/group probe is retained alongside the runtime fixes.
+> This is a standalone, instrumentation-only validation change targeting `main` (PR #89). It does not depend on PR #90 or PR #91; those runtime changes are reviewed and merged separately after this validation harness.
 
 ## Safety boundary
 
