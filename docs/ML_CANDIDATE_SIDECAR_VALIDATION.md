@@ -1,5 +1,7 @@
 # Candidate model sidecar and split APK validation
 
+> This is a stacked validation change targeting `fix/2026-11-29-saf-sentinel-ml-yara-runtime` (PR #91). Merge it after PR #91 so the sidecar/group probe is retained alongside the runtime fixes.
+
 ## Safety boundary
 
 This branch changes instrumentation-only validation. It does not change MachineLearningScanner, production model selection, Gradle asset pins, the offline scanner, AndroidManifest.xml, the published baseline or any activation flags.
