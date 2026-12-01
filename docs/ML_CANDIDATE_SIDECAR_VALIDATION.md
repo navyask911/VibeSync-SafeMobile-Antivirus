@@ -11,7 +11,7 @@ The API 35 harness continues to load the pinned v1.0.1-model baseline from app a
 - Expected SHA-256: 14a85fdd9b2099bcfe08f5513ca45976a94874171b6eaa95b5fbc50bbf948d63
 - Expected tensor contract: [1, 215] FLOAT32 -> [1, 1] FLOAT32
 
-Pass the instrumentation argument requireCandidateModel=true to make the sidecar mandatory. A missing file, unexpected size, digest mismatch, tensor mismatch or invalid inference fails the test. Candidate inference runs only inside the instrumentation harness, using the same successfully extracted APK or package-group vectors as the baseline probe. It does not call the production scanner.
+Pass the instrumentation argument requireCandidateModel=true to make the sidecar mandatory. A missing file, unexpected size, digest mismatch, tensor mismatch or invalid inference fails the test. Whenever a sidecar is supplied, any failed or out-of-range corpus inference also fails the harness instead of being reported as a successful validation. Candidate inference runs only inside the instrumentation harness, using the same successfully extracted APK or package-group vectors as the baseline probe. It does not call the production scanner.
 
 When the sidecar is not staged, the optional probe reports NOT_SUPPLIED. If only the zero-vector compatibility probe ran, it reports a tensor-only status rather than a corpus pass. A candidate inference pass is not an efficacy or activation gate.
 
@@ -21,7 +21,7 @@ The harness optionally reads drebin-validation/component-groups.jsonl. Each JSON
 
 {"sample_id":"benign-0001","components":[{"component":"base","file":"benign-0001_base.apk","apk_sha256":"<64-hex>"},{"component":"split_config.arm64_v8a","file":"benign-0001_split_config.arm64_v8a.apk","apk_sha256":"<64-hex>"}]}
 
-The component set must contain exactly one base and zero or more split_* entries. Filenames must be safe basenames under drebin-validation/apks; every component is re-hashed before extraction. The group is extracted atomically with DrebinApkExtractor.extract(List<File>, schema); a missing or malformed component makes the package group unscannable, never a partial vector.
+The component set must contain exactly one base and zero or more split_* entries. Filenames must be safe basenames under drebin-validation/apks; every component is re-hashed before extraction. The group is extracted atomically with DrebinApkExtractor.extract(List<File>, schema); a missing or malformed component makes the package group unscannable, never a partial vector. The JSONL file is bounded to 32 MiB, each record to 128 KiB, and the run to 400 groups / 400 declared APK components. Standalone and split APK files must be non-empty and no larger than 512 MiB before hashing or extraction.
 
 The component-group digest is SHA-256 of UTF-8 records sorted by component name, each encoded as:
 component-name, TAB, lowercase APK SHA-256, LF.
