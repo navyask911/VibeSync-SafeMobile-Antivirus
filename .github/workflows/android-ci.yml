@@ -457,7 +457,7 @@ jobs:
       - name: Verify full API/shard inventory and test coverage
         env:
           MATRIX_RESULT: ${{ needs.android-emulator-tests.result }}
-          EXPECTED_TESTS_PER_API: "92" # Includes the Drebin device harness test.
+          EXPECTED_TESTS_PER_API: "95" # Current complete inventory: includes the Drebin validation and TFLite/YARA-X instrumentation tests.
         run: python3 scripts/verify_instrumented_shards.py build/emulator-shards
 
   release-v1-6-0:
