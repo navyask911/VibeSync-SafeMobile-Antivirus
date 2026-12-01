@@ -15,6 +15,9 @@ import kotlinx.coroutines.withContext
  */
 internal class DrebinFeatureExtractor(context: Context) {
     private val appContext = context.applicationContext
+    private val schemaIndex: Map<String, Int>? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DrebinFeatureContract.loadSchemaIndex(appContext.assets)
+    }
 
     fun extractFeatures(apkFile: File): DrebinApkExtractor.Outcome =
         runBlocking(Dispatchers.IO) { extractFeaturesAsync(apkFile) }
@@ -24,10 +27,10 @@ internal class DrebinFeatureExtractor(context: Context) {
 
     suspend fun extractFeaturesAsync(apkFiles: List<File>): DrebinApkExtractor.Outcome =
         withContext(Dispatchers.IO) {
-            val schema = DrebinFeatureContract.loadSchema(appContext.assets)
+            val orderedIndex = schemaIndex
                 ?: return@withContext DrebinApkExtractor.Outcome.Unscannable(
                     DrebinApkExtractor.Reason.SCHEMA_INVALID
                 )
-            DrebinApkExtractor.extract(apkFiles, schema)
+            DrebinApkExtractor.extract(apkFiles, orderedIndex)
         }
 }

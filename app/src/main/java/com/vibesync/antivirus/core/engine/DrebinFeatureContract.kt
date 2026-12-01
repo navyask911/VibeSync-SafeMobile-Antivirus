@@ -43,6 +43,26 @@ internal object DrebinFeatureContract {
         }.also { require(it.distinct().size == COUNT) }
     }.getOrNull()
 
+    /** Map each canonical feature name to its exact ordered tensor index. */
+    fun loadSchemaIndex(assets: AssetManager): Map<String, Int>? =
+        loadSchema(assets)?.mapIndexed { index, feature -> feature to index }?.toMap()
+            ?.takeIf { it.size == COUNT && it.values.toSet() == (0 until COUNT).toSet() }
+
+    /** Convert the validated name-to-index map back to its canonical 215-slot order. */
+    fun vector(schemaIndex: Map<String, Int>, observed: Observed): FloatArray {
+        if (schemaIndex.size != COUNT || schemaIndex.keys.any { it.isBlank() } ||
+            schemaIndex.values.toSet() != (0 until COUNT).toSet()
+        ) {
+            throw IllegalArgumentException("Invalid 215-feature name-to-index schema")
+        }
+        val ordered = arrayOfNulls<String>(COUNT)
+        schemaIndex.forEach { (feature, index) ->
+            require(index in 0 until COUNT && ordered[index] == null)
+            ordered[index] = feature
+        }
+        return vector(ordered.map { requireNotNull(it) }, observed)
+    }
+
     fun vector(schema: List<String>, observed: Observed): FloatArray {
         require(schema.size == COUNT && schema.distinct().size == COUNT)
         val permissions = observed.permissions.mapNotNull { full ->

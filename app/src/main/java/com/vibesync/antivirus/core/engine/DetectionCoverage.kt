@@ -18,22 +18,15 @@ object DetectionCoverage {
             "Root, hook, build-property, SELinux, debugger and emulator signals are offline heuristics."),
         DetectionLayerStatus("bloom-hash-index", DetectionLayerState.DISABLED,
             "A verified non-empty hypatia_bloom.db and manifest.json are not currently shipped."),
-        DetectionLayerStatus("yara-dex-and-assets", DetectionLayerState.DISABLED,
-            "No validated bundled rule pack loaded yet; no DEX rule scan claimed."),
-        DetectionLayerStatus("tflite-permission-model", DetectionLayerState.DISABLED,
-            "No trained, validated and legally distributable malware_model.tflite is currently shipped."),
+        DetectionLayerStatus("yara-dex-and-assets", DetectionLayerState.HEURISTIC,
+            "The bundled YARA-X DEX heuristic pack runs locally when its native rules compile. Matches are advisory, not proof of malware."),
+        DetectionLayerStatus("tflite-permission-model", DetectionLayerState.HEURISTIC,
+            "The pinned Drebin-215 TFLite research candidate can score extracted APK features locally. It is not independently validated or production-ready."),
         DetectionLayerStatus("offline-signer-attestation", DetectionLayerState.DISABLED,
             "An independently pinned expected signer fingerprint has not been configured."),
         DetectionLayerStatus("signed-feed-manifest", DetectionLayerState.CONDITIONAL,
             "Detached Ed25519 manifest verification and rollback protection are implemented; a trusted build-time public key and signed production feed are not configured.")
     )
-    fun status(id: String): DetectionLayerStatus? {
-        if (id == "yara-dex-and-assets") {
-            val cap = BundledYaraEngine.capability
-            return DetectionLayerStatus(id,
-                if (cap.active) DetectionLayerState.ACTIVE_LIMITED else DetectionLayerState.DISABLED,
-                cap.reason)
-        }
-        return layers.firstOrNull { it.id == id }
-    }
+    fun status(id: String): DetectionLayerStatus? =
+        layers.firstOrNull { it.id == id }
 }

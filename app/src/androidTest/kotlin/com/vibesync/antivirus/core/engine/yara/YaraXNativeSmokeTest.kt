@@ -2,10 +2,6 @@ package com.vibesync.antivirus.core.engine.yara
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
-import java.io.FileOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,34 +13,51 @@ import org.junit.runner.RunWith
 class YaraXNativeSmokeTest {
 
     @Test
-    fun bundledPlaceholderCompilesAndScansApkManifestAndDex() = runBlocking {
+    fun productionScannerCompilesActiveBundledDexRulesAndReturnsSuspiciousFinding() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val apk = File.createTempFile("yarax-native-smoke-", ".apk", context.cacheDir)
         val scanner = YaraScanner(context)
-
         try {
-            ZipOutputStream(FileOutputStream(apk)).use { zip ->
-                zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
-                zip.write(byteArrayOf(0x03, 0x00, 0x08, 0x00))
-                zip.closeEntry()
+            assertTrue("Active compressed YARA-X DEX rules must compile.", scanner.isAvailable())
+            val markers = """
+                AccessibilityService
+                onAccessibilityEvent
+                WindowManager
+                SMS_RECEIVED
+            """.trimIndent().toByteArray(Charsets.US_ASCII)
 
-                zip.putNextEntry(ZipEntry("classes.dex"))
-                zip.write(
-                    "SAFEMOBILE_YARAX_PLACEHOLDER_MATCH_ONLY".toByteArray(Charsets.US_ASCII)
-                )
-                zip.closeEntry()
-            }
-
-            val result = scanner.scanApk(apk)
+            val result = scanner.scanComponent("classes.dex", markers)
 
             assertEquals(YaraXScanState.MATCHES, result.state)
-            assertTrue(result.matches.any { it.ruleIdentifier == "SafeMobile_YaraX_Integration_Placeholder" })
-            assertFalse("Placeholder metadata must not claim malware.", result.threatMatches.isNotEmpty())
-            assertFalse("Placeholder metadata must not be suspicious.", result.suspiciousMatches.isNotEmpty())
-            assertTrue(result.matches.any { it.componentName == "classes.dex" })
+            val finding = result.suspiciousMatches.firstOrNull {
+                it.ruleIdentifier == "Takopii_Overlay_Banker_DEX"
+            }
+            assertTrue(
+                "The active compressed DEX rule should be loaded, not the deleted placeholder. " +
+                    "state=${result.state}, reason=${result.reason}, ids=${result.matches.map { it.ruleIdentifier }}",
+                finding != null
+            )
+            assertEquals("suspicious", finding?.classification)
+            assertEquals("high", finding?.severity)
+            assertTrue(finding?.description?.contains("Accessibility") == true)
+            assertTrue(result.threatMatches.isEmpty())
         } finally {
             scanner.close()
-            apk.delete()
+        }
+    }
+
+    @Test
+    fun oneCommonMarkerDoesNotTriggerTheCompositeBankerRule() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scanner = YaraScanner(context)
+        try {
+            val result = scanner.scanComponent(
+                "classes.dex",
+                "AccessibilityService WindowManager".toByteArray(Charsets.US_ASCII)
+            )
+            assertEquals(YaraXScanState.NO_MATCH, result.state)
+            assertTrue(result.matches.isEmpty())
+        } finally {
+            scanner.close()
         }
     }
 }

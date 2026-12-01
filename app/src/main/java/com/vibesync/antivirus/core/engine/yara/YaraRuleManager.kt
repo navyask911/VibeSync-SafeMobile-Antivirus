@@ -10,6 +10,7 @@ import org.revengi.abhi.yarax.Rules
 import org.revengi.abhi.yarax.Scanner
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.zip.GZIPInputStream
 
 /**
  * Owns one compiled YARA-X ruleset. Scanner instances are created and closed
@@ -23,6 +24,21 @@ class YaraRuleManager(context: Context) {
 
     @Volatile
     private var compiledRules: Rules? = null
+
+    /** Compile/load the bundled ruleset without scanning a sample. */
+    suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            scanMutex.withLock {
+                loadOrCompileRules().isOpen
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        } catch (_: LinkageError) {
+            false
+        }
+    }
 
     suspend fun scanBytes(bytes: ByteArray): String = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty()) { "Cannot scan an empty APK component." }
@@ -59,31 +75,17 @@ class YaraRuleManager(context: Context) {
     private suspend fun loadOrCompileRules(): Rules = compileMutex.withLock {
         compiledRules?.let { if (it.isOpen) return@withLock it }
 
-        val names = appContext.assets.list(RULES_ASSET_DIRECTORY)
-            .orEmpty()
-            .filter { it.endsWith(".yar", true) || it.endsWith(".yara", true) }
-            .sorted()
-        require(names.isNotEmpty()) { "No bundled YARA-X rules were found." }
-        require(names.size <= MAX_RULE_FILES) { "Too many bundled YARA-X rule files." }
+        val source = readBundledRuleSource()
 
         val compiler = Compiler()
         var compilerConsumed = false
         try {
-            var totalSourceBytes = 0
-            for ((index, name) in names.withIndex()) {
-                compiler.newNamespace("safemobile_rules_${index + 1}")
-                val source = readRuleSource("$RULES_ASSET_DIRECTORY/$name")
-                totalSourceBytes += source.toByteArray(Charsets.UTF_8).size
-                require(totalSourceBytes <= MAX_TOTAL_RULE_BYTES) {
-                    "Bundled YARA-X rules exceed the aggregate source limit."
-                }
-
-                // The vendored Compiler wrapper maps newNamespace to the exact
-                // createNamespace JNI export in the pinned Rust wrapper.
-                val error = compiler.addSource(source)
-                check(error.isNullOrBlank()) {
-                    "YARA-X rejected $name: ${error.orEmpty().take(500)}"
-                }
+            compiler.newNamespace("safemobile_android_dex")
+            // The vendored Compiler wrapper maps newNamespace to the exact
+            // createNamespace JNI export in the pinned Rust wrapper.
+            val error = compiler.addSource(source)
+            check(error.isNullOrBlank()) {
+                "YARA-X rejected the bundled DEX rule set: ${error.orEmpty().take(500)}"
             }
 
             val rules = compiler.build()
@@ -95,16 +97,17 @@ class YaraRuleManager(context: Context) {
         }
     }
 
-    private fun readRuleSource(assetPath: String): String {
+    /** Loads the same reviewed source that Gradle gzip-packages from raw_assets/yara. */
+    private fun readBundledRuleSource(): String {
         val output = ByteArrayOutputStream()
-        appContext.assets.open(assetPath).use { input ->
+        GZIPInputStream(appContext.assets.open(RULES_ASSET_PATH)).use { input ->
             val buffer = ByteArray(BUFFER_SIZE)
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (count == 0) continue
                 if (output.size() + count > MAX_RULE_FILE_BYTES) {
-                    throw IOException("YARA-X rule file exceeds its size limit: $assetPath")
+                    throw IOException("Bundled YARA-X rules exceed their size limit.")
                 }
                 output.write(buffer, 0, count)
             }
@@ -113,12 +116,11 @@ class YaraRuleManager(context: Context) {
     }
 
     private companion object {
-        const val RULES_ASSET_DIRECTORY = "yara_rules"
+        const val RULES_ASSET_PATH = "yara/safemobile_android_dex.yar.dat"
         const val BUFFER_SIZE = 8192
-        const val MAX_RULE_FILES = 128
         const val MAX_RULE_FILE_BYTES = 256 * 1024
-        const val MAX_TOTAL_RULE_BYTES = 2 * 1024 * 1024
         const val SCAN_TIMEOUT_SECONDS = 30
         const val MAX_MATCHES_PER_PATTERN = 32
+        const val BUNDLED_RULE_COUNT = 5
     }
 }

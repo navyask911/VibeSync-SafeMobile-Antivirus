@@ -53,6 +53,9 @@ class YaraScanner(context: Context) {
     private val extractor = ApkContentExtractor()
     private val ruleManager = YaraRuleManager(context.applicationContext)
 
+    /** True only when the native engine compiles the actual bundled DEX rule pack. */
+    suspend fun isAvailable(): Boolean = ruleManager.isAvailable()
+
     suspend fun scanApk(
         apk: java.io.File,
         allowManifestOnly: Boolean = false
@@ -163,21 +166,21 @@ class YaraScanner(context: Context) {
                     ?: throw IllegalStateException("YARA-X returned a malformed rule match.")
                 val identifier = rule.optString("identifier").takeIf(String::isNotBlank)
                     ?: throw IllegalStateException("YARA-X match has no rule identifier.")
-                val metadata = rule.optJSONObject("metadata")
+                // yara-x 1.16 serializes metadata as [[key, value], ...],
+                // not as a JSON object. Keep object support for compatibility.
+                val metadata = rule.opt("metadata")
                 val classification = normalizeClassification(
-                    metadata?.optString("classification").orEmpty()
+                    metadataValue(metadata, "classification").orEmpty()
                 )
                 val severity = normalizeSeverity(
-                    metadata?.optString("severity").orEmpty()
+                    metadataValue(metadata, "severity").orEmpty()
                 )
                 val tags = stringArray(rule.optJSONArray("tags"))
                 val patternIds = patternIdentifiers(rule.optJSONArray("patterns"))
-                val description = metadata?.optString("description")
-                    ?.takeIf(String::isNotBlank)
+                val description = metadataValue(metadata, "description")
                     ?.take(MAX_DESCRIPTION_CHARS)
                     ?: "YARA-X rule $identifier matched."
-                val malwareName = metadata?.optString("malware_name")
-                    ?.takeIf(String::isNotBlank)
+                val malwareName = metadataValue(metadata, "malware_name")
                     ?.take(MAX_NAME_CHARS)
 
                 add(
@@ -195,6 +198,30 @@ class YaraScanner(context: Context) {
                 )
             }
         }
+    }
+
+    /**
+     * Reads YARA-X 1.16 metadata (an array of [key, value] pairs) and accepts
+     * object-form metadata for compatibility with alternative scanner wrappers.
+     */
+    private fun metadataValue(metadata: Any?, key: String): String? {
+        val raw = when (metadata) {
+            is JSONObject -> metadata.opt(key)
+            is JSONArray -> {
+                var matched: Any? = null
+                for (index in 0 until metadata.length()) {
+                    val pair = metadata.optJSONArray(index) ?: continue
+                    if (pair.optString(0) == key) {
+                        matched = pair.opt(1)
+                        break
+                    }
+                }
+                matched
+            }
+            else -> null
+        }
+        if (raw == null || raw == JSONObject.NULL) return null
+        return raw.toString().takeIf(String::isNotBlank)
     }
 
     private fun stringArray(values: JSONArray?): List<String> {

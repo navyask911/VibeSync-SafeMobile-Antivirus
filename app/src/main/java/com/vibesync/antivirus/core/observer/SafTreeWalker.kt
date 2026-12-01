@@ -2,6 +2,7 @@ package com.vibesync.antivirus.core.observer
 
 import android.content.Context
 import android.net.Uri
+import com.vibesync.antivirus.BuildConfig
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.util.ArrayDeque
@@ -33,7 +34,7 @@ object SafTreeWalker {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Log.e("ScanDebug", "Unable to open selected SAF root: " + uri, error)
+                if (BuildConfig.DEBUG) Log.d("ScanDebug", "Unable to open selected SAF root: $uri", error)
             }
         }
 
@@ -41,6 +42,7 @@ object SafTreeWalker {
             val (directory, depth) = pending.removeFirst()
             val directoryKey = directory.uri.toString()
             if (depth > maxDepth) continue
+            if (!SafDocumentPolicy.shouldTraverse(directory.name)) continue
             if (!visitedDirectories.add(directoryKey)) {
                 duplicateDirectoryCount++
                 continue
@@ -60,9 +62,12 @@ object SafTreeWalker {
                     val childUri = child.uri
                     when {
                         child.isDirectory -> {
-                            if (depth + 1 <= maxDepth) pending.addLast(PendingDirectory(child, depth + 1))
+                            if (SafDocumentPolicy.shouldTraverse(child.name) && depth + 1 <= maxDepth) {
+                                pending.addLast(PendingDirectory(child, depth + 1))
+                            }
                         }
                         child.isFile -> {
+                            if (!SafDocumentPolicy.shouldTraverse(child.name)) continue
                             if (!visitedFiles.add(childUri.toString())) {
                                 duplicateFileCount++
                             } else {
@@ -80,15 +85,17 @@ object SafTreeWalker {
                 } catch (error: Exception) {
                     val failedUri = runCatching { child.uri }.getOrNull()
                     if (failedUri != null) onFileError(failedUri, error)
-                    else Log.e("ScanDebug", "Skipping an SAF entry whose URI could not be read.", error)
+                    else if (BuildConfig.DEBUG) Log.d("ScanDebug", "Skipping an SAF entry whose URI could not be read.", error)
                 }
             }
         }
-        Log.d(
-            "ScanDebug",
-            "saf_inventory roots=${uniqueRoots.size} duplicateRoots=${roots.size - uniqueRoots.size} " +
-                "directories=${visitedDirectories.size} duplicateDirectories=$duplicateDirectoryCount " +
-                "files=${visitedFiles.size} duplicateFiles=$duplicateFileCount unreadable=$unreadableFileCount"
-        )
+        if (BuildConfig.DEBUG) {
+            Log.d(
+                "ScanDebug",
+                "saf_inventory roots=${uniqueRoots.size} duplicateRoots=${roots.size - uniqueRoots.size} " +
+                    "directories=${visitedDirectories.size} duplicateDirectories=$duplicateDirectoryCount " +
+                    "files=${visitedFiles.size} duplicateFiles=$duplicateFileCount unreadable=$unreadableFileCount"
+            )
+        }
     }
 }
