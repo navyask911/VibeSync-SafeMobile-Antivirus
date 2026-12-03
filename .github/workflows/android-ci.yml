@@ -131,7 +131,9 @@ jobs:
       - name: Unit tests and Paparazzi snapshot verification
         # Verify the refreshed Scan & Lab goldens and compile Room retry instrumentation tests.
         # Keep this validation restartable independently from release/publish workflows.
-        run: ./gradlew --no-daemon testOfflineDebugUnitTest verifyPaparazziDebug compileOfflineDebugAndroidTestKotlin
+        run: |
+          ./gradlew --no-daemon testOfflineDebugUnitTest verifyPaparazziDebug compileOfflineDebugAndroidTestKotlin
+          python3 scripts/test_check_yarax_packaging.py
       - name: Print unit-test failure stack traces
         if: failure()
         shell: bash
@@ -221,7 +223,18 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           SAFE_MOBILE_FEED_ED25519_PUBLIC_KEY_B64: ${{ vars.SAFE_MOBILE_FEED_ED25519_PUBLIC_KEY_B64 }}
           SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64: ${{ secrets.DB_SIGNING_PUBLIC_KEY }}
-        run: ./gradlew --no-daemon assembleOfflineDebug assembleOfflineRelease assembleFeedRelease bundleOfflineRelease bundleFeedRelease
+        run: ./gradlew --no-daemon assembleOfflineDebug bundleOfflineDebug assembleOfflineRelease assembleFeedRelease bundleOfflineRelease bundleFeedRelease
+      - name: Verify ARM YARA-X JNI in Debug and Release APK/AAB artifacts
+        run: |
+          python3 scripts/check_yarax_packaging.py \
+            --abis arm64-v8a,armeabi-v7a \
+            --artifacts \
+              app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+              app/build/outputs/bundle/offlineDebug/app-offline-debug.aab \
+              app/build/outputs/apk/offline/release/app-offline-release.apk \
+              app/build/outputs/apk/feed/release/app-feed-release.apk \
+              app/build/outputs/bundle/offlineRelease/app-offline-release.aab \
+              app/build/outputs/bundle/feedRelease/app-feed-release.aab
       # Build the x86_64 debug app + AndroidJUnitRunner APK once, then reuse the
       # exact artifacts across every emulator API/shard job. Release APK/AAB outputs
       # above have already been built with their production ARM ABI filters.
@@ -233,6 +246,11 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 --no-parallel \
             -Dorg.gradle.jvmargs="-Xmx2g -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8" \
             assembleOfflineDebug assembleOfflineDebugAndroidTest
+      - name: Verify emulator Debug APK retains ARM and x86_64 YARA-X JNI libraries
+        run: |
+          python3 scripts/check_yarax_packaging.py \
+            --abis arm64-v8a,armeabi-v7a,x86_64 \
+            --artifacts app/build/outputs/apk/offline/debug/app-offline-debug.apk
       - name: Capture the Cargo-resolved YARA-X lockfile for a reproducible follow-up
         run: |
           set -euo pipefail
@@ -324,6 +342,7 @@ jobs:
           name: safe-mobile-android-artifacts-v1.10.9-${{ github.sha }}
           path: |
             app/build/outputs/apk/offline/debug/*.apk
+            app/build/outputs/bundle/offlineDebug/*.aab
             app/build/outputs/apk/offline/release/*.apk
             app/build/outputs/apk/feed/release/*.apk
             app/build/outputs/bundle/offlineRelease/*.aab

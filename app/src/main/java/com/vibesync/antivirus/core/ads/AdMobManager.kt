@@ -71,7 +71,7 @@ class AdMobManager(context: android.content.Context) {
             disableForProInternal()
             return@withLock
         }
-        if (initialized && !interstitialPreloaderStarted) {
+        if (INTERSTITIALS_ENABLED && initialized && !interstitialPreloaderStarted) {
             runCatching {
                 val request = AdRequest.Builder(interstitialUnitId).build()
                 InterstitialAdPreloader.start(interstitialUnitId, PreloadConfiguration(request))
@@ -132,6 +132,7 @@ class AdMobManager(context: android.content.Context) {
         manualScanCompleted: Boolean,
         hasConfirmedThreats: Boolean
     ) {
+        if (!INTERSTITIALS_ENABLED) return
         if (activity.isFinishing || activity.isDestroyed || !canRequestAdsNow()) return
         if (!AdMobEligibilityPolicy.shouldShowInterstitial(
                 isPro = false,
@@ -175,6 +176,8 @@ class AdMobManager(context: android.content.Context) {
     }
 
     companion object {
+        /** Interstitial inventory remains inactive until explicitly enabled in code review. */
+        internal const val INTERSTITIALS_ENABLED = false
         const val BANNER_UNIT_ID = "ca-app-pub-4783826505860771/4710308648"
         const val INTERSTITIAL_UNIT_ID = "ca-app-pub-4783826505860771/9523651625"
         const val TEST_BANNER_UNIT_ID = "/21775744923/example/adaptive-banner"

@@ -274,12 +274,9 @@ class PackageScanner(
  )
 
  private suspend fun runMachineLearning(apks: List<File>): Float? {
+  // The inference engine owns structured ml_skip diagnostics for extraction, asset,
+  // tensor, runtime and timeout failures. A genuine all-zero vector remains valid.
   val extraction = drebinFeatureExtractor.extractFeaturesAsync(apks)
-  if (extraction is com.vibesync.antivirus.core.engine.DrebinApkExtractor.Outcome.Unscannable) {
-   ScanDebugLog.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${apks.size}")
-  }
-  // Typed inference accepts only complete extraction results; a genuine parsed
-  // all-zero vector remains valid and is not confused with an extraction failure.
   return tfliteInferenceEngine.runInference(extraction)
  }
 

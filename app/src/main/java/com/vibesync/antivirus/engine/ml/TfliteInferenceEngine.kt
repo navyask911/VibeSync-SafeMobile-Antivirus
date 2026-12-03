@@ -1,6 +1,7 @@
 package com.vibesync.antivirus.engine.ml
 
 import android.content.Context
+import android.util.Log
 import com.vibesync.antivirus.core.engine.DrebinApkExtractor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -37,78 +38,122 @@ class TfliteInferenceEngine(context: Context) {
     @Volatile
     private var interpreterInitializationCount = 0
 
+    private data class InferenceAttempt(
+        val probability: Float?,
+        val skipReason: String? = null,
+        val errorType: String? = null
+    )
+
     internal suspend fun runInference(extraction: DrebinApkExtractor.Outcome): Float? =
         when (extraction) {
             is DrebinApkExtractor.Outcome.Features -> runInference(extraction.vector)
-            is DrebinApkExtractor.Outcome.Unscannable -> null
+            is DrebinApkExtractor.Outcome.Unscannable -> {
+                logSkip("FEATURE_EXTRACTION_${extraction.reason.name}")
+                null
+            }
         }
 
-    private suspend fun runInference(features: FloatArray): Float? =
-        withTimeoutOrNull(INFERENCE_TIMEOUT_MS) {
-            withContext(Dispatchers.IO) {
-                if (features.size != INPUT_FEATURE_COUNT ||
-                    features.any { !it.isFinite() || (it != 0.0f && it != 1.0f) }
-                ) {
-                    return@withContext null
-                }
+    private suspend fun runInference(features: FloatArray): Float? {
+        if (features.size != INPUT_FEATURE_COUNT ||
+            features.any { !it.isFinite() || (it != 0.0f && it != 1.0f) }
+        ) {
+            logSkip("FEATURE_VECTOR_INVALID", detail = "featureCount=${features.size}")
+            return null
+        }
 
+        val attempt = withTimeoutOrNull(INFERENCE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
                 inferenceMutex.withLock {
-                    val interpreter = getOrCreateInterpreter() ?: return@withLock null
+                    val interpreter = getOrCreateInterpreter()
+                        ?: return@withLock InferenceAttempt(null, "MODEL_INITIALIZATION_FAILED")
                     try {
                         val output = Array(1) { FloatArray(1) }
                         interpreter.run(arrayOf(features), output)
-                        output[0][0].takeIf { it.isFinite() && it in 0.0f..1.0f }
+                        val probability = output[0][0]
+                        if (probability.isFinite() && probability in 0.0f..1.0f) {
+                            InferenceAttempt(probability)
+                        } else {
+                            InferenceAttempt(null, "MODEL_OUTPUT_INVALID")
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    } catch (_: LinkageError) {
-                        null
+                    } catch (error: Exception) {
+                        InferenceAttempt(null, "INFERENCE_EXECUTION_FAILED", error.javaClass.simpleName)
+                    } catch (error: LinkageError) {
+                        InferenceAttempt(null, "TFLITE_RUNTIME_UNAVAILABLE", error.javaClass.simpleName)
                     }
                 }
             }
         }
+
+        if (attempt == null) {
+            logSkip("INFERENCE_TIMEOUT", detail = "timeoutMs=$INFERENCE_TIMEOUT_MS")
+            return null
+        }
+        attempt.skipReason?.let { reason ->
+            logSkip(reason, detail = attempt.errorType?.let { "error=$it" })
+            return null
+        }
+        val probability = attempt.probability ?: return null
+        Log.i(TAG, "ml_complete mode=advisory result=available")
+        return probability
+    }
 
     private fun getOrCreateInterpreter(): Interpreter? {
         cachedInterpreter?.let { return it }
         return synchronized(initializationLock) {
             cachedInterpreter?.let { return@synchronized it }
-            try {
-                val mapping = mapAndVerifyModel() ?: return@synchronized null
-                val interpreterBuffer = mapping.duplicate().order(ByteOrder.nativeOrder())
-                val created = Interpreter(
-                    interpreterBuffer,
+            val mapping = mapAndVerifyModel() ?: return@synchronized null
+            val created = try {
+                Interpreter(
+                    mapping.duplicate().order(ByteOrder.nativeOrder()),
                     Interpreter.Options().setNumThreads(INTERPRETER_THREADS)
                 )
-                try {
-                    created.allocateTensors()
-                    if (created.inputTensorCount != 1 || created.outputTensorCount != 1) {
-                        created.close()
-                        return@synchronized null
-                    }
-                    val input = created.getInputTensor(0)
-                    val output = created.getOutputTensor(0)
-                    if (!input.shape().contentEquals(intArrayOf(1, INPUT_FEATURE_COUNT)) ||
-                        !output.shape().contentEquals(intArrayOf(1, 1)) ||
-                        input.dataType() != DataType.FLOAT32 ||
-                        output.dataType() != DataType.FLOAT32
-                    ) {
-                        created.close()
-                        return@synchronized null
-                    }
-                } catch (error: Exception) {
-                    created.close()
-                    throw error
-                }
-                mappedModel = mapping
-                cachedInterpreter = created
-                interpreterInitializationCount++
-                created
-            } catch (_: Exception) {
-                null
-            } catch (_: LinkageError) {
-                null
+            } catch (error: Exception) {
+                logSkip("INTERPRETER_INITIALIZATION_FAILED", error)
+                return@synchronized null
+            } catch (error: LinkageError) {
+                logSkip("TFLITE_RUNTIME_UNAVAILABLE", error)
+                return@synchronized null
             }
+
+            try {
+                created.allocateTensors()
+                val inputCount = created.inputTensorCount
+                val outputCount = created.outputTensorCount
+                if (inputCount != 1 || outputCount != 1) {
+                    logSkip("TENSOR_COUNT_MISMATCH", detail = "inputs=$inputCount outputs=$outputCount")
+                    created.close()
+                    return@synchronized null
+                }
+                val input = created.getInputTensor(0)
+                val output = created.getOutputTensor(0)
+                if (!input.shape().contentEquals(intArrayOf(1, INPUT_FEATURE_COUNT)) ||
+                    !output.shape().contentEquals(intArrayOf(1, 1)) ||
+                    input.dataType() != DataType.FLOAT32 ||
+                    output.dataType() != DataType.FLOAT32
+                ) {
+                    val detail = "inputShape=${input.shape().contentToString()} " +
+                        "outputShape=${output.shape().contentToString()} " +
+                        "inputType=${input.dataType()} outputType=${output.dataType()}"
+                    logSkip("TENSOR_CONTRACT_MISMATCH", detail = detail)
+                    created.close()
+                    return@synchronized null
+                }
+            } catch (error: Exception) {
+                runCatching { created.close() }
+                logSkip("TENSOR_INITIALIZATION_FAILED", error)
+                return@synchronized null
+            } catch (error: LinkageError) {
+                runCatching { created.close() }
+                logSkip("TFLITE_RUNTIME_UNAVAILABLE", error)
+                return@synchronized null
+            }
+
+            mappedModel = mapping
+            cachedInterpreter = created
+            interpreterInitializationCount++
+            created
         }
     }
 
@@ -117,10 +162,20 @@ class TfliteInferenceEngine(context: Context) {
      * The mapped buffer stays strongly referenced as long as the cached Interpreter is alive.
      */
     private fun mapAndVerifyModel(): MappedByteBuffer? {
-        val descriptor = appContext.assets.openFd(MODEL_ASSET_NAME)
+        val descriptor = try {
+            appContext.assets.openFd(MODEL_ASSET_NAME)
+        } catch (error: Exception) {
+            logSkip("MODEL_ASSET_OPEN_FAILED", error)
+            return null
+        } catch (error: LinkageError) {
+            logSkip("MODEL_ASSET_RUNTIME_UNAVAILABLE", error)
+            return null
+        }
+
         val mapping = try {
-            require(descriptor.length == APPROVED_MODEL_SIZE.toLong()) {
-                "Unexpected TFLite model asset length."
+            if (descriptor.length != APPROVED_MODEL_SIZE.toLong()) {
+                logSkip("MODEL_ASSET_LENGTH_MISMATCH", detail = "bytes=${descriptor.length}")
+                return null
             }
             val input = descriptor.createInputStream()
             try {
@@ -132,28 +187,45 @@ class TfliteInferenceEngine(context: Context) {
             } finally {
                 input.close()
             }
+        } catch (error: Exception) {
+            logSkip("MODEL_ASSET_MAP_FAILED", error)
+            return null
+        } catch (error: LinkageError) {
+            logSkip("MODEL_ASSET_RUNTIME_UNAVAILABLE", error)
+            return null
         } finally {
             descriptor.close()
         }
 
-        if (mapping.capacity() != APPROVED_MODEL_SIZE ||
-            mapping.get(4).toInt().toChar() != 'T' ||
+        if (mapping.capacity() != APPROVED_MODEL_SIZE) {
+            logSkip("MODEL_ASSET_MAPPED_LENGTH_MISMATCH", detail = "bytes=${mapping.capacity()}")
+            return null
+        }
+        if (mapping.get(4).toInt().toChar() != 'T' ||
             mapping.get(5).toInt().toChar() != 'F' ||
             mapping.get(6).toInt().toChar() != 'L' ||
             mapping.get(7).toInt().toChar() != '3'
         ) {
+            logSkip("MODEL_ASSET_FORMAT_MISMATCH")
             return null
         }
 
         val digestInput = mapping.duplicate()
         digestInput.position(0)
         val digest = MessageDigest.getInstance("SHA-256").digestBuffer(digestInput)
-        return mapping.takeIf { digest == APPROVED_MODEL_SHA256 }
+        if (digest != APPROVED_MODEL_SHA256) {
+            logSkip("MODEL_ASSET_SHA256_MISMATCH")
+            return null
+        }
+        return mapping
     }
 
-    private fun MessageDigest.digestBuffer(buffer: ByteBuffer): String {
-        update(buffer)
-        return digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    private fun logSkip(reason: String, error: Throwable? = null, detail: String? = null) {
+        val extras = buildList {
+            detail?.takeIf { it.isNotBlank() }?.let(::add)
+            error?.let { add("error=${it.javaClass.simpleName}") }
+        }.joinToString(" ")
+        Log.i(TAG, "ml_skip reason=$reason" + if (extras.isBlank()) "" else " $extras")
     }
 
     internal fun isModelMappedForTests(): Boolean = mappedModel != null
@@ -174,6 +246,7 @@ class TfliteInferenceEngine(context: Context) {
     }
 
     companion object {
+        private const val TAG = "ScanDebug"
         const val INPUT_FEATURE_COUNT = 215
         const val MODEL_REPORTED_THRESHOLD = 0.5f
 
