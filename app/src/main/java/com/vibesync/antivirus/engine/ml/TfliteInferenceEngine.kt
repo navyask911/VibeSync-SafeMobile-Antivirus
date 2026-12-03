@@ -220,6 +220,11 @@ class TfliteInferenceEngine(context: Context) {
         return mapping
     }
 
+    private fun MessageDigest.digestBuffer(buffer: ByteBuffer): String {
+        update(buffer)
+        return digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
     private fun logSkip(reason: String, error: Throwable? = null, detail: String? = null) {
         val extras = buildList {
             detail?.takeIf { it.isNotBlank() }?.let(::add)
