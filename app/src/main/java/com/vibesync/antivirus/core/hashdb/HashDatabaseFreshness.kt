@@ -39,9 +39,9 @@ object HashDatabaseFreshness {
         if (activeVersion == null) return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getLong("version", -1L) != activeVersion) return null
-        return listOf(
-            prefs.getLong("published_at", 0L),
-            prefs.getLong("verified_at", 0L)
-        ).filter { it > 0L }.maxOrNull()
+        // A local re-verification is the freshest evidence. Prefer it to a future-dated
+        // release publication timestamp so clock skew cannot keep a healthy DB stale.
+        return prefs.getLong("verified_at", 0L).takeIf { it > 0L }
+            ?: prefs.getLong("published_at", 0L).takeIf { it > 0L }
     }
 }

@@ -27,6 +27,9 @@ class HashDatabaseFreshnessTest {
             assertEquals(stalePublishedAt, HashDatabaseFreshness.updatedAt(context, version))
 
             val verifiedAt = System.currentTimeMillis()
+            // A future-dated GitHub release timestamp must not override a successful
+            // local signature re-check on a device with modest clock skew.
+            preferences.edit().putLong("published_at", verifiedAt + 120_000L).commit()
             HashDatabaseFreshness.recordVerifiedCheck(context, version, verifiedAt)
 
             assertEquals(verifiedAt, HashDatabaseFreshness.updatedAt(context, version))
