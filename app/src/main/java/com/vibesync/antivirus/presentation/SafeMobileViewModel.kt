@@ -313,6 +313,21 @@ class SafeMobileViewModel(
         }
     }
 
+    /** Explicit capability-screen action; only a successful signed restore renews freshness. */
+    fun recheckHashDatabaseCapability() {
+        viewModelScope.launch {
+            val capability = try {
+                repository.recheckSignedHashDatabase()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                HashDatabaseCapability(false, reason = "")
+            }
+            mutableState.update { it.copy(hashDatabaseCapability = capability) }
+            refreshSecurityScore()
+        }
+    }
+
     fun importSignedHashDatabase(uri: Uri) {
         viewModelScope.launch {
             try {

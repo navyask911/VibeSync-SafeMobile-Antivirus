@@ -811,6 +811,19 @@ class ThreatRepository(
  suspend fun hashDatabaseCapability(): HashDatabaseCapability = hashDatabaseManager?.let { it.restoreActiveDatabase() }
   ?: HashDatabaseCapability(false, reason = "Disabled: hash database manager is unavailable.")
 
+ /** Explicit user request: restore and re-verify the active signed bundle, then refresh its verification timestamp. */
+ suspend fun recheckSignedHashDatabase(): HashDatabaseCapability = withContext(Dispatchers.IO) {
+  val manager = hashDatabaseManager
+      ?: return@withContext HashDatabaseCapability(false, reason = "Disabled: hash database manager is unavailable.")
+  val capability = manager.restoreActiveDatabase()
+  if (capability.enabled) {
+   capability.version?.let { version ->
+    HashDatabaseFreshness.recordVerifiedImport(context, version)
+   }
+  }
+  capability
+ }
+
  suspend fun importSignedHashDatabase(uri: Uri): HashDatabaseCapability = withContext(Dispatchers.IO) {
   val manager = hashDatabaseManager ?: throw IllegalStateException("Signed hash database engine is unavailable.")
   val stream = context.contentResolver.openInputStream(uri)

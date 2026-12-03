@@ -4,7 +4,8 @@ import android.content.Context
 
 /**
  * Freshness timestamp for the active signed database. Background sync records the publisher's
- * release date; a manual import records the time the signed bundle was successfully verified.
+ * release date; a manual import or explicit user-triggered re-check records the time the
+ * signed bundle was successfully verified.
  */
 object HashDatabaseFreshness {
     private const val PREFS = "safe_mobile_hashdb_freshness"

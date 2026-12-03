@@ -1370,7 +1370,7 @@ import kotlinx.coroutines.launch
            yaraMatchCount = state.results.sumOf { it.riskReport?.yaraResult?.matches?.size ?: 0 },
            yaraMatchedRuleNames = state.results.flatMap { it.riskReport?.yaraResult?.matchedRules.orEmpty() }.distinct(),
           onImportYaraRulesForReview = { pendingYaraPicker.launch(arrayOf("text/plain", "application/octet-stream", "application/x-yara")) },
-          onRefreshHashDatabase = vm::refreshHashDatabaseCapability,
+          onRefreshHashDatabase = vm::recheckHashDatabaseCapability,
           threatIntelligenceState = state.threatIntelligence,
           onRefreshThreatIntelligence = vm::refreshThreatIntelligenceStats
          )
