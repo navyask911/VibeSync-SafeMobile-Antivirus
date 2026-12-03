@@ -319,6 +319,7 @@ class SafeMobileViewModel(
                 val capability = repository.importSignedHashDatabase(uri)
                 mutableState.update { it.copy(hashDatabaseCapability = capability, messageResource = null,
                     messageText = UiText(R.string.signed_import_success, listOf(capability.version?.let { UiNumber(it) } ?: "—", UiText(R.plurals.l10n_indicators, listOf(capability.indicatorCount), capability.indicatorCount)))) }
+                refreshSecurityScore()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 refreshHashDatabaseCapability()

@@ -27,6 +27,11 @@ fun cfg(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\""
 val feedManifestPublicKey = providers.environmentVariable("SAFE_MOBILE_FEED_ED25519_PUBLIC_KEY_B64").orNull?.trim().orEmpty()
 val hashDatabasePublicKey = providers.environmentVariable("SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64").orNull?.trim().orEmpty()
 val playIntegrityVerificationUrl = providers.environmentVariable("PLAY_INTEGRITY_VERIFICATION_URL").orNull?.trim().orEmpty()
+// Full-screen interstitials are opt-in; banner ads remain governed by UMP and Pro status.
+val interstitialAdsEnabled = providers.gradleProperty("safeMobileInterstitialAdsEnabled").orNull
+    ?.trim()?.also { require(it == "true" || it == "false") {
+        "safeMobileInterstitialAdsEnabled must be either true or false."
+    } } ?: "false"
 val releaseStoreBase64 = providers.environmentVariable("KEYSTORE_BASE64").orNull
 val releaseStorePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("KEY_ALIAS").orNull
@@ -65,6 +70,7 @@ android {
   buildConfigField("String", "HASHDB_PUBLIC_KEY_B64", cfg(hashDatabasePublicKey))
   buildConfigField("Boolean", "HASHDB_PUBLIC_KEY_CONFIGURED", (!hashDatabasePublicKey.isBlank()).toString())
   buildConfigField("String", "PLAY_INTEGRITY_VERIFICATION_URL", cfg(playIntegrityVerificationUrl))
+  buildConfigField("Boolean", "INTERSTITIAL_ADS_ENABLED", interstitialAdsEnabled)
  }
  signingConfigs {
   if (releaseSigningEnabled) {
@@ -119,8 +125,8 @@ android {
 // fetched only when building APK/AAB artifacts and compiled into packaged jniLibs.
 val yaraXSourceRevision = "b666fbc15ff67fba1ceaf5deb68d071b44a1cbfe"
 val yaraXSourceDirectory = layout.buildDirectory.dir("native/yarax_android")
-val yaraXGeneratedJniDirectory = layout.buildDirectory.dir("generated/yarax-jniLibs")
-// Keep Cargo incremental outputs outside the cloned source tree, which can be replaced during setup.
+// Give each ABI set an isolated generated JNI directory. CI builds ARM variants first and
+// x86_64 emulator variants later; those outputs must never replace one another.
 val yaraXCargoTargetDirectory = layout.buildDirectory.dir("cargo-target/yarax-android")
 val yaraXAndroidAbis = providers.gradleProperty("yaraxAndroidAbis").orNull
     ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()
@@ -129,6 +135,9 @@ require(yaraXAndroidAbis.isNotEmpty() &&
     yaraXAndroidAbis.all { it in setOf("arm64-v8a", "armeabi-v7a", "x86_64") }) {
     "yaraxAndroidAbis must contain supported Android ABI names."
 }
+val yaraXGeneratedJniDirectory = layout.buildDirectory.dir(
+    "generated/yarax-jniLibs-${yaraXAndroidAbis.sorted().joinToString("-")}"
+)
 
 val prepareYaraXNativeSource = tasks.register("prepareYaraXNativeSource") {
     val sourceDirectory = yaraXSourceDirectory.get().asFile
@@ -434,6 +443,12 @@ val buildYaraXNative = tasks.register<Exec>("buildYaraXNative") {
     inputs.dir(yaraXSourceDirectory)
     inputs.property("androidAbis", yaraXAndroidAbis)
     outputs.dir(yaraXGeneratedJniDirectory)
+    outputs.upToDateWhen {
+        yaraXAndroidAbis.all { abi ->
+            val library = yaraXGeneratedJniDirectory.get().asFile.resolve("$abi/libyarax_android.so")
+            library.isFile && library.length() > 0L
+        }
+    }
     environment("CARGO_TARGET_DIR", yaraXCargoTargetDirectory.get().asFile.absolutePath)
     doFirst {
         val outputDirectory = yaraXGeneratedJniDirectory.get().asFile
@@ -446,6 +461,14 @@ val buildYaraXNative = tasks.register<Exec>("buildYaraXNative") {
             listOf("cargo", "ndk") + ndkArguments +
                 listOf("-o", outputDirectory.absolutePath, "build", "--release")
         )
+    }
+    doLast {
+        yaraXAndroidAbis.forEach { abi ->
+            val library = yaraXGeneratedJniDirectory.get().asFile.resolve("$abi/libyarax_android.so")
+            check(library.isFile && library.length() > 0L) {
+                "YARA-X native build did not produce $abi/libyarax_android.so."
+            }
+        }
     }
 }
 

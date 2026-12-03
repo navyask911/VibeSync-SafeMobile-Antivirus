@@ -9,7 +9,8 @@ class SecurityScoreTest {
 
     private fun healthyInputs(
         folderSentinelConfigured: Boolean = true,
-        installSentinelEnabled: Boolean = true
+        installSentinelEnabled: Boolean = true,
+        databaseUpdatedAt: Long? = now - 1_000L
     ) = ProtectionAdvisorInputs(
         totalScans = 1,
         threatsDetected = 0,
@@ -18,7 +19,7 @@ class SecurityScoreTest {
         notificationsEnabled = true,
         batteryUnrestricted = true,
         fullScreenIntentEnabled = true,
-        databaseUpdatedAt = now - 1_000L,
+        databaseUpdatedAt = databaseUpdatedAt,
         installSentinelEnabled = installSentinelEnabled,
         playProtectEnabled = true,
         usbDebuggingEnabled = false,
@@ -34,6 +35,26 @@ class SecurityScoreTest {
 
         assertEquals(0, state.pendingCount)
         assertEquals(100, state.score)
+    }
+
+    @Test
+    fun verifiedDatabaseImportResolvesTheThreePointFreshnessDeduction() {
+        val missing = ProtectionAdvisorEngine.evaluate(
+            healthyInputs(databaseUpdatedAt = null),
+            emptySet()
+        )
+        assertEquals(97, missing.score)
+        assertEquals(3, missing.issues.single { it.id == "db_freshness" }.points)
+
+        val verifiedImport = ProtectionAdvisorEngine.evaluate(
+            healthyInputs(databaseUpdatedAt = now),
+            emptySet()
+        )
+        assertEquals(100, verifiedImport.score)
+        assertEquals(0, verifiedImport.pendingCount)
+        assertTrue(verifiedImport.issues.none { it.id == "db_freshness" })
+        assertTrue(ProtectionAdvisorEngine.isDatabaseFresh(now, now))
+        assertTrue(!ProtectionAdvisorEngine.isDatabaseFresh(now - 7L * 24 * 60 * 60 * 1000, now))
     }
 
     @Test

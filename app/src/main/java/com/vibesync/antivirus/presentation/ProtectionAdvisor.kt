@@ -63,9 +63,7 @@ object ProtectionAdvisorEngine {
 
     fun evaluate(inputs: ProtectionAdvisorInputs, snoozedIds: Set<String>): ProtectionAdvisorState {
         val scanned = inputs.totalScans > 0
-        val databaseFresh = inputs.databaseUpdatedAt?.let {
-            it > 0L && it <= inputs.nowMillis && inputs.nowMillis - it < WEEK_MS
-        } == true
+        val databaseFresh = isDatabaseFresh(inputs.databaseUpdatedAt, inputs.nowMillis)
         val raw = listOf(
             issue("initial_scan_run", R.string.security_scan_now, R.string.scan_explanation, 12, scanned, "scan"),
             issue("active_threats", R.string.threat_found, R.string.scan_clean_warning, 22,
@@ -116,6 +114,9 @@ object ProtectionAdvisorEngine {
         val score = (SCORE_MAX - pendingDeductions).coerceIn(0, SCORE_MAX)
         return ProtectionAdvisorState(score, mapped.size, mapped)
     }
+
+    fun isDatabaseFresh(updatedAt: Long?, nowMillis: Long): Boolean =
+        updatedAt?.let { it > 0L && it <= nowMillis && nowMillis - it < WEEK_MS } == true
 
     private data class RawIssue(
         val id: String,

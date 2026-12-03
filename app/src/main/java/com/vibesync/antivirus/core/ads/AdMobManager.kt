@@ -71,7 +71,7 @@ class AdMobManager(context: android.content.Context) {
             disableForProInternal()
             return@withLock
         }
-        if (initialized && !interstitialPreloaderStarted) {
+        if (BuildConfig.INTERSTITIAL_ADS_ENABLED && initialized && !interstitialPreloaderStarted) {
             runCatching {
                 val request = AdRequest.Builder(interstitialUnitId).build()
                 InterstitialAdPreloader.start(interstitialUnitId, PreloadConfiguration(request))
@@ -132,12 +132,14 @@ class AdMobManager(context: android.content.Context) {
         manualScanCompleted: Boolean,
         hasConfirmedThreats: Boolean
     ) {
+        if (!BuildConfig.INTERSTITIAL_ADS_ENABLED) return
         if (activity.isFinishing || activity.isDestroyed || !canRequestAdsNow()) return
         if (!AdMobEligibilityPolicy.shouldShowInterstitial(
                 isPro = false,
                 consentAllowsAds = true,
                 manualScanCompleted = manualScanCompleted,
-                hasConfirmedThreats = hasConfirmedThreats
+                hasConfirmedThreats = hasConfirmedThreats,
+                interstitialAdsEnabled = BuildConfig.INTERSTITIAL_ADS_ENABLED
             )) return
 
         val ad = runCatching { InterstitialAdPreloader.pollAd(interstitialUnitId) }.getOrNull() ?: return
@@ -191,7 +193,9 @@ internal object AdMobEligibilityPolicy {
         isPro: Boolean,
         consentAllowsAds: Boolean,
         manualScanCompleted: Boolean,
-        hasConfirmedThreats: Boolean
-    ): Boolean = shouldRequestAds(isPro, consentAllowsAds) &&
+        hasConfirmedThreats: Boolean,
+        interstitialAdsEnabled: Boolean = false
+    ): Boolean = interstitialAdsEnabled &&
+        shouldRequestAds(isPro, consentAllowsAds) &&
         manualScanCompleted && !hasConfirmedThreats
 }

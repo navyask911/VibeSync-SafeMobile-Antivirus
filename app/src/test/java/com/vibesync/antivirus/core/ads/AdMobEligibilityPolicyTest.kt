@@ -14,22 +14,30 @@ class AdMobEligibilityPolicyTest {
         assertTrue(AdMobEligibilityPolicy.shouldRequestAds(isPro = false, consentAllowsAds = true))
     }
 
-    @Test fun interstitialRequiresManualSuccessAndNoConfirmedThreats() {
-        assertTrue(AdMobEligibilityPolicy.shouldShowInterstitial(
+    @Test fun interstitialRequiresManualSuccessNoThreatsAndExplicitActivation() {
+        assertFalse(AdMobEligibilityPolicy.shouldShowInterstitial(
             isPro = false, consentAllowsAds = true,
             manualScanCompleted = true, hasConfirmedThreats = false
         ))
-        assertFalse(AdMobEligibilityPolicy.shouldShowInterstitial(
+        assertTrue(AdMobEligibilityPolicy.shouldShowInterstitial(
             isPro = false, consentAllowsAds = true,
-            manualScanCompleted = false, hasConfirmedThreats = false
+            manualScanCompleted = true, hasConfirmedThreats = false,
+            interstitialAdsEnabled = true
         ))
         assertFalse(AdMobEligibilityPolicy.shouldShowInterstitial(
             isPro = false, consentAllowsAds = true,
-            manualScanCompleted = true, hasConfirmedThreats = true
+            manualScanCompleted = false, hasConfirmedThreats = false,
+            interstitialAdsEnabled = true
+        ))
+        assertFalse(AdMobEligibilityPolicy.shouldShowInterstitial(
+            isPro = false, consentAllowsAds = true,
+            manualScanCompleted = true, hasConfirmedThreats = true,
+            interstitialAdsEnabled = true
         ))
         assertFalse(AdMobEligibilityPolicy.shouldShowInterstitial(
             isPro = true, consentAllowsAds = true,
-            manualScanCompleted = true, hasConfirmedThreats = false
+            manualScanCompleted = true, hasConfirmedThreats = false,
+            interstitialAdsEnabled = true
         ))
     }
 }

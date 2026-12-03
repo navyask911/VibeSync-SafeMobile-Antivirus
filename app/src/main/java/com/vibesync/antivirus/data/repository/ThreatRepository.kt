@@ -10,6 +10,7 @@ import com.vibesync.antivirus.core.engine.PackageScanner
 import com.vibesync.antivirus.core.engine.YaraRuleImportStore
 import com.vibesync.antivirus.core.hashdb.HashDatabaseManager
 import com.vibesync.antivirus.core.hashdb.HashDatabaseCapability
+import com.vibesync.antivirus.core.hashdb.HashDatabaseFreshness
 import com.vibesync.antivirus.core.worker.HashDatabaseSyncScheduler
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
 import com.vibesync.antivirus.core.observer.StorageAccessPreferences
@@ -812,8 +813,15 @@ class ThreatRepository(
 
  suspend fun importSignedHashDatabase(uri: Uri): HashDatabaseCapability = withContext(Dispatchers.IO) {
   val manager = hashDatabaseManager ?: throw IllegalStateException("Signed hash database engine is unavailable.")
-  val stream = context.contentResolver.openInputStream(uri) ?: throw IOException(context.getString(R.string.file_stream_failed))
-  manager.importBundle(stream)
+  val stream = context.contentResolver.openInputStream(uri)
+      ?: throw IOException(context.getString(R.string.file_stream_failed))
+  val capability = stream.use { manager.importBundle(it) }
+  if (capability.enabled) {
+   capability.version?.let { version ->
+    HashDatabaseFreshness.recordVerifiedImport(context, version)
+   }
+  }
+  capability
  }
 
  fun requestHashDatabaseSync() = HashDatabaseSyncScheduler.enqueueNow(context)
