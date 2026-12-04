@@ -70,8 +70,9 @@ object LocalBaselineTrust {
         when (observations.googlePlayServicesAvailable) {
             true -> Unit
             false -> {
+                // This blocks Play Integrity availability; it does not prove device compromise.
                 reasons += "Google Play Services is unavailable or needs an update."
-                definitiveFailure = true
+                inconclusive = true
             }
             null -> {
                 reasons += "Google Play Services availability could not be determined."
