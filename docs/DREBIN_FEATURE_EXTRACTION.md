@@ -60,7 +60,8 @@ ZIP entries and uses dexlib2 only for local DEX traversal. The current limits ar
 1,800 ZIP entries per APK and 12,000 entries aggregate, 2 MiB per manifest,
 4 MiB per DEX entry and 12 MiB DEX bytes aggregate, 30 DEX entries,
 300,000 string references, 150,000 methods, 1,500,000 instructions, and a
-5-second extraction budget. Exceeding a limit is an explicit
+15-second extraction budget. Limit failures include a non-sensitive structured
+cause in `ml_skip` diagnostics. Exceeding a limit is an explicit
 `LIMIT_EXCEEDED` result, never a partial feature vector.
 
 The current Drebin parser extracts manifest permissions/actions and DEX-based

@@ -48,7 +48,7 @@ class TfliteInferenceEngine(context: Context) {
         when (extraction) {
             is DrebinApkExtractor.Outcome.Features -> runInference(extraction.vector)
             is DrebinApkExtractor.Outcome.Unscannable -> {
-                logSkip("FEATURE_EXTRACTION_${extraction.reason.name}")
+                logSkip("FEATURE_EXTRACTION_${extraction.reason.name}", detail = extraction.detail)
                 null
             }
         }

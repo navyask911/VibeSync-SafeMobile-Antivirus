@@ -55,7 +55,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val APP_SCAN_CACHE_PROFILE_VERSION = 3
+private const val APP_SCAN_CACHE_PROFILE_VERSION = 4
 private const val MAX_SPLIT_APK_COUNT = 128
 private const val GOOGLE_PLAY_SERVICES_PACKAGE = "com.google.android.gms"
 private const val SAFE_SYSTEM_PACKAGE_LABEL = "Safe (System App)"
@@ -1193,7 +1193,7 @@ class PackageScanner(
     val preferences = context.getSharedPreferences("safe_mobile_app_scan_cache", Context.MODE_PRIVATE)
     val currentProfile = preferences.getInt("profile_version", 0)
     if (currentProfile != APP_SCAN_CACHE_PROFILE_VERSION) {
-     // Old cache rows predate split-APK and embedded-archive coverage. Never reuse them.
+     // Old cache rows predate the corrected binary-XML parser and refreshed Drebin extraction. Never reuse them.
      dao.clearAppScanCache()
      if (!preferences.edit().putInt("profile_version", APP_SCAN_CACHE_PROFILE_VERSION).commit()) {
       ScanDebugLog.w("ScanDebug", "pkg_cache_bypass reason=cache_profile_version_not_persisted")

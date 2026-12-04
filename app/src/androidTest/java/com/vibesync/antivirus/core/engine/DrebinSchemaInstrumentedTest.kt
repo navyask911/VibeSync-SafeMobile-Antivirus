@@ -120,6 +120,40 @@ class DrebinSchemaInstrumentedTest {
         }
     }
 
+    @Test fun androidBinaryManifestUsesNodeHeaderBeforeAttributeExtension() {
+        val manifest = createBinaryManifestFixture(
+            permission = "android.permission.INTERNET",
+            action = "android.intent.action.BOOT_COMPLETED"
+        )
+        val parsed = BinaryAndroidManifest.parse(manifest)
+        assertNotNull(
+            "AOSP binary XML places ResXMLTree_attrExt after the node headerSize.",
+            parsed
+        )
+        assertEquals(setOf("android.permission.INTERNET"), parsed!!.permissions)
+        assertEquals(setOf("android.intent.action.BOOT_COMPLETED"), parsed.actions)
+    }
+
+    @Test fun oversizedManifestReportsTheSpecificBoundWithoutPackageIdentity() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val schema = requireNotNull(DrebinFeatureContract.loadSchema(app.assets))
+        val apk = File.createTempFile("drebin-manifest-limit-", ".apk", app.cacheDir)
+        try {
+            writeFixtureApk(
+                apk,
+                manifest = ByteArray(2 * 1024 * 1024 + 1),
+                dex = createEmptyDexFixture()
+            )
+            val outcome = DrebinApkExtractor.extract(apk, schema)
+            assertTrue(outcome is DrebinApkExtractor.Outcome.Unscannable)
+            val skipped = outcome as DrebinApkExtractor.Outcome.Unscannable
+            assertEquals(DrebinApkExtractor.Reason.LIMIT_EXCEEDED, skipped.reason)
+            assertTrue(skipped.detail.orEmpty().startsWith("manifest_bytes="))
+        } finally {
+            apk.delete()
+        }
+    }
+
     @Test fun successfullyParsedNoMatchApkIsValidAllZeroNotAnExtractionFailure() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val schema = requireNotNull(DrebinFeatureContract.loadSchema(app.assets))
@@ -284,7 +318,7 @@ class DrebinSchemaInstrumentedTest {
         fun startElement(element: Element): ByteArray {
             val hasAttribute = element.value != null
             val node = ByteBuffer.allocate(if (hasAttribute) 56 else 36).order(ByteOrder.LITTLE_ENDIAN)
-            node.putShort(0x0102.toShort()).putShort(36.toShort()).putInt(node.capacity())
+            node.putShort(0x0102.toShort()).putShort(16.toShort()).putInt(node.capacity())
             node.putInt(1).putInt(-1).putInt(-1).putInt(strings.indexOf(element.tag))
             node.putShort(20.toShort()).putShort(20.toShort())
             node.putShort(if (hasAttribute) 1.toShort() else 0.toShort())
