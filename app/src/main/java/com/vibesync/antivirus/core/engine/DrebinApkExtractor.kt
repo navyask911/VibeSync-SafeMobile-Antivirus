@@ -16,7 +16,7 @@ import org.jf.dexlib2.iface.reference.MethodReference
 internal object DrebinApkExtractor {
     sealed interface Outcome {
         data class Features(val vector: FloatArray, val apkCount: Int, val dexCount: Int) : Outcome
-        data class Unscannable(val reason: Reason) : Outcome
+        data class Unscannable(val reason: Reason, val detail: String? = null) : Outcome
     }
     enum class Reason {
         UNREADABLE_APK, APK_INVALID, LIMIT_EXCEEDED, MANIFEST_INVALID,
@@ -34,7 +34,7 @@ internal object DrebinApkExtractor {
     private const val MAX_STRINGS = 300_000
     private const val MAX_METHODS = 150_000
     private const val MAX_INSTRUCTIONS = 1_500_000
-    private const val BUDGET_MS = 5_000L
+    private const val BUDGET_MS = 15_000L
 
     suspend fun extract(apk: File, schema: List<String>): Outcome = extract(listOf(apk), schema)
 
@@ -58,7 +58,9 @@ internal object DrebinApkExtractor {
 
         val components = apks.distinctBy { it.absolutePath }
         if (components.isEmpty()) return Outcome.Unscannable(Reason.UNREADABLE_APK)
-        if (components.size > MAX_APK_COUNT) return Outcome.Unscannable(Reason.LIMIT_EXCEEDED)
+        if (components.size > MAX_APK_COUNT) return Outcome.Unscannable(
+            Reason.LIMIT_EXCEEDED, "apk_components=${components.size} max=$MAX_APK_COUNT"
+        )
         var totalApkBytes = 0L
         for (apk in components) {
             val readable = try { apk.isFile && apk.canRead() } catch (_: SecurityException) { false }
@@ -68,7 +70,12 @@ internal object DrebinApkExtractor {
             }
             if (size <= 0L) return Outcome.Unscannable(Reason.UNREADABLE_APK)
             if (size > MAX_APK_BYTES || totalApkBytes > MAX_APK_BYTES - size) {
-                return Outcome.Unscannable(Reason.LIMIT_EXCEEDED)
+                val detail = if (size > MAX_APK_BYTES) {
+                    "apk_size_bytes=$size max=$MAX_APK_BYTES"
+                } else {
+                    "apk_set_bytes_exceeds_max current=$totalApkBytes next=$size max=$MAX_APK_BYTES"
+                }
+                return Outcome.Unscannable(Reason.LIMIT_EXCEEDED, detail)
             }
             totalApkBytes += size
         }
@@ -85,10 +92,14 @@ internal object DrebinApkExtractor {
         var totalEntries = 0
         var methods = 0
         var instructions = 0
+        var stringReferences = 0
 
         suspend fun heartbeat() {
             currentCoroutineContext().ensureActive()
-            if (SystemClock.elapsedRealtime() - start > BUDGET_MS) throw BudgetExceeded()
+            val elapsed = SystemClock.elapsedRealtime() - start
+            if (elapsed > BUDGET_MS) {
+                throw BudgetExceeded("elapsed_ms=$elapsed budget_ms=$BUDGET_MS")
+            }
         }
 
         return try {
@@ -96,20 +107,37 @@ internal object DrebinApkExtractor {
                 heartbeat()
                 ZipFile(apk).use { archive ->
                     val archiveEntries = archive.size()
-                    if (archiveEntries > MAX_ENTRIES_PER_APK) throw BudgetExceeded()
+                    if (archiveEntries > MAX_ENTRIES_PER_APK) {
+                        throw BudgetExceeded("zip_entries_per_apk=$archiveEntries max=$MAX_ENTRIES_PER_APK")
+                    }
                     totalEntries += archiveEntries
-                    if (totalEntries > MAX_TOTAL_ENTRIES) throw BudgetExceeded()
+                    if (totalEntries > MAX_TOTAL_ENTRIES) {
+                        throw BudgetExceeded("zip_entries_total=$totalEntries max=$MAX_TOTAL_ENTRIES")
+                    }
 
                     val manifest = archive.getEntry("AndroidManifest.xml")
-                        ?: return Outcome.Unscannable(Reason.MANIFEST_INVALID)
-                    if (manifest.size < 8L) return Outcome.Unscannable(Reason.MANIFEST_INVALID)
-                    if (manifest.size > MAX_MANIFEST) throw BudgetExceeded()
-                    val xml = archive.getInputStream(manifest).use { readBounded(it, MAX_MANIFEST) }
+                        ?: return Outcome.Unscannable(Reason.MANIFEST_INVALID, "manifest_entry_missing")
+                    if (manifest.size < 8L) {
+                        return Outcome.Unscannable(
+                            Reason.MANIFEST_INVALID, "manifest_header_bytes=${manifest.size}"
+                        )
+                    }
+                    if (manifest.size > MAX_MANIFEST) {
+                        throw BudgetExceeded("manifest_bytes=${manifest.size} max=$MAX_MANIFEST")
+                    }
+                    val xml = archive.getInputStream(manifest).use {
+                        readBounded(it, MAX_MANIFEST, "manifest_bytes")
+                    }
                     if (manifest.size >= 0L && manifest.size != xml.size.toLong()) {
-                        return Outcome.Unscannable(Reason.MANIFEST_INVALID)
+                        return Outcome.Unscannable(
+                            Reason.MANIFEST_INVALID,
+                            "manifest_size_mismatch declared=${manifest.size} read=${xml.size}"
+                        )
                     }
                     val parsed = BinaryAndroidManifest.parse(xml)
-                        ?: return Outcome.Unscannable(Reason.MANIFEST_INVALID)
+                        ?: return Outcome.Unscannable(
+                            Reason.MANIFEST_INVALID, "binary_xml_parse_failed bytes=${xml.size}"
+                        )
                     permissions.addAll(parsed.permissions)
                     actions.addAll(parsed.actions)
                     classes.addAll(parsed.components)
@@ -120,32 +148,55 @@ internal object DrebinApkExtractor {
                         val entry = entries.nextElement()
                         if (!Regex("classes[0-9]*\\.dex").matches(entry.name)) continue
                         if (entry.size < 64L) throw InvalidDex()
-                        if (entry.size > MAX_DEX_ENTRY) throw BudgetExceeded()
-                        if (entry.size > MAX_TOTAL_DEX - totalDex) throw BudgetExceeded()
-                        val bytes = archive.getInputStream(entry).use { readBounded(it, MAX_DEX_ENTRY) }
+                        if (entry.size > MAX_DEX_ENTRY) {
+                            throw BudgetExceeded("dex_entry_bytes=${entry.size} max=$MAX_DEX_ENTRY")
+                        }
+                        if (entry.size > MAX_TOTAL_DEX - totalDex) {
+                            throw BudgetExceeded(
+                                "dex_total_bytes_exceeds_max current=$totalDex next=${entry.size} max=$MAX_TOTAL_DEX"
+                            )
+                        }
+                        val bytes = archive.getInputStream(entry).use {
+                            readBounded(it, MAX_DEX_ENTRY, "dex_entry_bytes")
+                        }
                         if (entry.size >= 0L && entry.size != bytes.size.toLong()) throw InvalidDex()
                         if (bytes.size < 64) throw InvalidDex()
                         totalDex += bytes.size
                         dexCount++
-                        if (dexCount > MAX_DEX_FILES) throw BudgetExceeded()
+                        if (dexCount > MAX_DEX_FILES) {
+                            throw BudgetExceeded("dex_count=$dexCount max=$MAX_DEX_FILES")
+                        }
                         try {
                             val dex = DexBackedDexFile(Opcodes.getDefault(), bytes)
-                            if (dex.stringReferences.size > MAX_STRINGS) throw BudgetExceeded()
                             for (reference in dex.stringReferences) {
-                                if (literals.size > MAX_STRINGS) throw BudgetExceeded()
+                                if (++stringReferences > MAX_STRINGS) {
+                                    throw BudgetExceeded(
+                                        "string_references=$stringReferences max=$MAX_STRINGS"
+                                    )
+                                }
+                                if (stringReferences % 1_024 == 0) heartbeat()
+                                if (reference.string !in literals && literals.size >= MAX_STRINGS) {
+                                    throw BudgetExceeded("unique_strings=${literals.size + 1} max=$MAX_STRINGS")
+                                }
                                 literals.add(reference.string)
                             }
                             for (defined in dex.classes) {
                                 heartbeat()
                                 classes.add(defined.type)
                                 for (method in defined.methods) {
-                                    if (++methods > MAX_METHODS) throw BudgetExceeded()
+                                    if (++methods > MAX_METHODS) {
+                                        throw BudgetExceeded("methods=$methods max=$MAX_METHODS")
+                                    }
+                                    if (methods % 512 == 0) heartbeat()
                                     if (method.name == "onBind" || method.name == "onServiceConnected") {
                                         callbacks.add(method.name)
                                     }
                                     val implementation = method.implementation ?: continue
                                     for (instruction in implementation.instructions) {
-                                        if (++instructions > MAX_INSTRUCTIONS) throw BudgetExceeded()
+                                        if (++instructions > MAX_INSTRUCTIONS) {
+                                            throw BudgetExceeded("instructions=$instructions max=$MAX_INSTRUCTIONS")
+                                        }
+                                        if (instructions % 4_096 == 0) heartbeat()
                                         if (instruction.opcode.name.startsWith("INVOKE_") &&
                                             instruction is ReferenceInstruction) {
                                             val invoked = instruction.reference as? MethodReference ?: continue
@@ -178,8 +229,8 @@ internal object DrebinApkExtractor {
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: BudgetExceeded) {
-            Outcome.Unscannable(Reason.LIMIT_EXCEEDED)
+        } catch (limit: BudgetExceeded) {
+            Outcome.Unscannable(Reason.LIMIT_EXCEEDED, limit.detail)
         } catch (_: InvalidDex) {
             Outcome.Unscannable(Reason.DEX_INVALID)
         } catch (_: java.io.FileNotFoundException) {
@@ -197,19 +248,24 @@ internal object DrebinApkExtractor {
         }
     }
 
-    private fun readBounded(stream: java.io.InputStream, max: Int): ByteArray {
+    private fun readBounded(
+        stream: java.io.InputStream,
+        max: Int,
+        limitName: String
+    ): ByteArray {
         val output = ByteArrayOutputStream()
         val chunk = ByteArray(8192)
         while (true) {
             val count = stream.read(chunk)
             if (count < 0) break
-            if (output.size() + count > max) throw BudgetExceeded()
+            val nextSize = output.size().toLong() + count
+            if (nextSize > max) throw BudgetExceeded("$limitName=$nextSize max=$max")
             output.write(chunk, 0, count)
         }
         return output.toByteArray()
     }
 
-    private class BudgetExceeded : RuntimeException()
+    private class BudgetExceeded(val detail: String) : RuntimeException()
     private class InvalidDex(cause: Throwable? = null) : RuntimeException(cause)
 }
 
@@ -246,16 +302,18 @@ internal object BinaryAndroidManifest {
             if (type == 0x0001) {
                 strings = parseStrings(b, offset, header, size) ?: return null
             } else if (type == 0x0102) {
-                if (++elements > 80_000 || header < 36) return null
+                // ResXMLTree_attrExt follows the ResXMLTree_node header; normally headerSize is 16.
+                if (++elements > 80_000 || header < 16 || size < header + 20) return null
                 val pool = strings ?: return null
-                val tag = pool.getOrNull(b.getInt(offset + 20)) ?: return null
-                val attributeStart = u16(b, offset + 24)
-                val attributeSize = u16(b, offset + 26)
-                val count = u16(b, offset + 28)
-                if (attributeSize < 20 || count > 500) return null
-                val begin = offset + 16 + attributeStart
-                if (begin < offset + 36 ||
-                    begin.toLong() + count.toLong() * attributeSize > offset + size) return null
+                val extension = offset + header
+                val tag = pool.getOrNull(b.getInt(extension + 4)) ?: return null
+                val attributeStart = u16(b, extension + 8)
+                val attributeSize = u16(b, extension + 10)
+                val count = u16(b, extension + 12)
+                if (attributeStart < 20 || attributeSize < 20 || count > 500) return null
+                val begin = extension + attributeStart
+                if (begin < extension + 20 ||
+                    begin.toLong() + count.toLong() * attributeSize > offset.toLong() + size) return null
                 for (index in 0 until count) {
                     val at = begin + index * attributeSize
                     val name = pool.getOrNull(b.getInt(at + 4)) ?: continue
