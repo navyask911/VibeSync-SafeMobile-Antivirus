@@ -38,11 +38,12 @@ class LocalBaselineTrustTest {
         assertTrue(report.reasons.any { it.contains("ADB debugging is enabled") })
     }
 
-    @Test fun unavailablePlayServicesFailTheLocalBaseline() {
+    @Test fun unavailablePlayServicesMakeTheLocalBaselineInconclusive() {
         val report = LocalBaselineTrust.evaluate(
             LocalBaselineObservations("release-keys", true, false, false)
         )
         assertFalse(report.trusted)
+        assertFalse(report.conclusive)
         assertTrue(report.reasons.any { it.contains("Google Play Services is unavailable") })
     }
 
