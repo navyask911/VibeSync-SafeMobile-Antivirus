@@ -15,7 +15,15 @@ data class LocalBaselineObservations(
     val googlePlayServicesAvailable: Boolean?
 )
 
-data class LocalBaselineReport(val trusted: Boolean, val reasons: List<String>)
+data class LocalBaselineReport(
+    val trusted: Boolean,
+    val reasons: List<String>,
+    /** False means at least one required signal was unreadable and no explicit failure proved risk. */
+    val conclusive: Boolean
+) {
+    /** Null means the local fallback could not establish a conclusive pass or fail. */
+    val trustedVerdict: Boolean? get() = trusted.takeIf { conclusive }
+}
 
 /**
  * Conservative device-local posture heuristic. It is distinct from Google's server-decoded
@@ -27,27 +35,60 @@ object LocalBaselineTrust {
 
     fun evaluate(observations: LocalBaselineObservations): LocalBaselineReport {
         val reasons = mutableListOf<String>()
+        var definitiveFailure = false
+        var inconclusive = false
         val tags = observations.buildTags?.trim()
         when {
-            tags.isNullOrEmpty() -> reasons += "Build tags could not be read."
-            tags.contains("test-keys", ignoreCase = true) -> reasons += "Build tags contain test-keys."
+            tags.isNullOrEmpty() -> {
+                reasons += "Build tags could not be read."
+                inconclusive = true
+            }
+            tags.contains("test-keys", ignoreCase = true) -> {
+                reasons += "Build tags contain test-keys."
+                definitiveFailure = true
+            }
         }
         when (observations.bootloaderLocked) {
             true -> Unit
-            false -> reasons += "Bootloader or verified-boot state indicates an unlocked/untrusted device."
-            null -> reasons += "Bootloader lock state could not be verified."
+            false -> {
+                reasons += "Bootloader or verified-boot state indicates an unlocked/untrusted device."
+                definitiveFailure = true
+            }
+            null -> {
+                reasons += "Bootloader lock state could not be verified."
+                inconclusive = true
+            }
         }
         when (observations.adbEnabled) {
-            true -> reasons += "ADB debugging is enabled."
+            true -> {
+                reasons += "ADB debugging is enabled."
+                definitiveFailure = true
+            }
             false -> Unit
-            null -> reasons += "ADB debugging state could not be read."
+            null -> {
+                reasons += "ADB debugging state could not be read."
+                inconclusive = true
+            }
         }
         when (observations.googlePlayServicesAvailable) {
             true -> Unit
-            false -> reasons += "Google Play Services is unavailable or needs an update."
-            null -> reasons += "Google Play Services availability could not be determined."
+            false -> {
+                // This blocks Play Integrity availability; it does not prove device compromise.
+                reasons += "Google Play Services is unavailable or needs an update."
+                inconclusive = true
+            }
+            null -> {
+                reasons += "Google Play Services availability could not be determined."
+                inconclusive = true
+            }
         }
-        return LocalBaselineReport(trusted = reasons.isEmpty(), reasons = reasons)
+        return LocalBaselineReport(
+            trusted = !definitiveFailure && !inconclusive,
+            reasons = reasons,
+            // A known unsafe signal remains a failure even if another signal is unreadable.
+            // Unknown-only observations are not evidence that a clean device is compromised.
+            conclusive = definitiveFailure || !inconclusive
+        )
     }
 
     fun evaluate(context: Context): LocalBaselineReport {

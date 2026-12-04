@@ -426,26 +426,74 @@ val prepareYaraXPatches = tasks.register("prepareYaraXPatches") {
     }
 }
 
-val buildYaraXNative = tasks.register<Exec>("buildYaraXNative") {
+// Staging is isolated per ABI. The shared generated jniLibs tree is an ABI-keyed
+// union: an x86_64 emulator build must never delete the ARM libraries produced
+// earlier in the same CI job (or in a developer's incremental build).
+val yaraXAbiStagingDirectory = layout.buildDirectory.dir("staging/yarax-jniLibs")
+val buildYaraXNative = tasks.register("buildYaraXNative") {
     group = "build"
-    description = "Build the pinned YARA-X JNI library for supported Android ABIs."
+    description = "Build and stage the pinned YARA-X JNI library independently for each requested Android ABI."
     dependsOn(prepareYaraXPatches)
-    workingDir = yaraXSourceDirectory.get().asFile
     inputs.dir(yaraXSourceDirectory)
     inputs.property("androidAbis", yaraXAndroidAbis)
     outputs.dir(yaraXGeneratedJniDirectory)
-    environment("CARGO_TARGET_DIR", yaraXCargoTargetDirectory.get().asFile.absolutePath)
-    doFirst {
+    outputs.upToDateWhen {
         val outputDirectory = yaraXGeneratedJniDirectory.get().asFile
-        outputDirectory.deleteRecursively()
+        yaraXAndroidAbis.all { abi ->
+            outputDirectory.resolve("$abi/libyarax_android.so").isFile
+        }
+    }
+    doLast {
+        val sourceDirectory = yaraXSourceDirectory.get().asFile
+        val cargoTargetDirectory = yaraXCargoTargetDirectory.get().asFile
+        val outputDirectory = yaraXGeneratedJniDirectory.get().asFile
+        val stagingRoot = yaraXAbiStagingDirectory.get().asFile
         check(outputDirectory.mkdirs() || outputDirectory.isDirectory) {
             "Could not create generated YARA-X JNI output directory."
         }
-        val ndkArguments = yaraXAndroidAbis.flatMap { listOf("-t", it) }
-        commandLine(
-            listOf("cargo", "ndk") + ndkArguments +
-                listOf("-o", outputDirectory.absolutePath, "build", "--release")
-        )
+        check(stagingRoot.mkdirs() || stagingRoot.isDirectory) {
+            "Could not create YARA-X ABI staging directory."
+        }
+
+        yaraXAndroidAbis.forEach { abi ->
+            val abiStaging = stagingRoot.resolve(abi)
+            abiStaging.deleteRecursively()
+            check(abiStaging.mkdirs() || abiStaging.isDirectory) {
+                "Could not create YARA-X staging directory for $abi."
+            }
+
+            gradleExecOperations.exec {
+                workingDir = sourceDirectory
+                environment("CARGO_TARGET_DIR", cargoTargetDirectory.absolutePath)
+                commandLine(
+                    listOf("cargo", "ndk", "-t", abi, "-o", abiStaging.absolutePath,
+                        "build", "--release")
+                )
+            }.assertNormalExitValue()
+
+            // cargo-ndk may create an ABI subdirectory under its -o directory;
+            // locate the single named cdylib rather than assuming its staging layout.
+            val candidates = abiStaging.walkTopDown()
+                .filter { it.isFile && it.name == "libyarax_android.so" }
+                .toList()
+            check(candidates.size == 1) {
+                "Expected exactly one libyarax_android.so for $abi, found ${candidates.size}."
+            }
+
+            // Replace only this ABI. In particular, x86_64 must preserve both ARM outputs.
+            val abiOutput = outputDirectory.resolve(abi)
+            abiOutput.deleteRecursively()
+            check(abiOutput.mkdirs() || abiOutput.isDirectory) {
+                "Could not create generated YARA-X jniLibs directory for $abi."
+            }
+            val stagedLibrary = abiOutput.resolve("libyarax_android.so")
+            Files.copy(candidates.single().toPath(), stagedLibrary.toPath(),
+                StandardCopyOption.REPLACE_EXISTING)
+            check(stagedLibrary.isFile && stagedLibrary.length() > 0L) {
+                "YARA-X native output for $abi is missing or empty."
+            }
+            logger.lifecycle("YARA-X JNI packaged input staged: $abi/libyarax_android.so")
+        }
     }
 }
 

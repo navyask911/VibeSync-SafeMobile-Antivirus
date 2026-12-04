@@ -62,9 +62,26 @@ class DeviceSecurityScoreTest {
 
     @Test fun unknownNeverCountsAsVerified() {
         val result = DeviceSecurityScore.evaluate(DeviceSecuritySignals(), now)
-        assertEquals(70, result.score)
+        assertEquals(90, result.score)
         assertEquals(6, result.unknownChecks)
         assertTrue(result.databaseStale)
+    }
+
+    @Test fun inconclusiveIntegrityRemainsUnknownWithoutTakingFailurePoints() {
+        val signals = DeviceSecuritySignals(
+            playProtectEnabled = true,
+            databaseUpdatedAt = now - 1,
+            nonSystemAccessibilityApps = 0,
+            meetsDeviceIntegrity = null,
+            localBaselineTrusted = null,
+            usbDebuggingEnabled = false,
+            safeMobileUnknownSourcesGrant = false,
+            backgroundRestricted = false
+        )
+        val result = DeviceSecurityScore.evaluate(signals, now)
+        assertEquals(100, result.score)
+        assertEquals(1, result.unknownChecks)
+        assertNull(signals.integrityCheckPassed)
     }
 
     @Test fun freshnessBoundaryAndFutureDatesAreHandledConservatively() {

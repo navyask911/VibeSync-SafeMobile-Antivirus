@@ -95,10 +95,12 @@ object ProtectionAdvisorEngine {
                 inputs.developerOptionsEnabled != true, "guardian"),
             issue("voice_alert_tts", R.string.voice_alerts_title, R.string.voice_alerts_description,
                 2, inputs.voiceAlertsEnabled, "settings"),
-            // A remote Google verdict or the separate local baseline can satisfy this check.
-            // Keep the existing ID so saved snooze and reminder state remains stable.
+            // A remote Google verdict or a conclusive local baseline can satisfy this check.
+            // Null means inconclusive: keep it visible without treating missing evidence as failure.
+            // Only an explicit negative verdict carries the 12-point deduction.
             issue("play_integrity", R.string.device_integrity_title, R.string.device_integrity_description,
-                12, inputs.meetsDeviceIntegrity == true, "settings")
+                if (inputs.meetsDeviceIntegrity == null) 0 else 12,
+                inputs.meetsDeviceIntegrity == true, "settings")
         ).filterNot { inputs.apiLevel < 34 && it.id == "fullscreen_alert" }
         // Only unresolved items belong in the Advisor checklist. A fixed
         // condition is removed rather than shown in a separate Completed group.

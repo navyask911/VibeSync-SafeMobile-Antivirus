@@ -40,7 +40,7 @@ object DeviceSecurityScore {
         val stale = updated == null || updated <= 0L || updated > now || now - updated >= FRESHNESS_MS
         val deductions =
             (if (signals.playProtectEnabled == false) 20 else 0) +
-            (if (signals.integrityCheckPassed != true) 20 else 0) +
+            (if (signals.integrityCheckPassed == false) 20 else 0) +
             (if (signals.usbDebuggingEnabled == true) 15 else 0) +
             (if (signals.safeMobileUnknownSourcesGrant == true) 10 else 0) +
             (if (signals.backgroundRestricted == true) 15 else 0) +

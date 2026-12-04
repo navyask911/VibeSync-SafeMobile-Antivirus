@@ -123,10 +123,14 @@ if "InterstitialAdPreloader.destroy" not in manager:
     errors.append("Pro activation must destroy the preloaded interstitial cache.")
 if "manager.canRequestAdsNow()" not in banner:
     errors.append("Banner load must recheck both Pro entitlement and UMP consent.")
-if "manualScanCompletionSequence" not in viewmodel or "manualScanCompleted = true" not in screen:
-    errors.append("Interstitials must be connected to successful manual-scan completion only.")
-if "hasConfirmedThreats" not in manager or "state.threatCount > 0" not in screen:
-    errors.append("Interstitial must be suppressed when confirmed threats are found.")
+if "INTERSTITIALS_ENABLED = false" not in manager:
+    errors.append("Interstitials must remain disabled by default until explicitly activated.")
+if "INTERSTITIALS_ENABLED && initialized" not in manager or "if (!INTERSTITIALS_ENABLED) return" not in manager:
+    errors.append("Interstitial preload and display paths must both be guarded by the disabled-by-default flag.")
+if "showInterstitialAfterManualScan" in screen or "manualScanCompletionSequence" in screen:
+    errors.append("The UI must not trigger full-screen interstitials automatically on scan completion.")
+if "hasConfirmedThreats" not in manager or "!hasConfirmedThreats" not in manager:
+    errors.append("Any future explicit interstitial path must continue suppressing ads when confirmed threats are found.")
 if "scanFull(manualScan = false)" not in screen:
     errors.append("Automatic first-run scans must not be treated as manual ad-trigger scans.")
 # The banner is intentionally a Scaffold bottomBar child, not content above the

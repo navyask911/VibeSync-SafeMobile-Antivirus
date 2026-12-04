@@ -55,7 +55,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val APP_SCAN_CACHE_PROFILE_VERSION = 3
+private const val APP_SCAN_CACHE_PROFILE_VERSION = 4
 private const val MAX_SPLIT_APK_COUNT = 128
 private const val GOOGLE_PLAY_SERVICES_PACKAGE = "com.google.android.gms"
 private const val SAFE_SYSTEM_PACKAGE_LABEL = "Safe (System App)"
@@ -274,12 +274,9 @@ class PackageScanner(
  )
 
  private suspend fun runMachineLearning(apks: List<File>): Float? {
+  // The inference engine owns structured ml_skip diagnostics for extraction, asset,
+  // tensor, runtime and timeout failures. A genuine all-zero vector remains valid.
   val extraction = drebinFeatureExtractor.extractFeaturesAsync(apks)
-  if (extraction is com.vibesync.antivirus.core.engine.DrebinApkExtractor.Outcome.Unscannable) {
-   ScanDebugLog.i("ScanDebug", "ml_skip reason=${extraction.reason.name} componentCount=${apks.size}")
-  }
-  // Typed inference accepts only complete extraction results; a genuine parsed
-  // all-zero vector remains valid and is not confused with an extraction failure.
   return tfliteInferenceEngine.runInference(extraction)
  }
 
@@ -1196,7 +1193,7 @@ class PackageScanner(
     val preferences = context.getSharedPreferences("safe_mobile_app_scan_cache", Context.MODE_PRIVATE)
     val currentProfile = preferences.getInt("profile_version", 0)
     if (currentProfile != APP_SCAN_CACHE_PROFILE_VERSION) {
-     // Old cache rows predate split-APK and embedded-archive coverage. Never reuse them.
+     // Old cache rows predate the corrected binary-XML parser and refreshed Drebin extraction. Never reuse them.
      dao.clearAppScanCache()
      if (!preferences.edit().putInt("profile_version", APP_SCAN_CACHE_PROFILE_VERSION).commit()) {
       ScanDebugLog.w("ScanDebug", "pkg_cache_bypass reason=cache_profile_version_not_persisted")

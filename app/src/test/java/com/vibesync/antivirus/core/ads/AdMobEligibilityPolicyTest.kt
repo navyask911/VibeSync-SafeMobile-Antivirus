@@ -5,6 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AdMobEligibilityPolicyTest {
+    @Test fun interstitialsAreDisabledByDefault() {
+        assertFalse(AdMobManager.INTERSTITIALS_ENABLED)
+    }
+
     @Test fun activeProNeverRequestsAdsEvenWithConsent() {
         assertFalse(AdMobEligibilityPolicy.shouldRequestAds(isPro = true, consentAllowsAds = true))
     }

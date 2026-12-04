@@ -50,7 +50,13 @@ if not aapt:
 
 offline_apks = list((APK_ROOT / "offline" / "release").glob("*.apk"))
 feed_apks = list((APK_ROOT / "feed" / "release").glob("*.apk"))
-release_bundles = list(BUNDLE_ROOT.rglob("*.aab"))
+# Play privacy checks apply to Release variants only. Debug bundles are
+# separately verified for native ABI packaging and may contain debug-only SDKs.
+release_bundles = sorted(
+    artifact
+    for variant in ("offlineRelease", "feedRelease")
+    for artifact in (BUNDLE_ROOT / variant).glob("*.aab")
+)
 if not offline_apks:
     fail("offline release APK is missing; did assembleOfflineRelease run?")
 if not feed_apks:

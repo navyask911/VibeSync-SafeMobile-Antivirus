@@ -807,13 +807,29 @@ class ThreatRepository(
   }
  }
 
- suspend fun hashDatabaseCapability(): HashDatabaseCapability = hashDatabaseManager?.let { it.restoreActiveDatabase() }
-  ?: HashDatabaseCapability(false, reason = "Disabled: hash database manager is unavailable.")
+ suspend fun hashDatabaseCapability(): HashDatabaseCapability = withContext(Dispatchers.IO) {
+  val manager = hashDatabaseManager
+   ?: return@withContext HashDatabaseCapability(false, reason = "Disabled: hash database manager is unavailable.")
+  // restoreActiveDatabase verifies the stored signature, version and database format.
+  val capability = manager.restoreActiveDatabase()
+  if (capability.enabled) {
+   capability.version?.let {
+    com.vibesync.antivirus.core.hashdb.HashDatabaseFreshness.recordVerifiedCheck(context, it)
+   }
+  }
+  capability
+ }
 
  suspend fun importSignedHashDatabase(uri: Uri): HashDatabaseCapability = withContext(Dispatchers.IO) {
   val manager = hashDatabaseManager ?: throw IllegalStateException("Signed hash database engine is unavailable.")
   val stream = context.contentResolver.openInputStream(uri) ?: throw IOException(context.getString(R.string.file_stream_failed))
-  manager.importBundle(stream)
+  val capability = stream.use { manager.importBundle(it) }
+  if (capability.enabled) {
+   capability.version?.let {
+    com.vibesync.antivirus.core.hashdb.HashDatabaseFreshness.recordVerifiedCheck(context, it)
+   }
+  }
+  capability
  }
 
  fun requestHashDatabaseSync() = HashDatabaseSyncScheduler.enqueueNow(context)

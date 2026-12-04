@@ -38,6 +38,7 @@ fun DetectionCapabilitiesScreen(
     yaraMatchCount: Int = 0,
     yaraMatchedRuleNames: List<String> = emptyList(),
     onImportYaraRulesForReview: () -> Unit,
+    onRefreshHashDatabase: () -> Unit = {},
     threatIntelligenceState: ThreatIntelligenceUiState = ThreatIntelligenceUiState(),
     onRefreshThreatIntelligence: () -> Unit = {}
 ) {
@@ -65,6 +66,13 @@ fun DetectionCapabilitiesScreen(
                     stringResource(R.string.format_package_version, pluralStringResource(R.plurals.l10n_indicators, hashDatabaseCapability.indicatorCount, hashDatabaseCapability.indicatorCount), hashDatabaseCapability.version?.let { localizedNumber(it) } ?: "—")
                 } else SecurityText.hashStatus(hashDatabaseCapability).resolve(LocalContext.current), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedButton(
+                onClick = onRefreshHashDatabase,
+                enabled = !initialSyncPending,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.posture_refresh))
             }
         }
 

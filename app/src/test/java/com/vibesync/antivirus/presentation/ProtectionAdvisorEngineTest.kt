@@ -71,6 +71,45 @@ class ProtectionAdvisorEngineTest {
 
 
     @Test
+    fun inconclusiveDeviceIntegrityDoesNotDeductTwelvePoints() {
+        val now = 1_800_000_000_000L
+        fun evaluate(meetsDeviceIntegrity: Boolean?) = ProtectionAdvisorEngine.evaluate(
+            inputs = ProtectionAdvisorInputs(
+                totalScans = 1,
+                threatsDetected = 0,
+                folderSentinelConfigured = true,
+                highRiskPostureCount = 0,
+                notificationsEnabled = true,
+                batteryUnrestricted = true,
+                fullScreenIntentEnabled = true,
+                databaseUpdatedAt = now,
+                installSentinelEnabled = true,
+                playProtectEnabled = true,
+                usbDebuggingEnabled = false,
+                developerOptionsEnabled = false,
+                voiceAlertsEnabled = true,
+                meetsDeviceIntegrity = meetsDeviceIntegrity,
+                apiLevel = 36,
+                nowMillis = now
+            ),
+            snoozedIds = emptySet()
+        )
+
+        val inconclusive = evaluate(null)
+        assertEquals(100, inconclusive.score)
+        assertEquals(1, inconclusive.pendingCount)
+        assertEquals(0, inconclusive.issues.single { it.id == "play_integrity" }.points)
+        assertEquals(AdvisorIssueGroup.MINOR,
+            inconclusive.issues.single { it.id == "play_integrity" }.group)
+
+        val explicitlyFailed = evaluate(false)
+        assertEquals(88, explicitlyFailed.score)
+        assertEquals(12, explicitlyFailed.issues.single { it.id == "play_integrity" }.points)
+        assertEquals(AdvisorIssueGroup.CRITICAL,
+            explicitlyFailed.issues.single { it.id == "play_integrity" }.group)
+    }
+
+    @Test
     fun developerOptionsDeductionAppliesOnlyWhenTheMasterSwitchIsEnabled() {
         val now = 1_800_000_000_000L
         fun evaluate(developerOptionsEnabled: Boolean?) = ProtectionAdvisorEngine.evaluate(

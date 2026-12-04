@@ -37,6 +37,25 @@ class SecurityScoreTest {
     }
 
     @Test
+    fun signedDatabaseFreshnessDeductionClearsAfterSuccessfulRecheck() {
+        val stale = ProtectionAdvisorEngine.evaluate(
+            healthyInputs().copy(databaseUpdatedAt = now - 8L * 24 * 60 * 60 * 1000),
+            setOf("db_freshness")
+        )
+        assertEquals(97, stale.score)
+        assertTrue(stale.issues.any { it.id == "db_freshness" })
+
+        // A successful signature/format re-check records a current timestamp. The resolved
+        // item disappears even if its earlier stale state had been snoozed.
+        val rechecked = ProtectionAdvisorEngine.evaluate(
+            healthyInputs().copy(databaseUpdatedAt = now),
+            setOf("db_freshness")
+        )
+        assertEquals(100, rechecked.score)
+        assertTrue(rechecked.issues.none { it.id == "db_freshness" })
+    }
+
+    @Test
     fun disablingFolderMonitoringDeductsExactlyTenPoints() {
         val state = ProtectionAdvisorEngine.evaluate(
             healthyInputs(folderSentinelConfigured = false),

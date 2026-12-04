@@ -48,7 +48,7 @@ object DeviceSecurityInspector {
             endpoint, LocalBaselineTrust.hasValidatedInternet(context)
         )
         val meetsDeviceIntegrity = if (useLocalBaseline) null else SecurityVerifier.readStoredVerdict(context)
-        val localBaselineTrusted = if (useLocalBaseline) LocalBaselineTrust.evaluate(context).trusted else null
+        val localBaselineTrusted = if (useLocalBaseline) LocalBaselineTrust.evaluate(context).trustedVerdict else null
         return DeviceSecuritySignals(
             playProtectEnabled = reportedPlayProtect,
             databaseUpdatedAt = databaseUpdatedAt,

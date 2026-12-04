@@ -364,7 +364,6 @@ import kotlinx.coroutines.launch
  }
  val snackbarHostState = remember { SnackbarHostState() }
  val uiScope = rememberCoroutineScope()
- var lastHandledManualScanSequence by remember { mutableStateOf(state.manualScanCompletionSequence) }
  var lastHandledManualThreatAlertSequence by remember { mutableStateOf(state.manualThreatAlertSequence) }
  LaunchedEffect(privacyAccepted, activity) {
   if (privacyAccepted && activity != null) adMobManager.refresh(activity)
@@ -381,17 +380,6 @@ import kotlinx.coroutines.launch
   }
   lifecycleOwner.lifecycle.addObserver(observer)
   onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
- }
- LaunchedEffect(state.manualScanCompletionSequence) {
-  val completed = state.manualScanCompletionSequence
-  if (completed > lastHandledManualScanSequence) {
-   lastHandledManualScanSequence = completed
-   if (activity != null) adMobManager.showInterstitialAfterManualScan(
-    activity = activity,
-    manualScanCompleted = true,
-    hasConfirmedThreats = state.threatCount > 0
-   )
-  }
  }
  LaunchedEffect(state.manualThreatAlertSequence) {
   val completed = state.manualThreatAlertSequence
@@ -1370,6 +1358,7 @@ import kotlinx.coroutines.launch
            yaraMatchCount = state.results.sumOf { it.riskReport?.yaraResult?.matches?.size ?: 0 },
            yaraMatchedRuleNames = state.results.flatMap { it.riskReport?.yaraResult?.matchedRules.orEmpty() }.distinct(),
           onImportYaraRulesForReview = { pendingYaraPicker.launch(arrayOf("text/plain", "application/octet-stream", "application/x-yara")) },
+          onRefreshHashDatabase = vm::refreshHashDatabaseCapability,
           threatIntelligenceState = state.threatIntelligence,
           onRefreshThreatIntelligence = vm::refreshThreatIntelligenceStats
          )
