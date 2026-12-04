@@ -20,7 +20,10 @@ data class LocalBaselineReport(
     val reasons: List<String>,
     /** False means at least one required signal was unreadable and no explicit failure proved risk. */
     val conclusive: Boolean
-)
+) {
+    /** Null means the local fallback could not establish a conclusive pass or fail. */
+    val trustedVerdict: Boolean? get() = trusted.takeIf { conclusive }
+}
 
 /**
  * Conservative device-local posture heuristic. It is distinct from Google's server-decoded

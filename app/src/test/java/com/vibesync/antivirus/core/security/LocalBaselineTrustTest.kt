@@ -44,7 +44,26 @@ class LocalBaselineTrustTest {
         )
         assertFalse(report.trusted)
         assertFalse(report.conclusive)
+        assertNull(report.trustedVerdict)
         assertTrue(report.reasons.any { it.contains("Google Play Services is unavailable") })
+    }
+
+    @Test fun inconclusiveBaselineMapsToUnknownNotFailedIntegrity() {
+        val report = LocalBaselineTrust.evaluate(
+            LocalBaselineObservations("release-keys", null, false, false)
+        )
+        assertFalse(report.trusted)
+        assertFalse(report.conclusive)
+        assertNull(report.trustedVerdict)
+    }
+
+    @Test fun conclusiveUnsafeBaselineMapsToFailedIntegrity() {
+        val report = LocalBaselineTrust.evaluate(
+            LocalBaselineObservations("release-keys", true, true, true)
+        )
+        assertFalse(report.trusted)
+        assertTrue(report.conclusive)
+        assertEquals(false, report.trustedVerdict)
     }
 
     @Test fun unreadableSignalsNeverEarnTrust() {
