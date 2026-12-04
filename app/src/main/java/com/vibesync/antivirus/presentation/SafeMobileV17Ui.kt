@@ -516,6 +516,7 @@ internal fun V17ShieldScreen(
                         SecurityVerificationStatus.NOT_CHECKED -> R.string.play_integrity_status_not_checked
                         SecurityVerificationStatus.LOCAL_BASELINE_PASSED -> R.string.device_integrity_status_local_passed
                         SecurityVerificationStatus.LOCAL_BASELINE_FAILED -> R.string.device_integrity_status_local_failed
+                        SecurityVerificationStatus.LOCAL_BASELINE_INCONCLUSIVE -> R.string.play_integrity_status_error
                     }), color = c.muted)
                 }
             }
@@ -1401,6 +1402,7 @@ internal fun V17ConsoleSettingsScreen(
                         SecurityVerificationStatus.NOT_CHECKED -> R.string.play_integrity_status_not_checked
                         SecurityVerificationStatus.LOCAL_BASELINE_PASSED -> R.string.device_integrity_status_local_passed
                         SecurityVerificationStatus.LOCAL_BASELINE_FAILED -> R.string.device_integrity_status_local_failed
+                        SecurityVerificationStatus.LOCAL_BASELINE_INCONCLUSIVE -> R.string.play_integrity_status_error
                     }), color = c.muted)
                 }
             }
