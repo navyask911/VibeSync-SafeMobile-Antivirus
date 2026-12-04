@@ -30,7 +30,8 @@ enum class SecurityVerificationStatus {
     NOT_VERIFIED,
     ERROR,
     LOCAL_BASELINE_PASSED,
-    LOCAL_BASELINE_FAILED
+    LOCAL_BASELINE_FAILED,
+    LOCAL_BASELINE_INCONCLUSIVE
 }
 
 data class SecurityVerificationState(
@@ -108,14 +109,19 @@ class SecurityVerifier(context: Context) {
 
     private suspend fun applyLocalBaselineFallback(reason: String) {
         val report = withContext(Dispatchers.IO) { LocalBaselineTrust.evaluate(app) }
+        val status = when {
+            report.trusted -> SecurityVerificationStatus.LOCAL_BASELINE_PASSED
+            report.conclusive -> SecurityVerificationStatus.LOCAL_BASELINE_FAILED
+            else -> SecurityVerificationStatus.LOCAL_BASELINE_INCONCLUSIVE
+        }
         mutableState.value = SecurityVerificationState(
-            status = if (report.trusted) SecurityVerificationStatus.LOCAL_BASELINE_PASSED
-                else SecurityVerificationStatus.LOCAL_BASELINE_FAILED,
+            status = status,
             meetsDeviceIntegrity = null,
-            localBaselineTrusted = report.trusted,
+            localBaselineTrusted = report.trusted.takeIf { report.conclusive },
             localBaselineReasons = report.reasons
         )
-        Log.i(TAG, "Using local baseline fallback: $reason Trusted=${report.trusted}.")
+        Log.i(TAG, "Using local baseline fallback: $reason Trusted=${report.trusted} " +
+            "Conclusive=${report.conclusive}.")
     }
 
     private fun createNonce(): String {
@@ -185,6 +191,11 @@ class SecurityVerifier(context: Context) {
     }
 
     private fun loadCachedState(): SecurityVerificationState {
+        // Release builds without a trusted decode endpoint use the local fallback instead.
+        // Do not briefly apply a persisted remote verdict to those builds during startup.
+        if (BuildConfig.PLAY_INTEGRITY_VERIFICATION_URL.isBlank()) {
+            return SecurityVerificationState()
+        }
         val verdict = readStoredVerdict(app) ?: return SecurityVerificationState()
         val status = if (verdict) SecurityVerificationStatus.VERIFIED
             else SecurityVerificationStatus.NOT_VERIFIED

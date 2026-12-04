@@ -54,6 +54,24 @@ class LocalBaselineTrustTest {
         assertEquals(4, report.reasons.size)
     }
 
+    @Test fun unreadableBootloaderOnOtherwiseCleanReleaseDeviceIsInconclusive() {
+        val report = LocalBaselineTrust.evaluate(
+            LocalBaselineObservations("release-keys", null, false, true)
+        )
+        assertFalse(report.trusted)
+        assertFalse(report.conclusive)
+        assertTrue(report.reasons.any { it.contains("Bootloader lock state could not be verified") })
+    }
+
+    @Test fun explicitUnsafeSignalRemainsConclusiveWhenAnotherSignalIsUnreadable() {
+        val report = LocalBaselineTrust.evaluate(
+            LocalBaselineObservations("release-keys", null, true, true)
+        )
+        assertFalse(report.trusted)
+        assertTrue(report.conclusive)
+        assertTrue(report.reasons.any { it.contains("ADB debugging is enabled") })
+    }
+
     @Test fun missingEndpointAlwaysUsesLocalBaseline() {
         assertTrue(LocalBaselineTrust.shouldUseLocalBaseline("", true))
         assertTrue(LocalBaselineTrust.shouldUseLocalBaseline("   ", true))
