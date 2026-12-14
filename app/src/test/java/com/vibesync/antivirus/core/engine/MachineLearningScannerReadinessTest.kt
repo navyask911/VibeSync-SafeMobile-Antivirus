@@ -102,6 +102,45 @@ class MachineLearningScannerReadinessTest {
     }
 
     @Test
+    fun everyFlagCombinationAndKnownStatusResolvesToExactlyOneSafeState() {
+        val statuses = listOf("research_candidate", "validated_advisory", "active", "unknown")
+        for (trained in listOf(false, true)) {
+            for (validated in listOf(false, true)) {
+                for (productionReady in listOf(false, true)) {
+                    for (dummyUntrained in listOf(false, true)) {
+                        for (status in statuses) {
+                            val state = flags(
+                                trained = trained,
+                                validated = validated,
+                                productionReady = productionReady,
+                                dummyUntrained = dummyUntrained,
+                                status = status
+                            )
+                            val expected = when {
+                                trained && !dummyUntrained && !validated && !productionReady &&
+                                    status == "research_candidate" ->
+                                    MachineLearningScanner.Availability.RESEARCH_CANDIDATE
+
+                                trained && !dummyUntrained && validated && !productionReady &&
+                                    status == "validated_advisory" ->
+                                    MachineLearningScanner.Availability.VALIDATED_ADVISORY
+
+                                trained && !dummyUntrained && validated && productionReady &&
+                                    status == "active" ->
+                                    MachineLearningScanner.Availability.PRODUCTION
+
+                                else -> MachineLearningScanner.Availability.UNAVAILABLE
+                            }
+                            assertEquals("Unexpected state for flags=$state", expected,
+                                resolveMachineLearningAvailability(state))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun onlyValidatedAdvisoryAndProductionStatesPermitProtectionScoring() {
         assertFalse(MachineLearningScanner.Availability.UNAVAILABLE.supportsProtectionScoring)
         assertFalse(MachineLearningScanner.Availability.RESEARCH_CANDIDATE.supportsProtectionScoring)

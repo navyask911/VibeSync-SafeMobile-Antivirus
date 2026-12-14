@@ -238,6 +238,18 @@ class ThreatEnsembleEvaluatorTest {
     }
 
     @Test
+    fun unapprovedNestedRiskReportMlProbabilityIsAlsoDiscarded() {
+        val report = RiskReport(findings = emptyList(), riskScore = 0, mlProbability = 0.99f)
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(mlProbability = 0.99f).copy(riskReport = report),
+            mlAvailability = MachineLearningScanner.Availability.RESEARCH_CANDIDATE
+        )
+        assertEquals(ScanVerdict.NO_MATCH, output.verdict)
+        assertNull(output.mlProbability)
+        assertNull(output.riskReport?.mlProbability)
+    }
+
+    @Test
     fun highValidatedAdvisoryMlProbabilityAloneNeverCreatesThreat() {
         val output = evaluateValidatedAdvisory(result(mlProbability = 1.0f))
         assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)

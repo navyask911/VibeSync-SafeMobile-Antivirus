@@ -67,7 +67,10 @@ object ThreatEnsembleEvaluator {
         // Unapproved caller-supplied scores are discarded before fusion. Hash and YARA
         // verdicts keep their established precedence and do not depend on ML eligibility.
         val eligibleResult = if (mlMayInfluenceVerdict) scanResult
-            else scanResult.copy(mlProbability = null)
+            else scanResult.copy(
+                mlProbability = null,
+                riskReport = scanResult.riskReport?.copy(mlProbability = null)
+            )
 
         if (eligibleResult.detectionSource == DetectionSource.HASH &&
             eligibleResult.verdict == ScanVerdict.THREAT
