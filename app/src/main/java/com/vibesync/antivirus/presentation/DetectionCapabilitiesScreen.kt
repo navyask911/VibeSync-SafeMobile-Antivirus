@@ -43,8 +43,11 @@ fun DetectionCapabilitiesScreen(
     onRefreshThreatIntelligence: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var mlAvailable by remember { mutableStateOf(false) }
-    LaunchedEffect(context) { mlAvailable = MachineLearningScanner(context).isResearchCandidateAvailable() }
+    var mlReadiness by remember { mutableStateOf(MachineLearningScanner.Availability.UNAVAILABLE) }
+    LaunchedEffect(context) {
+        mlReadiness = runCatching { MachineLearningScanner(context).availability() }
+            .getOrDefault(MachineLearningScanner.Availability.UNAVAILABLE)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.detection_capabilities_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.detection_capabilities_description), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -98,7 +101,12 @@ fun DetectionCapabilitiesScreen(
             val layer = DetectionCoverage.status(declared.id) ?: declared
             val statusText = when (layer.id) {
                 "signed-multi-hash-database" -> if (hashDatabaseCapability.enabled) stringResource(R.string.detection_capabilities_enabled) else stringResource(R.string.detection_capabilities_disabled)
-                "tflite-permission-model" -> if (mlAvailable) stringResource(R.string.ml_engine_active_status) else stringResource(R.string.detection_capabilities_disabled)
+                "tflite-permission-model" -> when (mlReadiness) {
+                    MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> stringResource(R.string.ml_engine_research_status)
+                    MachineLearningScanner.Availability.VALIDATED_ADVISORY -> stringResource(R.string.ml_engine_active_status)
+                    MachineLearningScanner.Availability.PRODUCTION -> stringResource(R.string.ml_engine_production_status)
+                    MachineLearningScanner.Availability.UNAVAILABLE -> stringResource(R.string.detection_capabilities_disabled)
+                }
                 else -> when (layer.state) {
                     DetectionLayerState.ACTIVE_LIMITED -> stringResource(R.string.detection_capabilities_limited)
                     DetectionLayerState.HEURISTIC -> stringResource(R.string.detection_capabilities_advisory)
@@ -115,7 +123,12 @@ fun DetectionCapabilitiesScreen(
                     val reason = when (layer.id) {
                         "signed-multi-hash-database" -> SecurityText.hashStatus(hashDatabaseCapability).resolve(LocalContext.current)
                         "yara-dex-and-assets" -> stringResource(if (yaraCapability.active) R.string.coverage_rules_body else R.string.coverage_rules_unavailable)
-                        "tflite-permission-model" -> stringResource(if (mlAvailable) R.string.ml_active_body else R.string.coverage_model_body)
+                        "tflite-permission-model" -> when (mlReadiness) {
+                            MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> stringResource(R.string.ml_research_only_body)
+                            MachineLearningScanner.Availability.VALIDATED_ADVISORY -> stringResource(R.string.ml_active_body)
+                            MachineLearningScanner.Availability.PRODUCTION -> stringResource(R.string.ml_production_body)
+                            MachineLearningScanner.Availability.UNAVAILABLE -> stringResource(R.string.coverage_model_body)
+                        }
                         else -> stringResource(copy.second)
                     }
                     Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

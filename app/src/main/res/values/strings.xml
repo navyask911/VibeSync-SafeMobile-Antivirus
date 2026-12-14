@@ -664,7 +664,11 @@
     <string name="ml_high_finding">ML static heuristic: high score from permissions and API patterns; advisory only, not proof of malware.</string>
     <string name="ml_active_body">Validated on-device static ML model available. Results are advisory and do not prove malware.</string>
     <string name="ml_engine_active_status" translatable="false">AI Engine: Active (Advisory)</string>
-    <string name="ml_research_active_body" translatable="false">On-device TFLite scoring is active in advisory mode. The bundled model is a research candidate, not independently validated, and cannot confirm malware on its own.</string>
+    <string name="ml_research_active_body" translatable="false">The pinned model is a research candidate for controlled validation only; normal package scans do not use its score.</string>
+    <string name="ml_engine_research_status" translatable="false">AI Engine: Research candidate (not active in scans)</string>
+    <string name="ml_engine_production_status" translatable="false">AI Engine: Production approved</string>
+    <string name="ml_research_only_body" translatable="false">The pinned TFLite bundle is integrity-verified and available for controlled research only. It is not used in normal package scans or protection verdicts.</string>
+    <string name="ml_production_body" translatable="false">The production-approved model contributes a local probability to the scanner ensemble. ML alone never confirms malware.</string>
 
     <!-- Threat Intelligence Engine: release training statistics cached for offline display. -->
     <string name="threat_intelligence_title">Threat Intelligence Engine</string>
