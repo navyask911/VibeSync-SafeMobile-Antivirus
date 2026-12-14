@@ -32,7 +32,7 @@ class ResearchModelContractTests(unittest.TestCase):
         self.assertIn("MODEL_VALIDATED = false", scanner)
         self.assertIn("MODEL_TRAINED = true", scanner)
         self.assertIn('MODEL_STATUS = "research_candidate"', scanner)
-        self.assertIn('MODEL_STATUS == "research_candidate"', scanner)
+        self.assertIn('flags.status == "research_candidate"', scanner)
         self.assertIn("internal suspend fun scanResearchCandidate", scanner)
         self.assertIn("suspend fun isResearchCandidateAvailable()", scanner)
         self.assertIn("MODEL_VALIDATED = false", scanner)
