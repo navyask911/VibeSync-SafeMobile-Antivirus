@@ -675,7 +675,11 @@
     <string name="ml_high_finding">ಸ್ಥಿರ ಎಂಎಲ್ ವಿಶ್ಲೇಷಣೆ: ಅನುಮತಿಗಳು ಮತ್ತು ಎಪಿಐ ಮಾದರಿಗಳ ಆಧಾರದಲ್ಲಿ ಹೆಚ್ಚಿನ ಅಂಕ; ಇದು ಸೂಚನೆ ಮಾತ್ರ, ಮಾಲ್‌ವೇರ್‌ನ ಪುರಾವೆಯಲ್ಲ.</string>
     <string name="ml_active_body">ಪರಿಶೀಲಿತ ಸಾಧನದಲ್ಲೇ ಕಾರ್ಯನಿರ್ವಹಿಸುವ ಸ್ಥಿರ ಎಂಎಲ್ ಮಾದರಿ ಲಭ್ಯವಿದೆ. ಫಲಿತಾಂಶಗಳು ಸೂಚನೆ ಮಾತ್ರ; ಮಾಲ್‌ವೇರ್‌ನ ಪುರಾವೆಯಲ್ಲ.</string>
     <string name="ml_engine_active_status">AI ಎಂಜಿನ್: ಸಕ್ರಿಯ (ಸಲಹಾ ಮೋಡ್)</string>
-    <string name="ml_research_active_body">ಸಾಧನದಲ್ಲಿನ TFLite ಸ್ಕೋರಿಂಗ್ ಸಲಹಾ ವಿಧಾನದಲ್ಲಿ ಸಕ್ರಿಯವಾಗಿದೆ. ಒಳಗೊಂಡಿರುವ ಮಾದರಿ ಸಂಶೋಧನಾ ಅಭ್ಯರ್ಥಿಯಾಗಿದ್ದು, ಸ್ವತಂತ್ರವಾಗಿ ಪರಿಶೀಲಿಸಲ್ಪಟ್ಟಿಲ್ಲ; ಅದು ಸ್ವತಃ ಮಾಲ್‌ವೇರ್ ಅನ್ನು ದೃಢೀಕರಿಸುವುದಿಲ್ಲ.</string>
+    <string name="ml_research_active_body">ಸಾಧನದಲ್ಲಿನ TFLite ಮಾದರಿ ನಿಯಂತ್ರಿತ ಸಂಶೋಧನಾ ಪರಿಶೀಲನೆಗೆ ಮಾತ್ರ. ಸಾಮಾನ್ಯ ಪ್ಯಾಕೇಜ್ ಸ್ಕ್ಯಾನ್‌ಗಳು ಅಥವಾ ರಕ್ಷಣಾ ನಿರ್ಣಯಗಳಲ್ಲಿ ಬಳಸುವುದಿಲ್ಲ.</string>
+    <string name="ml_engine_research_status">AI ಎಂಜಿನ್: ಸಂಶೋಧನಾ ಅಭ್ಯರ್ಥಿ (ಸ್ಕ್ಯಾನ್‌ಗಳಲ್ಲಿ ಸಕ್ರಿಯವಲ್ಲ)</string>
+    <string name="ml_engine_production_status">AI ಎಂಜಿನ್: ಉತ್ಪಾದನೆಗೆ ಅನುಮೋದಿಸಲಾಗಿದೆ</string>
+    <string name="ml_research_only_body">ಪಿನ್ ಮಾಡಲಾದ TFLite ಮಾದರಿ ನಿಯಂತ್ರಿತ ಸಂಶೋಧನಾ ಪರಿಶೀಲನೆಗೆ ಮಾತ್ರ. ಸಾಮಾನ್ಯ ಪ್ಯಾಕೇಜ್ ಸ್ಕ್ಯಾನ್‌ಗಳು ಅಥವಾ ರಕ್ಷಣಾ ನಿರ್ಣಯಗಳಲ್ಲಿ ಬಳಸುವುದಿಲ್ಲ.</string>
+    <string name="ml_production_body">ಉತ್ಪಾದನೆಗೆ ಅನುಮೋದಿತ ಮಾದರಿ ಸಾಧನದಲ್ಲೇ ಸ್ಕ್ಯಾನರ್ ಸಂಯೋಜನೆಗೆ ಸ್ಥಳೀಯ ಸಾಧ್ಯತಾ ಮೌಲ್ಯವನ್ನು ನೀಡುತ್ತದೆ. ML ಮಾತ್ರ ಮಾಲ್‌ವೇರ್ ದೃಢೀಕರಿಸುವುದಿಲ್ಲ.</string>
 
     <!-- Threat Intelligence Engine: release training statistics cached for offline display. -->
     <string name="threat_intelligence_title">ಬೆದರಿಕೆ ಮಾಹಿತಿ ಎಂಜಿನ್</string>
