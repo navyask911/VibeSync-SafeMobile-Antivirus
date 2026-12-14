@@ -421,18 +421,32 @@ internal fun V17ShieldScreen(
 ) {
     val c = v17Colors(isDark)
     val context = LocalContext.current
-    var mlModelAvailable by remember(context) { mutableStateOf(false) }
+    var mlReadiness by remember(context) {
+        mutableStateOf(MachineLearningScanner.Availability.UNAVAILABLE)
+    }
     LaunchedEffect(context) {
         // Unsupported host contexts (for example Paparazzi) may not expose an
-        // Android application context/assets manager. Treat that as unavailable
-        // rather than allowing an optional status probe to crash the whole screen.
-        mlModelAvailable = runCatching {
-            MachineLearningScanner(context).isAvailable()
-        }.getOrDefault(false)
+        // Android application context/assets manager. Treat that as unavailable.
+        mlReadiness = runCatching {
+            MachineLearningScanner(context).availability()
+        }.getOrDefault(MachineLearningScanner.Availability.UNAVAILABLE)
+    }
+    val mlModelAvailable = mlReadiness.supportsProtectionScoring
+    val mlReadinessLabel = when (mlReadiness) {
+        MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> context.getString(R.string.ml_engine_research_status)
+        MachineLearningScanner.Availability.VALIDATED_ADVISORY -> context.getString(R.string.ml_engine_active_status)
+        MachineLearningScanner.Availability.PRODUCTION -> context.getString(R.string.ml_engine_production_status)
+        MachineLearningScanner.Availability.UNAVAILABLE -> "TFLite disabled"
     }
     val guardCapacity = totalGuardChecks.coerceAtLeast(0)
     val activeGuardCount = activeGuards.coerceIn(0, guardCapacity)
     val activeLocalLayers = listOf(hashDatabaseActive, yaraEngineActive, mlModelAvailable).count { it }
+    val mlReadinessBadge = when (mlReadiness) {
+        MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> "ML RESEARCH ONLY"
+        MachineLearningScanner.Availability.VALIDATED_ADVISORY -> "ML ADVISORY"
+        MachineLearningScanner.Availability.PRODUCTION -> "ML ACTIVE"
+        MachineLearningScanner.Availability.UNAVAILABLE -> "$activeLocalLayers/3 ACTIVE"
+    }
     val liveSentinelStatus = buildString {
         append(if (folderMonitorActive) "Folder monitoring active" else "Folder monitoring stopped")
         append(" · $monitoredFolderCount granted folders")
@@ -548,8 +562,8 @@ internal fun V17ShieldScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             V17Tile(
                 "AI Engine Status",
-                "Static heuristics active · Hash DB ${if (hashDatabaseActive) "active" else "inactive"} · YARA ${if (yaraEngineActive) "active" else "inactive"} · TFLite ${if (mlModelAvailable) "active" else "disabled"}",
-                if (mlModelAvailable) "ML ACTIVE" else "$activeLocalLayers/3 ACTIVE",
+                "Static heuristics active · Hash DB ${if (hashDatabaseActive) "active" else "inactive"} · YARA ${if (yaraEngineActive) "active" else "inactive"} · $mlReadinessLabel",
+                mlReadinessBadge,
                 Icons.Default.Psychology, c.accent, isDark, Modifier.weight(1f), onOpenDetection
             )
             V17Tile("Threat DB & Vault", "Local threat data and isolation",

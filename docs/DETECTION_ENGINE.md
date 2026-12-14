@@ -18,13 +18,13 @@ The current `ThreatEnsembleEvaluator` applies the following precedence to a comp
 |---|---|---|---|
 | 1 | Exact SHA-256 match from the local hash, signed database, or explicitly enabled threat-intelligence feed | `THREAT` | Original exact-hash source |
 | 2 | Conclusive YARA threat match | `THREAT` | `YARA` |
-| 3 | Qualifying YARA evidence **and** finite `mlProbability > 0.70` | `THREAT` | `ENSEMBLE` |
-| 4 | Qualifying YARA evidence **or** finite `mlProbability >= 0.65` | `SUSPICIOUS` | `ENSEMBLE` |
+| 3 | ML availability is `VALIDATED_ADVISORY` or `PRODUCTION`, qualifying YARA evidence **and** finite `mlProbability >= 0.85` | `THREAT` | `ENSEMBLE` |
+| 4 | ML availability is `VALIDATED_ADVISORY` or `PRODUCTION`, qualifying YARA evidence **or** finite `mlProbability >= 0.50` | `SUSPICIOUS` | `ENSEMBLE` |
 | 5 | No qualifying hash, YARA, ML, or preserved heuristic signal | `NO_MATCH` | `NONE` |
 
-A qualifying YARA signal is at least one medium/high severity YARA finding or at least two low-severity YARA findings. A single low-severity YARA finding is retained as evidence but does not influence the fused verdict. The strict greater-than boundary applies to YARA-supported ML threat escalation: `0.70` does not qualify, while a finite score greater than `0.70` does.
+A qualifying YARA signal is at least one medium/high severity YARA finding or at least two low-severity YARA findings. A single low-severity YARA finding is retained as evidence but does not influence the fused verdict. The ML corroboration boundary is inclusive: `0.85` qualifies when independent YARA evidence is present; a score below `0.85` does not create `THREAT`.
 
-The model alone can raise a result only to `SUSPICIOUS`; it cannot create a definitive `THREAT`. Exact hash matches and conclusive YARA threats retain precedence. Model scores for system apps and Google Play Services are ignored. `NOT_SCANNED` and user-trusted results are preserved, and an independent `HEURISTIC` suspicious finding is not rewritten as clean.
+The model alone can raise a result only to `SUSPICIOUS`; it cannot create a definitive `THREAT`. `ThreatEnsembleEvaluator` discards any ML probability not accompanied by a central scanner availability of `VALIDATED_ADVISORY` or `PRODUCTION`. The current app metadata remains `status=research_candidate`, `validated=false`, `production_ready=false`; therefore normal PackageScanner scans do not currently use the pinned model score. Exact hash matches and conclusive YARA threats retain precedence. Model scores for system apps and Google Play Services are ignored. `NOT_SCANNED` and user-trusted results are preserved, and an independent `HEURISTIC` suspicious finding is not rewritten as clean.
 
 Confidence is the deterministic weight shown for the winning rule path. It is not a calibrated probability of infection and must not be presented as an independently measured detection rate.
 
@@ -38,11 +38,11 @@ Confidence is the deterministic weight shown for the winning rule path. It is no
 - Tensor contract: `[1, 215]` FLOAT32 input and `[1, 1]` FLOAT32 output.
 - Readiness metadata: `trained=true`, `validated=false`, `production_ready=false`, `status=research_candidate`.
 
-The published model report's **97.450034% historical Drebin holdout accuracy** is a dataset-specific research result, not an independent contemporary Android malware evaluation, SafeMobile TPR/FPR, calibration study, or zero-day guarantee. The separate ML promotion floor remains **97.45%**. Scheduled run [#46119426853](https://github.com/navyask911/safemobile-Antivirus-Trained-ML-Data-of-Android-malware/actions/runs/46119426853) measured **96.829773%** on the fixed 1,451-row holdout and rejected its candidate; publication was skipped and the pinned `v1.0.1-model` handoff was retained.
+The published model report's **97.450034% historical Drebin holdout accuracy** is a dataset-specific research result, not an independent contemporary Android malware evaluation, SafeMobile TPR/FPR, calibration study, or zero-day guarantee. The ML repository's merged PR #40 quality gate now requires accuracy >=95.0%, recall >=90.0%, FPR <=1.0% advisory / <=0.5% production-metric at a calibration-selected threshold, plus explicit `approve_release=true` before publication. The historical 96.8298% candidate had no calibration threshold meeting both advisory FPR and recall limits; the pinned `v1.0.1-model` remains the immutable app reference.
 
 Feature-extractor parity between the Android and training implementations, representative live-device inference latency/peak-memory measurements, and independent current-dataset evaluation remain open gates. Schema order, SHA integrity, tensor compatibility and emulator tests do not close those gates. Keep `production_ready=false` until every required gate has evidence and approval.
 
-The legacy report threshold of **0.5** is bundle metadata. The app currently uses **0.65** as its ML-only suspicious review floor and requires qualifying YARA support plus a score greater than **0.70** for ensemble threat escalation. Neither is a standalone model verdict.
+The report threshold of **0.5** is publisher metadata. Once the lifecycle state is `VALIDATED_ADVISORY`, the app uses **0.50** as its ML-only suspicious review floor and requires qualifying YARA support plus a score **>=0.85** for ensemble threat escalation. In the current `RESEARCH_CANDIDATE` state, normal package scans do not consume the model score. Neither threshold is a standalone model verdict.
 
 
 

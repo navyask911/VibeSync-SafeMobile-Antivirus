@@ -1,6 +1,7 @@
 package com.vibesync.antivirus.engine.ensemble
 
 import com.vibesync.antivirus.core.engine.DetectionSource
+import com.vibesync.antivirus.core.engine.MachineLearningScanner
 import com.vibesync.antivirus.core.engine.RiskFinding
 import com.vibesync.antivirus.core.engine.RiskReport
 import com.vibesync.antivirus.core.engine.RiskSeverity
@@ -40,6 +41,15 @@ class ThreatEnsembleEvaluatorTest {
             ?.let { RiskReport(findings = it, riskScore = 0) }
     )
 
+    private fun evaluateValidatedAdvisory(
+        scanResult: ScanResult,
+        isSystemApp: Boolean = false
+    ): ScanResult = ThreatEnsembleEvaluator.evaluate(
+        scanResult = scanResult,
+        isSystemApp = isSystemApp,
+        mlAvailability = MachineLearningScanner.Availability.VALIDATED_ADVISORY
+    )
+
     @Test
     fun hashMatchIsThreatWithFullConfidence() {
         val output = ThreatEnsembleEvaluator.evaluate(
@@ -62,7 +72,7 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun twoLowSeverityYaraMatchesAndHighMlProbabilityFuseToThreat() {
-        val output = ThreatEnsembleEvaluator.evaluate(
+        val output = evaluateValidatedAdvisory(
             result(
                 verdict = ScanVerdict.SUSPICIOUS,
                 source = DetectionSource.YARA,
@@ -118,14 +128,14 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun mlProbabilityBelowPointFiveIsNoMatch() {
-        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.499f))
+        val output = evaluateValidatedAdvisory(result(mlProbability = 0.499f))
         assertEquals(ScanVerdict.NO_MATCH, output.verdict)
         assertEquals(DetectionSource.NONE, output.detectionSource)
     }
 
     @Test
     fun mlProbabilityAtPointFiveIsSuspicious() {
-        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.50f))
+        val output = evaluateValidatedAdvisory(result(mlProbability = 0.50f))
         assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
         assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
         assertEquals(0.50f, output.confidence, 0.0f)
@@ -133,7 +143,7 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun scoreJustBelowPointEightFiveRemainsSuspiciousEvenWithLowYaraCorroboration() {
-        val output = ThreatEnsembleEvaluator.evaluate(
+        val output = evaluateValidatedAdvisory(
             result(
                 verdict = ScanVerdict.SUSPICIOUS,
                 source = DetectionSource.YARA,
@@ -148,7 +158,7 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun scoreAtPointEightFiveAndQualifyingYaraCorroborationIsThreat() {
-        val output = ThreatEnsembleEvaluator.evaluate(
+        val output = evaluateValidatedAdvisory(
             result(
                 verdict = ScanVerdict.SUSPICIOUS,
                 source = DetectionSource.YARA,
@@ -164,7 +174,7 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun mlProbabilityAloneCanBeSuspiciousButNeverThreat() {
-        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 0.92f))
+        val output = evaluateValidatedAdvisory(result(mlProbability = 0.92f))
         assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
         assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
         assertNull(output.threatEventId)
@@ -172,7 +182,7 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun systemAppMlSignalIsForcedToNoMatch() {
-        val output = ThreatEnsembleEvaluator.evaluate(
+        val output = evaluateValidatedAdvisory(
             result(mlProbability = 0.95f),
             isSystemApp = true
         )
@@ -183,7 +193,7 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun googlePlayServicesMlSignalIsForcedToNoMatch() {
-        val output = ThreatEnsembleEvaluator.evaluate(
+        val output = evaluateValidatedAdvisory(
             result(mlProbability = 0.95f).copy(packageName = "com.google.android.gms")
         )
         assertEquals(ScanVerdict.NO_MATCH, output.verdict)
@@ -193,7 +203,7 @@ class ThreatEnsembleEvaluatorTest {
 
     @Test
     fun allCleanSignalsProduceNoMatch() {
-        val output = ThreatEnsembleEvaluator.evaluate(
+        val output = evaluateValidatedAdvisory(
             result(
                 verdict = ScanVerdict.NO_MATCH,
                 source = DetectionSource.NONE,
@@ -204,6 +214,56 @@ class ThreatEnsembleEvaluatorTest {
         assertEquals(ScanVerdict.NO_MATCH, output.verdict)
         assertEquals(DetectionSource.NONE, output.detectionSource)
         assertEquals(0.0f, output.confidence, 0.0f)
+    }
+
+    @Test
+    fun researchCandidateProbabilityIsDiscardedBeforeVerdictFusion() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(mlProbability = 0.99f),
+            mlAvailability = MachineLearningScanner.Availability.RESEARCH_CANDIDATE
+        )
+        assertEquals(ScanVerdict.NO_MATCH, output.verdict)
+        assertEquals(DetectionSource.NONE, output.detectionSource)
+        assertNull(output.mlProbability)
+        assertNull(output.threatEventId)
+    }
+
+    @Test
+    fun unavailableModelProbabilityIsDiscardedBeforeVerdictFusion() {
+        val output = ThreatEnsembleEvaluator.evaluate(result(mlProbability = 1.0f))
+        assertEquals(ScanVerdict.NO_MATCH, output.verdict)
+        assertEquals(DetectionSource.NONE, output.detectionSource)
+        assertNull(output.mlProbability)
+        assertNull(output.threatEventId)
+    }
+
+    @Test
+    fun unapprovedNestedRiskReportMlProbabilityIsAlsoDiscarded() {
+        val report = RiskReport(findings = emptyList(), riskScore = 0, mlProbability = 0.99f)
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(mlProbability = 0.99f).copy(riskReport = report),
+            mlAvailability = MachineLearningScanner.Availability.RESEARCH_CANDIDATE
+        )
+        assertEquals(ScanVerdict.NO_MATCH, output.verdict)
+        assertNull(output.mlProbability)
+        assertNull(output.riskReport?.mlProbability)
+    }
+
+    @Test
+    fun highValidatedAdvisoryMlProbabilityAloneNeverCreatesThreat() {
+        val output = evaluateValidatedAdvisory(result(mlProbability = 1.0f))
+        assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
+        assertEquals(DetectionSource.ENSEMBLE, output.detectionSource)
+        assertNull(output.threatEventId)
+    }
+
+    @Test
+    fun unavailableMlCannotDowngradeNotScannedResult() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(verdict = ScanVerdict.NOT_SCANNED, mlProbability = 0.99f)
+        )
+        assertEquals(ScanVerdict.NOT_SCANNED, output.verdict)
+        assertNull(output.mlProbability)
     }
 
     @Test

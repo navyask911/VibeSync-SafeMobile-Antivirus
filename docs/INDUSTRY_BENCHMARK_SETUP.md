@@ -25,7 +25,7 @@ HTTP 429, quota denial, unavailable APKs, decompression errors, digest mismatche
 
 Confirmed TPR = 100 malware candidates with THREAT / 100. Confirmed FPR = benign-labelled THREAT / 100. SUSPICIOUS is reported separately for triage. Average latency is the mean measured per-file scanner duration on the CI emulator. No fake percentages are allowed.
 
-An external research model with 215 Drebin features is available from the separate ML repository. The app currently bundles an untrained 32-input model; its ML inference is disabled. Real on-device deployment requires independent validation of the exact model, feature schema and operating threshold before changing the production readiness metadata. A reported 97.45% research holdout figure is not a SafeMobile detection benchmark measurement.
+The app pins an 18,584-byte, 215-feature Drebin TFLite research candidate from the separate ML repository. It is integrity-checked and available to controlled research/benchmark callers, but normal PackageScanner scans do not consume its score while `MODEL_STATUS="research_candidate"` and `MODEL_VALIDATED=false`. A validated-advisory state will permit advisory scoring without setting `MODEL_PRODUCTION_READY=true`; production remains a separate approval. The ML repository's merged quality gate requires accuracy >=95.0%, recall >=90.0%, FPR <=1.0% advisory / <=0.5% production-metric and an explicit release approval. The historical 97.45% Drebin holdout figure is not a SafeMobile APK detection benchmark measurement.
 
 The hidden Settings card is available after seven taps on the version label. It reads a report embedded at build time; install a later version to display subsequently published benchmark results.
 

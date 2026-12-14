@@ -476,7 +476,7 @@ jobs:
       - name: Verify full API/shard inventory and test coverage
         env:
           MATRIX_RESULT: ${{ needs.android-emulator-tests.result }}
-          EXPECTED_TESTS_PER_API: "98" # Includes the signed hash database re-check and binary-manifest/limit regression tests.
+          EXPECTED_TESTS_PER_API: "100" # Includes the two added ML-readiness dashboard and Detection Capabilities tests.
         run: python3 scripts/verify_instrumented_shards.py build/emulator-shards
 
   release-v1-6-0:

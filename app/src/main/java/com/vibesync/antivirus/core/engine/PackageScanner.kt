@@ -105,8 +105,7 @@ class PackageScanner(
  private val integrityChecker = IntegrityChecker(context)
  private val trustedAppStore = TrustedAppStore(context)
  private val deepStaticAnalyzer = DeepStaticAnalyzer()
- private val drebinFeatureExtractor = com.vibesync.antivirus.engine.ml.DrebinFeatureExtractor(context)
- private val tfliteInferenceEngine = com.vibesync.antivirus.engine.ml.TfliteInferenceEngine(context)
+ private val machineLearningScanner = MachineLearningScanner(context)
  private val yaraXScanner = YaraXScanner(context)
 
  private fun isProtectedPlatformPackage(
@@ -267,18 +266,16 @@ class PackageScanner(
  private fun evaluateWithEnsemble(
   result: ScanResult,
   yaraResult: YaraXScanResult? = null,
-  isSystemApp: Boolean = false
+  isSystemApp: Boolean = false,
+  mlAvailability: MachineLearningScanner.Availability = MachineLearningScanner.Availability.UNAVAILABLE
  ): ScanResult = ThreatEnsembleEvaluator.evaluate(
   result.copy(yaraVerdict = rawYaraVerdict(yaraResult)),
-  isSystemApp = isSystemApp
+  isSystemApp = isSystemApp,
+  mlAvailability = mlAvailability
  )
 
- private suspend fun runMachineLearning(apks: List<File>): Float? {
-  // The inference engine owns structured ml_skip diagnostics for extraction, asset,
-  // tensor, runtime and timeout failures. A genuine all-zero vector remains valid.
-  val extraction = drebinFeatureExtractor.extractFeaturesAsync(apks)
-  return tfliteInferenceEngine.runInference(extraction)
- }
+ private suspend fun runMachineLearning(apks: List<File>): MachineLearningScanner.Prediction? =
+  machineLearningScanner.scanForProtection(apks)
 
  fun installedAppInventory(): List<InstalledAppItem> {
   val userId = android.os.Process.myUid() / 100000
@@ -671,7 +668,7 @@ class PackageScanner(
   }
 
    // Do not execute the Drebin model for installed system apps or Google Play Services.
-   val mlProbability = if (isApk && !protectedPlatformApk) {
+   val mlPrediction = if (isApk && !protectedPlatformApk) {
     runMachineLearning(listOf(file))
    } else null
    val staticReport = if (isApk) {
@@ -682,7 +679,7 @@ class PackageScanner(
      apkPackageInfo?.let { isDebugSigned(it) } == true
     )
     val mergedReport = yaraXResult?.let { mergeYaraXFindings(baseReport, it) } ?: baseReport
-    mergedReport.copy(mlProbability = mlProbability)
+    mergedReport.copy(mlProbability = mlPrediction?.probability)
    } else null
    val staticReasons = staticReport?.findings.orEmpty().map { "[${it.ruleId}] ${it.evidence} (confidence ${it.confidence}%)" }
    val staticScore = staticReport?.riskScore ?: 0
@@ -695,7 +692,12 @@ class PackageScanner(
      malwareName = firstSuspiciousYara.malwareName ?: firstSuspiciousYara.ruleIdentifier
     )
    }
-   output = evaluateWithEnsemble(output, yaraXResult, isSystemApp = protectedPlatformApk)
+   output = evaluateWithEnsemble(
+    output,
+    yaraXResult,
+    isSystemApp = protectedPlatformApk,
+    mlAvailability = mlPrediction?.availability ?: MachineLearningScanner.Availability.UNAVAILABLE
+   )
    output = mergeArchiveSuspicion(output, embeddedArchive?.finding)
    output = ScanCoveragePolicy.applyYaraCoverage(output, yaraXResult?.state, yaraXResult?.reason)
    if (embeddedArchive?.isPartial == true) {
@@ -1127,16 +1129,16 @@ class PackageScanner(
   if (installedApkFiles == null) {
    ScanDebugLog.i("ScanDebug", "ml_skip reason=INSTALLED_COMPONENT_METADATA_UNAVAILABLE")
   }
-  val mlProbability = if (
+  val mlPrediction = if (
    isProtectedPlatformPackage(info.packageName, appInfo, diagnostics) || installedApkFiles == null
   ) null else runMachineLearning(installedApkFiles)
-  completedStages += if (mlProbability != null) "ML" else "ML_UNAVAILABLE"
-  diagnostics?.stage(info.packageName, "ml", if (mlProbability != null) "completed" else "unavailable")
+  completedStages += if (mlPrediction != null) "ML" else "ML_UNAVAILABLE"
+  diagnostics?.stage(info.packageName, "ml", if (mlPrediction != null) "completed" else "unavailable")
   onStageChange("static_analysis")
   val baseDeepReport = deepStaticAnalyzer.analyze(info, apk, debugSigned)
   completedStages += "STATIC_ANALYSIS"
   val mergedDeepReport = mergeYaraXFindings(baseDeepReport, yaraXResult)
-  val deepReport = mergedDeepReport.copy(mlProbability = mlProbability)
+  val deepReport = mergedDeepReport.copy(mlProbability = mlPrediction?.probability)
   val deepReasons = deepReport.findings.map { "[${it.ruleId}] ${it.evidence} (confidence ${it.confidence}%)" }
   reasons += deepReasons
   val combinedRiskScore = maxOf(adjustedRiskScore, deepReport.riskScore)
@@ -1152,7 +1154,8 @@ class PackageScanner(
   output = evaluateWithEnsemble(
    output,
    yaraXResult,
-   isSystemApp = isProtectedPlatformPackage(info.packageName, appInfo, diagnostics)
+   isSystemApp = isProtectedPlatformPackage(info.packageName, appInfo, diagnostics),
+   mlAvailability = mlPrediction?.availability ?: MachineLearningScanner.Availability.UNAVAILABLE
   )
   output = mergeArchiveSuspicion(output, embeddedArchive.finding)
   output = mergeArchiveSuspicion(output, apkAssessment.archiveFinding)

@@ -11,6 +11,8 @@ GRADLE = ROOT / "app/build.gradle.kts"
 IGNORE = ROOT / ".gitignore"
 INFERENCE = ROOT / "app/src/main/java/com/vibesync/antivirus/engine/ml/TfliteInferenceEngine.kt"
 SCANNER = ROOT / "app/src/main/java/com/vibesync/antivirus/core/engine/MachineLearningScanner.kt"
+PACKAGE_SCANNER = ROOT / "app/src/main/java/com/vibesync/antivirus/core/engine/PackageScanner.kt"
+ENSEMBLE = ROOT / "app/src/main/java/com/vibesync/antivirus/engine/ensemble/ThreatEnsembleEvaluator.kt"
 CONTRACT = ROOT / "app/src/main/java/com/vibesync/antivirus/core/engine/DrebinFeatureContract.kt"
 KNOWN_SCHEMA_SHA256 = "ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac"
 KNOWN_MODEL_SHA256 = "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061"
@@ -30,11 +32,33 @@ class ResearchModelContractTests(unittest.TestCase):
         self.assertIn("MODEL_VALIDATED = false", scanner)
         self.assertIn("MODEL_TRAINED = true", scanner)
         self.assertIn('MODEL_STATUS = "research_candidate"', scanner)
-        self.assertIn('MODEL_STATUS == "research_candidate"', scanner)
+        self.assertIn('flags.status == "research_candidate"', scanner)
         self.assertIn("internal suspend fun scanResearchCandidate", scanner)
         self.assertIn("suspend fun isResearchCandidateAvailable()", scanner)
         self.assertIn("MODEL_VALIDATED = false", scanner)
         self.assertIn("MODEL_PRODUCTION_READY = false", scanner)
+
+    def test_explicit_readiness_apis_and_advisory_status_are_separate_from_production(self):
+        scanner = SCANNER.read_text(encoding="utf-8")
+        self.assertIn("suspend fun isResearchCandidateAvailable()", scanner)
+        self.assertIn("suspend fun isValidatedAdvisoryAvailable()", scanner)
+        self.assertIn("suspend fun isProductionAvailable()", scanner)
+        self.assertIn('flags.status == "validated_advisory"', scanner)
+        self.assertIn("MODEL_VALIDATED = false", scanner)
+        self.assertIn("MODEL_PRODUCTION_READY = false", scanner)
+        self.assertIn("Availability.VALIDATED_ADVISORY", scanner)
+        self.assertIn("Availability.PRODUCTION", scanner)
+
+    def test_package_scanner_uses_central_scanner_and_passes_eligibility_to_fusion(self):
+        package_scanner = PACKAGE_SCANNER.read_text(encoding="utf-8")
+        self.assertIn("machineLearningScanner.scanForProtection(apks)", package_scanner)
+        self.assertIn("mlAvailability = mlPrediction?.availability", package_scanner)
+        self.assertNotIn("tfliteInferenceEngine.runInference", package_scanner)
+        self.assertNotIn("drebinFeatureExtractor.extractFeaturesAsync", package_scanner)
+        evaluator = ENSEMBLE.read_text(encoding="utf-8")
+        self.assertIn("mlAvailability:", evaluator)
+        self.assertIn("ML_ADVISORY_THRESHOLD = 0.50f", evaluator)
+        self.assertIn("ML_YARA_CORROBORATION_THRESHOLD = 0.85f", evaluator)
 
     def test_downloaded_schema_is_exact_ordered_215_feature_contract(self):
         raw = (ASSETS / "feature_schema.json").read_bytes()

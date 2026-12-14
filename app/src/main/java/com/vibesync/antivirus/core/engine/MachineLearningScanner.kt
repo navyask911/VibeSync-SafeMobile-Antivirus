@@ -5,20 +5,13 @@ import android.content.pm.PackageInfo
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.tensorflow.lite.DataType
-import org.tensorflow.lite.Interpreter
+import com.vibesync.antivirus.engine.ml.TfliteInferenceEngine
 
-/**
- * Resolve an installed package as one ordered base + split set. Missing package
- * metadata is a failure, not permission to downgrade an installed scan to base-only.
- */
 internal fun resolveDrebinApkComponents(info: PackageInfo?): List<File>? {
     return try {
         val applicationInfo = info?.applicationInfo ?: return null
@@ -32,54 +25,111 @@ internal fun resolveDrebinApkComponents(info: PackageInfo?): List<File>? {
     }
 }
 
+internal data class MachineLearningModelFlags(
+    val trained: Boolean,
+    val validated: Boolean,
+    val productionReady: Boolean,
+    val dummyUntrained: Boolean,
+    val status: String
+)
+
+/** Pure lifecycle policy: artifact integrity never upgrades readiness metadata. */
+internal fun resolveMachineLearningAvailability(
+    flags: MachineLearningModelFlags
+): MachineLearningScanner.Availability {
+    if (!flags.trained || flags.dummyUntrained) {
+        return MachineLearningScanner.Availability.UNAVAILABLE
+    }
+    return when {
+        flags.status == "research_candidate" &&
+            !flags.validated && !flags.productionReady ->
+            MachineLearningScanner.Availability.RESEARCH_CANDIDATE
+
+        flags.status == "validated_advisory" &&
+            flags.validated && !flags.productionReady ->
+            MachineLearningScanner.Availability.VALIDATED_ADVISORY
+
+        flags.status == "active" &&
+            flags.validated && flags.productionReady ->
+            MachineLearningScanner.Availability.PRODUCTION
+
+        else -> MachineLearningScanner.Availability.UNAVAILABLE
+    }
+}
+
 /**
- * Fully offline, typed 215-feature extraction. The v1.0.1-model bundle is retrieved
- * from the separate ML repository by the Gradle build bridge and pinned by model/schema
- * SHA-256. It is a research candidate, not an independently validated production classifier.
- * Controlled research inference may return an advisory score; the production scanner gate
- * remains closed until independent validation and device-readiness evidence is approved.
- *
- * APKs are not read into memory in their entirety: feature extraction streams
- * bounded ZIP/DEX entries, and unavailable or invalid model data fails closed.
+ * Single owner of lifecycle metadata, asset verification, feature extraction and inference.
+ * Normal protection scans accept only validated-advisory or production states.
  */
 class MachineLearningScanner(context: Context) {
-    data class Prediction(val probability: Float)
-    private val app = context.applicationContext
-
-    /** True only after independent validation and explicit production approval. */
-    suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
-        val schemaIndex = DrebinFeatureContract.loadSchemaIndex(app.assets)
-        schemaIndex != null && runCatching { validatedModelBytes(schemaIndex) != null }.getOrDefault(false)
+    enum class Availability(val supportsProtectionScoring: Boolean) {
+        UNAVAILABLE(false),
+        RESEARCH_CANDIDATE(false),
+        VALIDATED_ADVISORY(true),
+        PRODUCTION(true)
     }
 
-    /** Used by validation tests and future approved scanners; returns explicit Unscannable
-     * rather than interpreting incomplete/malformed APK features as zeroes.
-     */
+    data class Prediction(val probability: Float, val availability: Availability)
+
+    private val app = context.applicationContext
+    private val inferenceEngine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        TfliteInferenceEngine(app)
+    }
+
+    /** Verify metadata and both pinned assets for the one explicit lifecycle state. */
+    suspend fun availability(): Availability = withContext(Dispatchers.IO) {
+        val declared = declaredAvailability()
+        if (declared == Availability.UNAVAILABLE) return@withContext Availability.UNAVAILABLE
+        try {
+            val schemaIndex = DrebinFeatureContract.loadSchemaIndex(app.assets)
+                ?: return@withContext Availability.UNAVAILABLE
+            if (validatedModelBytes(schemaIndex, declared) == null) {
+                Availability.UNAVAILABLE
+            } else {
+                declared
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Availability.UNAVAILABLE
+        } catch (_: LinkageError) {
+            Availability.UNAVAILABLE
+        }
+    }
+
+    suspend fun isResearchCandidateAvailable(): Boolean =
+        availability() == Availability.RESEARCH_CANDIDATE
+
+    /** Validated advisory does not require MODEL_PRODUCTION_READY=true. */
+    suspend fun isValidatedAdvisoryAvailable(): Boolean =
+        availability() == Availability.VALIDATED_ADVISORY
+
+    suspend fun isProductionAvailable(): Boolean =
+        availability() == Availability.PRODUCTION
+
+    /** Compatibility alias; explicit production readiness is the old isAvailable contract. */
+    @Deprecated("Use isProductionAvailable() or availability()")
+    suspend fun isAvailable(): Boolean = isProductionAvailable()
+
     internal suspend fun extractFeatureVector(apk: File): DrebinApkExtractor.Outcome =
         extractFeatureVector(listOf(apk))
 
     internal suspend fun extractFeatureVector(apks: List<File>): DrebinApkExtractor.Outcome {
         val schemaIndex = DrebinFeatureContract.loadSchemaIndex(app.assets)
-            ?: return DrebinApkExtractor.Outcome.Unscannable(
-                DrebinApkExtractor.Reason.SCHEMA_INVALID)
+            ?: return DrebinApkExtractor.Outcome.Unscannable(DrebinApkExtractor.Reason.SCHEMA_INVALID)
         return DrebinApkExtractor.extract(apks, schemaIndex)
     }
 
-    // Explicit research-only score path. This never upgrades the normal production gate.
+    /** Controlled research path; this score is never accepted by PackageScanner. */
     internal suspend fun scanResearchCandidate(apk: File): Prediction? =
-        score(listOf(apk), allowResearch = true)
+        score(listOf(apk), setOf(Availability.RESEARCH_CANDIDATE))
 
     internal suspend fun scanResearchCandidate(apks: List<File>): Prediction? =
-        score(apks, allowResearch = true)
+        score(apks, setOf(Availability.RESEARCH_CANDIDATE))
 
-    suspend fun isResearchCandidateAvailable(): Boolean = withContext(Dispatchers.IO) {
-        val schemaIndex = DrebinFeatureContract.loadSchemaIndex(app.assets)
-        val researchMetadataEnabled = MODEL_TRAINED && !MODEL_VALIDATED &&
-            !MODEL_PRODUCTION_READY && !MODEL_DUMMY_UNTRAINED &&
-            MODEL_STATUS == "research_candidate"
-        schemaIndex != null && researchMetadataEnabled &&
-            runCatching { validatedModelBytes(schemaIndex, allowResearch = true) != null }.getOrDefault(false)
-    }
+    /** The only normal protection-scoring entry point. */
+    suspend fun scanForProtection(apks: List<File>): Prediction? =
+        score(apks, setOf(Availability.VALIDATED_ADVISORY, Availability.PRODUCTION))
 
     suspend fun scan(apk: File, info: PackageInfo?): Prediction? {
         val components = resolveDrebinApkComponents(info) ?: run {
@@ -90,45 +140,40 @@ class MachineLearningScanner(context: Context) {
             Log.i("MachineLearningScanner", "ml_skip reason=BASE_APK_PATH_MISMATCH")
             return null
         }
-        return score(components, allowResearch = false)
+        return scanForProtection(components)
     }
 
-    private suspend fun score(apks: List<File>, allowResearch: Boolean): Prediction? =
-        withTimeoutOrNull(TOTAL_TIMEOUT_MS) {
+    private suspend fun score(
+        apkComponents: List<File>,
+        acceptedStates: Set<Availability>
+    ): Prediction? {
+        val attempt = withTimeoutOrNull(TOTAL_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
                 try {
-                    val schemaIndex = DrebinFeatureContract.loadSchemaIndex(app.assets)
-                        ?: return@withContext null
-                    val model = validatedModelBytes(schemaIndex, allowResearch) ?: return@withContext null
-                    val vector = when (val extracted = DrebinApkExtractor.extract(apks, schemaIndex)) {
-                        is DrebinApkExtractor.Outcome.Features -> extracted.vector
-                        is DrebinApkExtractor.Outcome.Unscannable -> {
-                            Log.i(
-                                "MachineLearningScanner",
-                                "ml_skip reason=${extracted.reason.name} componentCount=${apks.size}"
-                            )
-                            return@withContext null
-                        }
+                    val state = availability()
+                    if (state !in acceptedStates) {
+                        Log.i(
+                            "MachineLearningScanner",
+                            "ml_skip reason=MODEL_NOT_ELIGIBLE_FOR_REQUEST state=\${state.name}"
+                        )
+                        return@withContext null
                     }
-                    val inputBuffer = ByteBuffer.allocateDirect(model.size)
-                        .order(ByteOrder.nativeOrder())
-                    inputBuffer.put(model)
-                    inputBuffer.rewind()
-                    Interpreter(inputBuffer, Interpreter.Options().setNumThreads(1)).use { interpreter ->
-                        interpreter.allocateTensors()
-                        if (interpreter.inputTensorCount != 1 || interpreter.outputTensorCount != 1)
-                            return@withContext null
-                        val input = interpreter.getInputTensor(0)
-                        val output = interpreter.getOutputTensor(0)
-                        if (!input.shape().contentEquals(intArrayOf(1, schemaIndex.size)) ||
-                            !output.shape().contentEquals(intArrayOf(1, 1)) ||
-                            input.dataType() != DataType.FLOAT32 || output.dataType() != DataType.FLOAT32)
-                            return@withContext null
-                        val result = Array(1) { FloatArray(1) }
-                        interpreter.run(arrayOf(vector), result)
-                        val score = result[0][0]
-                        if (score.isFinite() && score in 0f..1f) Prediction(score) else null
+
+                    val extraction = extractFeatureVector(apkComponents)
+                    if (extraction is DrebinApkExtractor.Outcome.Unscannable) {
+                        Log.i(
+                            "MachineLearningScanner",
+                            "ml_skip reason=\${extraction.reason.name} componentCount=\${apkComponents.size}"
+                        )
+                        return@withContext null
                     }
+
+                    val probability = inferenceEngine.runInference(extraction) ?: return@withContext null
+                    if (!probability.isFinite() || probability !in 0.0f..1.0f) {
+                        Log.i("MachineLearningScanner", "ml_skip reason=MODEL_OUTPUT_INVALID")
+                        return@withContext null
+                    }
+                    Prediction(probability, state)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -138,22 +183,28 @@ class MachineLearningScanner(context: Context) {
                 }
             }
         }
+        if (attempt == null) {
+            Log.i("MachineLearningScanner", "ml_skip reason=SCANNER_TIMEOUT timeoutMs=\${TOTAL_TIMEOUT_MS}")
+        }
+        return attempt
+    }
 
-    /**
-     * Metadata mirrored from the immutable v1.0.1-model research bundle.
-     * SHA/schema/tensor compatibility proves artifact integrity, not classifier validation.
-     * The normal production path remains closed until independent validation and approval.
-     */
+    private fun declaredAvailability(): Availability = resolveMachineLearningAvailability(
+        MachineLearningModelFlags(
+            trained = MODEL_TRAINED,
+            validated = MODEL_VALIDATED,
+            productionReady = MODEL_PRODUCTION_READY,
+            dummyUntrained = MODEL_DUMMY_UNTRAINED,
+            status = MODEL_STATUS
+        )
+    )
+
+    /** SHA/schema/tensor compatibility is integrity evidence, not model validation. */
     private fun validatedModelBytes(
         schemaIndex: Map<String, Int>,
-        allowResearch: Boolean = false
+        requiredAvailability: Availability
     ): ByteArray? {
-        val approvedProduction = !allowResearch && MODEL_VALIDATED && MODEL_PRODUCTION_READY &&
-            MODEL_STATUS == "active"
-        val approvedResearch = allowResearch && MODEL_TRAINED &&
-            !MODEL_VALIDATED && !MODEL_PRODUCTION_READY &&
-            !MODEL_DUMMY_UNTRAINED && MODEL_STATUS == "research_candidate"
-        if ((!approvedProduction && !approvedResearch) ||
+        if (declaredAvailability() != requiredAvailability ||
             schemaIndex.size != FEATURE_COUNT ||
             schemaIndex.values.toSet() != (0 until FEATURE_COUNT).toSet()
         ) return null
@@ -178,7 +229,8 @@ class MachineLearningScanner(context: Context) {
             output.toByteArray()
         }
         if (bytes.size != APPROVED_MODEL_SIZE ||
-            String(bytes, 4, 4, Charsets.US_ASCII) != "TFL3") return null
+            String(bytes, 4, 4, Charsets.US_ASCII) != "TFL3"
+        ) return null
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         return bytes.takeIf { digest == APPROVED_MODEL_SHA256 }
@@ -187,7 +239,7 @@ class MachineLearningScanner(context: Context) {
     companion object {
         private const val MAX_BYTES = 20 * 1024 * 1024
         private const val MAX_SCHEMA_BYTES = 32 * 1024
-        private const val TOTAL_TIMEOUT_MS = 8000L
+        private const val TOTAL_TIMEOUT_MS = 15_000L
         private const val MODEL_ASSET_NAME = "model.tflite"
         private const val SCHEMA_ASSET_NAME = "feature_schema.json"
         private const val APPROVED_MODEL_SIZE = 18_584
@@ -196,11 +248,14 @@ class MachineLearningScanner(context: Context) {
             "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061"
         private const val APPROVED_SCHEMA_SHA256 =
             "ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac"
+
+        // These remain unchanged until a separately reviewed advisory-approved model is selected.
         private const val MODEL_STATUS = "research_candidate"
         private const val MODEL_TRAINED = true
         private const val MODEL_VALIDATED = false
         private const val MODEL_PRODUCTION_READY = false
         private const val MODEL_DUMMY_UNTRAINED = false
-        const val THRESHOLD = 0.5f // Published bundle metadata; the app's advisory fusion thresholds are separate.
+
+        const val THRESHOLD = 0.5f // Publisher metadata; verdict thresholds belong to ThreatEnsembleEvaluator.
     }
 }

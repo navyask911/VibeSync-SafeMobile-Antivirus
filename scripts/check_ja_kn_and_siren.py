@@ -69,6 +69,10 @@ KANNADA_JAPANESE_OVERRIDE_KEYS = {
     "scan_stop_action",
     "ml_engine_active_status",
     "ml_research_active_body",
+    "ml_engine_research_status",
+    "ml_engine_production_status",
+    "ml_research_only_body",
+    "ml_production_body",
     "security_advisor_all_secure",
     "scan_complete_skipped"
 }
