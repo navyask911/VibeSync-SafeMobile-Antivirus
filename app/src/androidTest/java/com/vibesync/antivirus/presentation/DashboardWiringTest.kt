@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.vibesync.antivirus.R
 import com.vibesync.antivirus.core.engine.ScanResult
 import com.vibesync.antivirus.core.engine.ScanVerdict
+import com.vibesync.antivirus.core.hashdb.HashDatabaseCapability
 import com.vibesync.antivirus.core.security.SecurityVerificationState
 import com.vibesync.antivirus.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
@@ -154,6 +155,29 @@ class DashboardWiringTest {
             substring = true
         ).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ML RESEARCH ONLY").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun detectionCapabilitiesReportsResearchCandidateAsNotActiveInScans() {
+        render {
+            DetectionCapabilitiesScreen(
+                hashDatabaseCapability = HashDatabaseCapability(
+                    enabled = false,
+                    reason = "No signed definitions are installed."
+                ),
+                initialSyncPending = false,
+                onImportYaraRulesForReview = {}
+            )
+        }
+
+        composeRule.onNodeWithText(
+            context.getString(R.string.ml_engine_research_status),
+            substring = true
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.ml_research_only_body),
+            substring = true
+        ).performScrollTo().assertIsDisplayed()
     }
 
     @Test
