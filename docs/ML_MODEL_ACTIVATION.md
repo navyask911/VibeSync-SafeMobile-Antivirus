@@ -25,13 +25,13 @@ The published bundle reports **97.450034% historical accuracy** on its Drebin ho
 
 The ML repository's merged PR #40 now requires accuracy >=95.0%, recall >=90.0%, and FPR <=1.0% for advisory eligibility (<=0.5% for production-metric eligibility), plus explicit approve_release=true before a release. The prior 96.8298% Drebin candidate had no calibration-selected threshold meeting FPR and recall together. The latest published Android asset remains the immutable v1.0.1-model release; the merged quality-gate tooling alone does not set Android validation flags.
 
-The rejected 19,768-byte candidate is not the Android handoff and must not replace the pinned 18,584-byte `v1.0.1-model` bundle. The published tag, model bytes and feature schema remain the immutable reference for the existing advisory path; no new model was promoted by that run.
+The rejected 19,768-byte candidate is not the Android handoff and must not replace the pinned 18,584-byte `v1.0.1-model` bundle. The published tag, model bytes and feature schema remain the immutable research reference. The current app exposes this bundle only to controlled research/benchmark callers; normal PackageScanner scans discard research-candidate scores. No new model was promoted by that run.
 
 ## Production-readiness blockers
 
 Do not set `MODEL_VALIDATED=true`, `MODEL_PRODUCTION_READY=true`, or `production_ready=true` until all required evidence is reviewed and approved:
 
-1. **Holdout gate:** a candidate must meet or exceed the unchanged 97.45% fixed-holdout floor using the pinned dataset/holdout contract; the latest candidate did not.
+1. **Threshold-aware ML repository gate:** a candidate must meet accuracy >=95.0%, recall >=90.0%, and FPR <=1.0% for advisory or <=0.5% for production-metric eligibility at a threshold selected on calibration data, then pass independent fixed-holdout evaluation. The ML repository's merged PR #40 also requires explicit `approve_release=true` before publication. The historical 96.8298% candidate had no eligible calibration threshold meeting both advisory FPR and recall; a numeric accuracy pass alone is insufficient.
 2. **Extractor parity:** Android's manifest/DEX extractor must be compared feature-by-feature with the training extractor on a fixed, reproducible APK fixture corpus. The 215-key schema pin and unit tests do not prove extractor parity.
 3. **Device performance:** representative live Android device measurements must establish end-to-end inference latency, peak memory, stability and timeout behavior across supported API levels and relevant OEMs. CI emulator tensor compatibility is not a substitute.
 4. **Independent evaluation:** contemporary and appropriately separated datasets, per-family results, false-positive analysis, threshold calibration and confidence intervals must be reviewed before any production claim.
