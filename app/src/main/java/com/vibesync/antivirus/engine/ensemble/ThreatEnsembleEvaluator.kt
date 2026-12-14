@@ -1,6 +1,7 @@
 package com.vibesync.antivirus.engine.ensemble
 
 import com.vibesync.antivirus.core.engine.DetectionSource
+import com.vibesync.antivirus.core.engine.MachineLearningScanner
 import com.vibesync.antivirus.core.engine.RiskSeverity
 import com.vibesync.antivirus.core.engine.ScanResult
 import com.vibesync.antivirus.core.engine.ScanVerdict
@@ -9,31 +10,26 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /**
- * Deterministic, local-only fusion of the exact-hash, YARA and Drebin-215 signals.
- *
- * ML remains advisory. It can raise a result to SUSPICIOUS at the review floor,
- * but cannot create a THREAT verdict without qualifying YARA support.
+ * Deterministic, local-only fusion of exact-hash, YARA and validated ML signals.
+ * ML is advisory: it can raise a result to SUSPICIOUS, but cannot create THREAT
+ * without qualifying independent YARA evidence.
  */
 object ThreatEnsembleEvaluator {
-    /** Advisory review floor; ML alone cannot produce a confirmed malware verdict. */
-    const val ML_SUSPICIOUS_THRESHOLD = 0.50f
-    /** Confirmatory ML score floor when a qualifying YARA signal independently corroborates it. */
-    const val ML_THREAT_THRESHOLD = 0.85f
+    /** Validated-advisory review floor; ML alone can only request review. */
+    const val ML_ADVISORY_THRESHOLD = 0.50f
+    /** Higher score floor; qualifying YARA evidence is still mandatory for THREAT. */
+    const val ML_YARA_CORROBORATION_THRESHOLD = 0.85f
+
+    const val ML_SUSPICIOUS_THRESHOLD = ML_ADVISORY_THRESHOLD
+    const val ML_THREAT_THRESHOLD = ML_YARA_CORROBORATION_THRESHOLD
     private const val YARA_RULE_PREFIX = "YARAX_"
 
-    /**
-     * Detects the harmless EICAR test file using its pinned SHA-256 digest.
-     * No test-payload bytes are embedded in application code.
-     */
     fun containsEicarTestPayload(payload: ByteArray): Boolean {
         val digest = MessageDigest.getInstance("SHA-256").digest(payload)
-        val sha256 = digest.joinToString("") { byte ->
-            "%02x".format(byte.toInt() and 0xff)
-        }
+        val sha256 = digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
         return sha256 == HashMatcher.EICAR_SHA256
     }
 
-    /** Applies the local SHA-256 test signature without allowing a trusted-app override. */
     fun evaluateTextPayload(scanResult: ScanResult, payload: ByteArray): ScanResult {
         if (scanResult.trustedByUser || !containsEicarTestPayload(payload)) return scanResult
         val label = HashMatcher.EICAR_MALWARE_NAME
@@ -59,43 +55,40 @@ object ThreatEnsembleEvaluator {
             .filter { it.ruleId.startsWith(YARA_RULE_PREFIX) }
         val lowSeverityCount = findings.count { it.severity == RiskSeverity.LOW }
         val hasMediumOrHighSeverity = findings.any { it.severity != RiskSeverity.LOW }
-        // A single low-severity rule is retained in the report as evidence,
-        // but cannot independently influence the fused verdict.
         return hasMediumOrHighSeverity || lowSeverityCount >= 2
     }
 
-    fun evaluate(scanResult: ScanResult, isSystemApp: Boolean = false): ScanResult {
-        if (scanResult.detectionSource == DetectionSource.HASH &&
-            scanResult.verdict == ScanVerdict.THREAT
-        ) {
-            return scanResult.copy(confidence = 1.0f)
+    fun evaluate(
+        scanResult: ScanResult,
+        isSystemApp: Boolean = false,
+        mlAvailability: MachineLearningScanner.Availability = MachineLearningScanner.Availability.UNAVAILABLE
+    ): ScanResult {
+        val mlMayInfluenceVerdict = mlAvailability.supportsProtectionScoring
+        // Unapproved caller-supplied scores are discarded before fusion. Hash and YARA
+        // verdicts keep their established precedence and do not depend on ML eligibility.
+        val eligibleResult = if (mlMayInfluenceVerdict) scanResult
+            else scanResult.copy(mlProbability = null)
+
+        if (eligibleResult.detectionSource == DetectionSource.HASH &&
+            eligibleResult.verdict == ScanVerdict.THREAT
+        ) return eligibleResult.copy(confidence = 1.0f)
+
+        if (eligibleResult.detectionSource == DetectionSource.YARA &&
+            eligibleResult.verdict == ScanVerdict.THREAT
+        ) return eligibleResult.copy(confidence = 0.9f)
+
+        if (eligibleResult.detectionSource in exactHashSources &&
+            eligibleResult.verdict == ScanVerdict.THREAT
+        ) return eligibleResult.copy(confidence = 1.0f)
+
+        if (eligibleResult.verdict == ScanVerdict.NOT_SCANNED || eligibleResult.trustedByUser) {
+            return eligibleResult
         }
 
-        if (scanResult.detectionSource == DetectionSource.YARA &&
-            scanResult.verdict == ScanVerdict.THREAT
+        if ((isSystemApp || eligibleResult.packageName == "com.google.android.gms") &&
+            eligibleResult.mlProbability != null
         ) {
-            return scanResult.copy(confidence = 0.9f)
-        }
-
-        // Signed-database and explicitly enabled feed hits are exact digest matches
-        // too. Preserve their source labels and definitive verdicts.
-        if (scanResult.detectionSource in exactHashSources &&
-            scanResult.verdict == ScanVerdict.THREAT
-        ) {
-            return scanResult.copy(confidence = 1.0f)
-        }
-
-        // Never turn an inaccessible/partial scan or a user-approved app into clean.
-        if (scanResult.verdict == ScanVerdict.NOT_SCANNED || scanResult.trustedByUser) {
-            return scanResult
-        }
-
-        // Exact hash/YARA threats above retain precedence. Otherwise, model scores for
-        // platform apps are ignored so they cannot produce ML-derived false positives.
-        if ((isSystemApp || scanResult.packageName == "com.google.android.gms") &&
-            scanResult.mlProbability != null
-        ) {
-            return scanResult.copy(
+            return eligibleResult.copy(
                 verdict = ScanVerdict.NO_MATCH,
                 detectionSource = DetectionSource.NONE,
                 confidence = 0.0f,
@@ -105,36 +98,34 @@ object ThreatEnsembleEvaluator {
             )
         }
 
-        val probability = scanResult.mlProbability
+        val probability = eligibleResult.mlProbability
             ?.takeIf { it.isFinite() && it in 0.0f..1.0f }
-        val yaraSuspicious = hasQualifyingYaraSignal(scanResult)
+        val yaraSuspicious = hasQualifyingYaraSignal(eligibleResult)
 
         return when {
-            // Until independent APK parity and physical-device validation are signed off,
-            // keep ML-only scores advisory. Confirmation requires a qualifying YARA signal.
-            yaraSuspicious && probability != null && probability >= ML_THREAT_THRESHOLD -> {
-                scanResult.copy(
+            yaraSuspicious && probability != null &&
+                probability >= ML_YARA_CORROBORATION_THRESHOLD -> {
+                eligibleResult.copy(
                     verdict = ScanVerdict.THREAT,
                     detectionSource = DetectionSource.ENSEMBLE,
                     confidence = probability,
                     riskScore = 1.0f,
-                    threatEventId = scanResult.threatEventId ?: UUID.randomUUID().toString()
+                    threatEventId = eligibleResult.threatEventId ?: UUID.randomUUID().toString()
                 )
             }
 
-            yaraSuspicious || (probability != null && probability >= ML_SUSPICIOUS_THRESHOLD) -> {
-                scanResult.copy(
+            yaraSuspicious || (probability != null && probability >= ML_ADVISORY_THRESHOLD) -> {
+                eligibleResult.copy(
                     verdict = ScanVerdict.SUSPICIOUS,
                     detectionSource = DetectionSource.ENSEMBLE,
                     confidence = probability ?: 0.0f
                 )
             }
 
-            // Preserve the pre-existing independent static-review path.
-            scanResult.verdict == ScanVerdict.SUSPICIOUS &&
-                scanResult.detectionSource == DetectionSource.HEURISTIC -> scanResult
+            eligibleResult.verdict == ScanVerdict.SUSPICIOUS &&
+                eligibleResult.detectionSource == DetectionSource.HEURISTIC -> eligibleResult
 
-            else -> scanResult.copy(
+            else -> eligibleResult.copy(
                 verdict = ScanVerdict.NO_MATCH,
                 detectionSource = DetectionSource.NONE,
                 confidence = 0.0f
