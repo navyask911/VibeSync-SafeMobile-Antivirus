@@ -438,15 +438,15 @@ internal fun V17ShieldScreen(
         MachineLearningScanner.Availability.PRODUCTION -> context.getString(R.string.ml_engine_production_status)
         MachineLearningScanner.Availability.UNAVAILABLE -> "TFLite disabled"
     }
+    val guardCapacity = totalGuardChecks.coerceAtLeast(0)
+    val activeGuardCount = activeGuards.coerceIn(0, guardCapacity)
+    val activeLocalLayers = listOf(hashDatabaseActive, yaraEngineActive, mlModelAvailable).count { it }
     val mlReadinessBadge = when (mlReadiness) {
         MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> "ML RESEARCH ONLY"
         MachineLearningScanner.Availability.VALIDATED_ADVISORY -> "ML ADVISORY"
         MachineLearningScanner.Availability.PRODUCTION -> "ML ACTIVE"
         MachineLearningScanner.Availability.UNAVAILABLE -> "$activeLocalLayers/3 ACTIVE"
     }
-    val guardCapacity = totalGuardChecks.coerceAtLeast(0)
-    val activeGuardCount = activeGuards.coerceIn(0, guardCapacity)
-    val activeLocalLayers = listOf(hashDatabaseActive, yaraEngineActive, mlModelAvailable).count { it }
     val liveSentinelStatus = buildString {
         append(if (folderMonitorActive) "Folder monitoring active" else "Folder monitoring stopped")
         append(" · $monitoredFolderCount granted folders")

@@ -19,7 +19,7 @@ The current `ThreatEnsembleEvaluator` applies the following precedence to a comp
 | 1 | Exact SHA-256 match from the local hash, signed database, or explicitly enabled threat-intelligence feed | `THREAT` | Original exact-hash source |
 | 2 | Conclusive YARA threat match | `THREAT` | `YARA` |
 | 3 | Qualifying YARA evidence **and** finite `mlProbability > 0.70` | `THREAT` | `ENSEMBLE` |
-| 4 | Qualifying YARA evidence **or** finite `mlProbability >= 0.65` | `SUSPICIOUS` | `ENSEMBLE` |
+| 4 | Qualifying YARA evidence **or** finite `mlProbability >= 0.50` | `SUSPICIOUS` | `ENSEMBLE` |
 | 5 | No qualifying hash, YARA, ML, or preserved heuristic signal | `NO_MATCH` | `NONE` |
 
 A qualifying YARA signal is at least one medium/high severity YARA finding or at least two low-severity YARA findings. A single low-severity YARA finding is retained as evidence but does not influence the fused verdict. The strict greater-than boundary applies to YARA-supported ML threat escalation: `0.70` does not qualify, while a finite score greater than `0.70` does.

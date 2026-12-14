@@ -12,7 +12,9 @@ The Kotlin source constants in `MachineLearningScanner` are the runtime source o
 - `MODEL_PRODUCTION_READY = false`
 - `MODEL_DUMMY_UNTRAINED = false`
 
-The production-readiness gate remains closed. The explicit research path may be used for controlled, local validation; artifact integrity and tensor compatibility do not change the readiness flags. Do not describe this model as validated, production-ready, or approved for security decisions.
+The production-readiness gate remains closed. The research path is available only to controlled validation/benchmark callers; normal PackageScanner scans do not consume a research-candidate score. Artifact integrity and tensor compatibility do not change the readiness flags.
+
+The scanner exposes three explicit availability checks: research-candidate, validated-advisory and production. A validated-advisory model requires trained=true, validated=true, production_ready=false, dummy_untrained=false and status=validated_advisory. This permits advisory scoring without production approval. Production scoring additionally requires production_ready=true and status=active. Contradictory flags or status values fail closed.
 
 ## Intended use and verdict policy
 
@@ -21,8 +23,9 @@ The pinned Drebin-215 bundle is retained as an immutable research reference for 
 The separate activation document, [ML_MODEL_ACTIVATION.md](ML_MODEL_ACTIVATION.md), describes the current application integration and the approval gates. Existing exact-hash and conclusive YARA detections retain their established precedence. The current fusion policy does not allow ML alone to create a definitive `THREAT`; a high ML score can contribute only when qualifying independent YARA evidence is also present.
 
 - The model bundle's reported threshold is **0.5**. It is publisher metadata, not the app's final verdict threshold.
-- The app's ensemble uses **0.65** as the ML-only advisory `SUSPICIOUS` review floor.
-- A score **greater than 0.70** requires qualifying YARA evidence before it can contribute to an ensemble `THREAT`.
+- The validated-advisory ensemble uses **0.50** as the ML-only `SUSPICIOUS` review floor.
+- A score **at or above 0.85** requires qualifying independent YARA evidence before it can contribute to an ensemble `THREAT`.
+- ML alone can never create a standalone `THREAT`; a high score without qualifying YARA remains `SUSPICIOUS` at most.
 - A single low-severity YARA match is retained as evidence but does not independently create `SUSPICIOUS`; the existing multi-match and severity rules remain unchanged.
 
 ## Artifact and runtime contract
@@ -49,7 +52,7 @@ The immutable `v1.0.1-model` release reports **97.450034% historical accuracy** 
 - The 28 November 2026 scheduled candidate measured **96.829773%** on the 1,451-row fixed holdout. It was **REJECTED** because it fell below the promotion floor; publication was skipped and the immutable reference bundle was retained. See [the workflow result](https://github.com/navyask911/safemobile-Antivirus-Trained-ML-Data-of-Android-malware/actions/runs/46119426853).
 - The separate draft validation work records exploratory training ablations, including some trial results above the numeric floor. Those trials are experimental results, not a new approved release or a validated Android classifier. A trial score does not promote its model, satisfy paired-APK parity, establish device performance, or change the Kotlin readiness flags. See [the controlled-ablation report](https://github.com/navyask911/safemobile-Antivirus-Trained-ML-Data-of-Android-malware/blob/validation/2026-11-28-ablation-harness/docs/CONTROLLED_ABLATION_RESULTS_2026-11-28.md).
 
-The ML repository's `MIN_ACCURACY = 0.9745` (**97.45%**) fixed-holdout floor and `scripts/quality_gate.py` remain the promotion controls. The floor must not be lowered or bypassed. A completed workflow may intentionally retain the previous release when a candidate is rejected; workflow success alone is not evidence that the model passed promotion.
+The ML repository's merged PR #40 quality gate requires accuracy >=95.0%, recall >=90.0%, and FPR <=1.0% for advisory eligibility; production-metric eligibility tightens FPR to <=0.5%. Release publication also requires the explicit approve_release=true guard. These metrics do not automatically set Android readiness flags. The latest published asset remains the immutable v1.0.1-model bundle; do not mark it validated merely because gate tooling is merged. A successful workflow may retain the previous release when a candidate is rejected; workflow success alone is not evidence of promotion.
 
 ## Production-readiness blockers
 
@@ -58,7 +61,7 @@ Do not change `MODEL_VALIDATED` or `MODEL_PRODUCTION_READY` to true, or change `
 1. **API 35 emulator coverage.** The standard Android CI emulator matrix covers API 26, 28, 33, 34 and 36, not API 35. The dedicated Drebin validation workflow adds an API 35 emulator run; that run must complete successfully. Emulator fixtures and tensor compatibility are not substitutes for physical-device testing.
 2. **Real paired-APK parity.** No qualifying real APK corpus comparison has yet established feature-by-feature equality between the independent reference extractor and the Android extractor. A reproducible pilot must include at least 100 benign and 100 malware-source APKs, exact APK SHA-256 joins, per-feature comparison and explicit multidex/base/split-APK results. Synthetic schema fixtures and reference-parser API tests do not establish APK-level parity.
 3. **Physical-device performance and stability.** Representative physical Android devices and relevant OEMs (including ColorOS/Oplus) must be measured across supported API levels for extraction and inference latency, PSS/RSS and native/Java heap, repeated-run stability, thermal behavior and battery impact. Emulator timing is not physical-device evidence.
-4. **Fixed-holdout and independent efficacy gates.** Any proposed candidate artifact must meet or exceed the unchanged **97.45%** fixed-holdout floor under the pinned evaluation contract. Independent contemporary evaluation must also assess false positives, per-family behavior, calibration and confidence intervals before efficacy claims or production approval.
+4. **Threshold-aware quality and independent efficacy gates.** A candidate must meet the ML repository's 95.0% accuracy and 90.0% recall floors with FPR <=1.0% for advisory or <=0.5% for production-metric eligibility at its selected threshold. Independent contemporary APK evaluation must also assess false positives, per-family behavior, calibration and confidence intervals before efficacy claims or production approval.
 5. **Dataset suitability and review.** MH-1M and LAMDA remain research-only sources, and McNdroid's unresolved feature mapping prevents it from serving as completed 215-feature production evidence. Do not represent these datasets as passed validation gates.
 
 Until every applicable gate is satisfied, keep the model labelled `research_candidate`, with `MODEL_VALIDATED=false` and `MODEL_PRODUCTION_READY=false`. Existing hash matching, YARA detection, scan-completion semantics and fail-closed handling for unavailable or invalid ML data remain authoritative.
