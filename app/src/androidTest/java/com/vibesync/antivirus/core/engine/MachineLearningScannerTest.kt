@@ -3,6 +3,7 @@ package com.vibesync.antivirus.core.engine
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -21,10 +22,23 @@ class MachineLearningScannerTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         // Gradle downloads the immutable ML Repo release before preBuild.
         val scanner = MachineLearningScanner(context)
-        assertFalse("Research model must not pass the production-readiness gate.", scanner.isAvailable())
-        assertTrue("Pinned research bundle should remain available for controlled advisory validation.",
-            scanner.isResearchCandidateAvailable())
+        assertEquals(MachineLearningScanner.Availability.RESEARCH_CANDIDATE, scanner.availability())
+        assertTrue(scanner.isResearchCandidateAvailable())
+        assertFalse("Research candidate is not validated advisory.", scanner.isValidatedAdvisoryAvailable())
+        assertFalse("Research candidate is not production-ready.", scanner.isProductionAvailable())
+        assertFalse("Compatibility API remains production-only.", scanner.isAvailable())
         assertEquals(0.5f, MachineLearningScanner.THRESHOLD, 0.0f)
+
+        val malformed = File.createTempFile("ml-unscannable-", ".apk", context.cacheDir)
+        try {
+            malformed.writeBytes(byteArrayOf(0x50, 0x4b, 0x03, 0x04))
+            assertNull("Research-only models must not feed normal protection scans.",
+                scanner.scanForProtection(listOf(malformed)))
+            assertNull("Malformed APKs must fail closed in the controlled research path.",
+                scanner.scanResearchCandidate(malformed))
+        } finally {
+            malformed.delete()
+        }
 
         val model = context.assets.open("model.tflite").use { it.readBytes() }
         assertEquals(18_584, model.size)

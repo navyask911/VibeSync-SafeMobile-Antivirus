@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import com.vibesync.antivirus.R
 import com.vibesync.antivirus.core.engine.ScanResult
 import com.vibesync.antivirus.core.engine.ScanVerdict
 import com.vibesync.antivirus.core.security.SecurityVerificationState
@@ -114,6 +115,45 @@ class DashboardWiringTest {
             composeRule.onNodeWithText(label).performScrollTo().performClick()
             assertEquals(expected, destination)
         }
+    }
+
+    @Test
+    fun shieldDashboardReportsResearchCandidateWithoutCallingItActiveProtection() {
+        render {
+            V17ShieldScreen(
+                isDark = true,
+                securityScore = 72,
+                isPro = false,
+                activeGuards = 2,
+                totalGuardChecks = 3,
+                isScanning = false,
+                onStartScan = {},
+                folderMonitorActive = false,
+                monitoredFolderCount = 0,
+                hashDatabaseActive = false,
+                signedThreatIndicatorCount = 0,
+                yaraEngineActive = false,
+                integrityState = SecurityVerificationState(),
+                advisorState = ProtectionAdvisorState(score = 100, pendingCount = 0, issues = emptyList()),
+                onOpenAdvisorIssue = {},
+                onSnoozeAdvisorIssue = {},
+                onRestoreAdvisorIssue = {},
+                liveSentinelActive = false,
+                posturePassed = null,
+                quarantinedFilesCount = 0,
+                onOpenSetup = {},
+                onOpenLiveSentinel = {},
+                onOpenPosture = {},
+                onOpenDetection = {},
+                onOpenThreatDb = {}
+            )
+        }
+
+        composeRule.onNodeWithText(
+            context.getString(R.string.ml_engine_research_status),
+            substring = true
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ML RESEARCH ONLY").performScrollTo().assertIsDisplayed()
     }
 
     @Test

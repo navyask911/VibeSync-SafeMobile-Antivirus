@@ -30,9 +30,10 @@ class DrebinSchemaInstrumentedTest {
         assertEquals("SEND_SMS", names[6])
         assertEquals("WRITE_SECURE_SETTINGS", names[214])
         val scanner = MachineLearningScanner(app)
-        assertFalse("Research candidate must not pass production readiness.", scanner.isAvailable())
-        assertTrue("Pinned research bundle remains available for controlled validation.",
-            scanner.isResearchCandidateAvailable())
+        assertEquals(MachineLearningScanner.Availability.RESEARCH_CANDIDATE, scanner.availability())
+        assertTrue(scanner.isResearchCandidateAvailable())
+        assertFalse(scanner.isValidatedAdvisoryAvailable())
+        assertFalse(scanner.isProductionAvailable())
         assertEquals(0.5f, MachineLearningScanner.THRESHOLD, 0.0f)
     }
 
