@@ -153,7 +153,7 @@ class ModelUpdateWorker(context: Context, params: WorkerParameters) : CoroutineW
             // clean install, then retry the live counter refresh.
             val downloads = try {
                 aggregatePublishedModelDownloads()
-            } catch (error: IOException) {
+            } catch (error: Exception) {
                 if (store.read() == null && !store.write(bytes)) {
                     throw IOException("Verified release statistics could not be cached.", error)
                 }
@@ -179,13 +179,17 @@ class ModelUpdateWorker(context: Context, params: WorkerParameters) : CoroutineW
 
     /** Sum cumulative downloads for only the published model binary on standard model releases. */
     private fun aggregatePublishedModelDownloads(): Long {
-        var total = 0L
+        val allReleases = JSONArray()
         for (page in 1..100) {
             val response = getApi(API + "/releases?per_page=100&page=$page")
                 ?: throw IOException("GitHub release metadata is unavailable.")
-            val releases = JSONArray(String(response, Charsets.UTF_8))
-            total = Math.addExact(total, ModelReleasePolicy.aggregateModelAssetDownloads(releases))
-            if (releases.length() < 100) return total
+            val pageReleases = JSONArray(String(response, Charsets.UTF_8))
+            for (index in 0 until pageReleases.length()) {
+                allReleases.put(pageReleases.get(index))
+            }
+            if (pageReleases.length() < 100) {
+                return ModelReleasePolicy.aggregateModelAssetDownloads(allReleases)
+            }
         }
         throw IOException("GitHub model-release pagination exceeded its safety limit.")
     }
