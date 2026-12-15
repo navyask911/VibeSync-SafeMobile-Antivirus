@@ -184,8 +184,8 @@ def merge(a):
             component_sha=planned["sha256"]
             if record.get("sample_id")!=sample_id:
                 bad(f"Shard {shard}: parity sample ID differs from the pinned batch")
-            expected_apk_group=digest((component_sha+"\\n").encode("utf8"))
-            expected_component_group=digest((component_name+"\\t"+component_sha).encode("utf8"))
+            expected_apk_group=digest((component_sha+"\n").encode("utf8"))
+            expected_component_group=digest((component_name+"\t"+component_sha).encode("utf8"))
             if record.get("apk_group_sha256")!=expected_apk_group:
                 bad(f"Shard {shard}: apk_group_sha256 differs from the pinned APK bytes")
             if record.get("component_group_hash")!=expected_component_group:
@@ -215,7 +215,7 @@ def merge(a):
             parity_rows.append(json.dumps(record,separators=(",",":"),sort_keys=True))
         print(f"Verified shard {shard}: 20 Android scans and 20 parity JSONL rows",flush=True)
 
-    (a.results/"android-groups.jsonl").write_text("\\n".join(parity_rows)+"\\n",encoding="utf8")
+    (a.results/"android-groups.jsonl").write_text("\\n".join(parity_rows)+"\n",encoding="utf8")
     print("Strict merge complete: 10 artifacts, 20 batches, 200 scans and 200 parity rows",flush=True)
 
 def summarize(a):
