@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -136,7 +137,7 @@ class ModelUpdateWorker(context: Context, params: WorkerParameters) : CoroutineW
         if (retryStats) throw IOException("Statistics refresh temporarily unavailable")
     }
 
-    /** Optional metadata must never block a valid model or replace good cached data with zeros. */
+    /** Optional release metadata never gates model staging or changes readiness. */
     private fun refreshStatistics(release: JSONObject): Boolean = try {
         val asset = ModelReleasePolicy.statisticsAsset(release)
         if (asset != null) {
@@ -145,15 +146,40 @@ class ModelUpdateWorker(context: Context, params: WorkerParameters) : CoroutineW
             val bytes = getBytes(assetUrl(asset), ThreatIntelligenceStats.MAX_BYTES)
             if (bytes.size.toLong() != size) throw InvalidCandidate()
             verifyGitHubDigest(asset, sha256(bytes))
-            ThreatIntelligenceStore(app.filesDir).write(bytes)
+            ThreatIntelligenceStats.parse(bytes) ?: throw InvalidCandidate()
+            val store = ThreatIntelligenceStore(app.filesDir)
+            // Preserve the last verified release snapshot if the live counter cannot be read.
+            if (!store.write(bytes)) throw IOException("Verified release statistics could not be cached.")
+            val downloads = aggregatePublishedModelDownloads()
+            val enriched = JSONObject(String(bytes, Charsets.UTF_8))
+                .put("total_downloads", downloads)
+                .put("downloads_last_updated", Instant.now().toString())
+                .put("downloads_source", ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE)
+            val enrichedBytes = enriched.toString().toByteArray(Charsets.UTF_8)
+            if (ThreatIntelligenceStats.parse(enrichedBytes) == null || !store.write(enrichedBytes)) {
+                throw IOException("Verified live model-download statistics could not be cached.")
+            }
         }
         false
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: IOException) {
-        true // Keep the previous snapshot and let WorkManager retry transport/storage failures.
+        true // Keep the previous or release-verified snapshot and retry transport failures.
     } catch (_: Exception) {
-        false // Missing, malformed or unverified statistics leave the existing cache untouched.
+        false // Invalid or unverified metadata never replaces the cached snapshot.
+    }
+
+    /** Sum cumulative downloads for only the published model binary on standard model releases. */
+    private fun aggregatePublishedModelDownloads(): Long {
+        var total = 0L
+        for (page in 1..100) {
+            val response = getApi(API + "/releases?per_page=100&page=$page")
+                ?: throw IOException("GitHub release metadata is unavailable.")
+            val releases = JSONArray(String(response, Charsets.UTF_8))
+            total = Math.addExact(total, ModelReleasePolicy.aggregateModelAssetDownloads(releases))
+            if (releases.length() < 100) return total
+        }
+        throw IOException("GitHub model-release pagination exceeded its safety limit.")
     }
 
     private fun inspectAndClose(file: File) {
