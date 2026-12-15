@@ -64,13 +64,14 @@ Timestamps are parsed as instants and displayed in the device's current timezone
 using the active app locale. Date-only snapshots remain date-only and use the
 device timezone for elapsed-age calculations.
 
-The upstream snapshot is marked stale after 30 elapsed 24-hour periods. The
-Shield banner computes whole elapsed days and remaining hours from the
-last_updated instant at refresh/state update time; it does not hardcode a generic
-"more than 30 days" message. For example, 2026-11-04T13:28:23Z to
-2026-12-15T10:00:00Z is 40 days and 20 hours elapsed (plus 31 minutes), even
-though the calendar dates differ by 41 days. Future or unknown timestamps are not
-given a fabricated negative age.
+The upstream snapshot is marked stale after 30 elapsed 24-hour periods.
+The localized legacy stale label identifies the threshold condition; a second
+line shows the exact elapsed age computed from the `last_updated` instant at
+refresh/state update time. It does not substitute a calendar-date difference for
+elapsed time. For example, 2026-11-04T13:28:23Z to 2026-12-15T10:00:00Z is
+40 days and 20 hours elapsed (plus 31 minutes), even though the calendar dates
+differ by 41 days. Days, hours and numbers use the active app locale. Future or
+unknown timestamps are not given a fabricated negative age.
 
 A successful configured threat-feed sync is marked stale after seven days.
 That is separate from the upstream research-snapshot age.
