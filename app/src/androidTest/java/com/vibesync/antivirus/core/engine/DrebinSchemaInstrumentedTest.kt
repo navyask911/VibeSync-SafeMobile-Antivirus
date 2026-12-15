@@ -252,7 +252,7 @@ class DrebinSchemaInstrumentedTest {
         val canonical = components
             .map { (name, file) -> name to sha256ForExportTest(file) }
             .sortedWith(compareBy<Pair<String, String>>({ it.first }, { it.second }))
-            .joinToString(separator = "") { (name, digest) -> "$name\\t$digest\\n" }
+            .joinToString(separator = "") { (name, digest) -> "$name\t$digest\n" }
         return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
