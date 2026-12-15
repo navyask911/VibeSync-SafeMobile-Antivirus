@@ -17,7 +17,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
     def test_missing_device_scans_cannot_generate_metrics(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            bench.save(root/"plan.json",{"samples":[{"sample_id":"b0000","label":"benign","sha256":"0"*64}]})
+            bench.save(root/"plan.json",{"samples":[{"sample_id":"fdroid-b0000","label":"benign","sha256":"0"*64}]})
             (root/"results").mkdir()
             a=types.SimpleNamespace(plan=root/"plan.json",results=root/"results",
                 output_json=root/"metrics.json",output_markdown=root/"report.md")
@@ -31,7 +31,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
             source=[];out=[]
             for label,prefix in (("benign","b"),("malicious","m")):
                 for i in range(100):
-                    sid=prefix+("%04d"%i);sha=("%064x"%(i+1+(100 if prefix=="m" else 0)))
+                    sid=("fdroid-b%04d" if prefix=="b" else "malware-m%04d")%i;sha=("%064x"%(i+1+(100 if prefix=="m" else 0)))
                     source.append({"sample_id":sid,"label":label,"sha256":sha})
                     verdict=("THREAT" if (label=="malicious" and i<10) or (label=="benign" and i<5) else "NO_MATCH")
                     out.append(dict(sample_id=sid,label=label,sha256=sha,verdict=verdict,duration_ms=7,ml_scored=False))
@@ -52,10 +52,13 @@ class IndustryBenchmarkTests(unittest.TestCase):
     def test_ten_matrix_shards_partition_each_label_exactly_once(self):
         samples=[]
         for prefix,label in (("b","benign"),("m","malicious")):
-            samples.extend(dict(sample_id=f"{prefix}{i:04d}",label=label,
+            samples.extend(dict(sample_id=("fdroid-b%04d" if prefix=="b" else "malware-m%04d")%i,label=label,
                 sha256=f"{i+(100 if prefix=='m' else 0):064x}")
                 for i in range(100))
         plan={"samples":samples}
+        self.assertEqual("fdroid-b0000", samples[0]["sample_id"])
+        self.assertEqual("malware-m0000", samples[100]["sample_id"])
+        self.assertGreaterEqual(len(samples[0]["sample_id"]), 8)
         seen=set()
         for shard in range(10):
             for label in ("benign","malicious"):
