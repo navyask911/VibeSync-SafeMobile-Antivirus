@@ -99,25 +99,25 @@ internal fun ThreatIntelligenceCardContent(
                 )
             } else {
                 IntelligenceMetric(
-                    R.string.threat_intelligence_samples,
+                    R.string.threat_intelligence_samples_research,
                     integers.format(release.totalMalwareSamples),
                     Icons.Outlined.Biotech,
                     stringResource(R.string.threat_intelligence_samples_caveat)
                 )
                 IntelligenceMetric(
-                    R.string.threat_intelligence_accuracy,
+                    R.string.threat_intelligence_accuracy_research,
                     percent.format(release.accuracyFraction),
                     Icons.Outlined.Insights,
                     stringResource(R.string.threat_intelligence_accuracy_caveat)
                 )
                 IntelligenceMetric(
-                    R.string.threat_intelligence_downloads,
+                    R.string.threat_intelligence_downloads_release_assets,
                     integers.format(release.totalDownloads),
                     Icons.Outlined.CloudDownload,
                     stringResource(R.string.threat_intelligence_downloads_caveat)
                 )
                 IntelligenceMetric(
-                    R.string.threat_intelligence_updated,
+                    R.string.threat_intelligence_research_snapshot,
                     formatResearchTimestamp(release.lastUpdated, locale, zone),
                     Icons.Outlined.Update
                 )
@@ -217,7 +217,7 @@ internal fun ThreatIntelligenceCardContent(
                 Text(stringResource(R.string.threat_intelligence_live_dashboard_link),
                     style = MaterialTheme.typography.labelMedium)
             }
-            Text(stringResource(R.string.threat_intelligence_training_note),
+            Text(stringResource(R.string.threat_intelligence_research_note),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
