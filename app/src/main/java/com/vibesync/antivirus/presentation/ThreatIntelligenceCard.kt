@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -252,10 +251,14 @@ private fun formatUpstreamAge(release: ThreatIntelligenceReleaseStatsUi, integer
     val dayCount = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val hourCount = hours.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val dayLabel = if (dayCount > 0) {
-        pluralStringResource(R.plurals.threat_intelligence_age_days, dayCount, integers.format(days))
+        val resource = if (dayCount == 1) R.string.threat_intelligence_age_day_format
+            else R.string.threat_intelligence_age_days_format
+        stringResource(resource, integers.format(days))
     } else null
     val hourLabel = if (hourCount > 0) {
-        pluralStringResource(R.plurals.threat_intelligence_age_hours, hourCount, integers.format(hours))
+        val resource = if (hourCount == 1) R.string.threat_intelligence_age_hour_format
+            else R.string.threat_intelligence_age_hours_format
+        stringResource(resource, integers.format(hours))
     } else null
     val age = listOfNotNull(dayLabel, hourLabel).joinToString(" ")
     return if (age.isNotBlank()) age else stringResource(R.string.threat_intelligence_age_less_than_hour)
