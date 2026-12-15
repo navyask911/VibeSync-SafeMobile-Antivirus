@@ -114,6 +114,40 @@ class IndustryBenchmarkInstrumentedTest {
             .exportNamedApkGroups(stagedGroups, featureExport)
         assertEquals(10, exportSummary.exportedGroups)
         assertEquals(10, exportSummary.featureGroups + exportSummary.unscannableGroups)
+
+        // Prove the same >=8-character IDs and the exact seven-field audit shape survive
+        // from the pinned plan/reference manifest into the Android feature JSONL.
+        val androidRows = featureExport.toString(Charsets.UTF_8.name())
+            .lineSequence().filter { it.isNotBlank() }.map(::JSONObject).toList()
+        assertEquals(10, androidRows.size)
+        val expectedFields = setOf(
+            "sample_id", "apk_group_sha256", "android_app_commit", "android_api_level",
+            "android_status", "android_vector", "android_reason"
+        )
+        androidRows.forEachIndexed { index, row ->
+            val sampleId = inputs.getJSONObject(index).getString("sample_id")
+            assertTrue(sampleId.startsWith("fdroid-b") || sampleId.startsWith("malware-m"))
+            assertTrue(sampleId.length >= 8)
+            assertEquals(sampleId, row.getString("sample_id"))
+            assertEquals(expectedFields, row.keys().asSequence().toSet())
+
+            val referenceComponents = componentGroupsById.getValue(sampleId).getJSONArray("components")
+            val canonical = (0 until referenceComponents.length()).map { componentIndex ->
+                val component = referenceComponents.getJSONObject(componentIndex)
+                val name = component.getString("component")
+                val digest = component.getString("apk_sha256")
+                assertTrue(digest.matches(Regex("[0-9a-f]{64}")))
+                name to digest.lowercase()
+            }.sortedBy { it.first }.joinToString("") {
+                "${it.first}\\t${it.second}\\n"
+            }
+            val expectedGroup = MessageDigest.getInstance("SHA-256")
+                .digest(canonical.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            assertEquals(expectedGroup, row.getString("apk_group_sha256"))
+            assertTrue(row.getString("android_app_commit").matches(Regex("[0-9a-f]{40}")))
+            assertTrue(row.getInt("android_api_level") >= 26)
+        }
         File(dir, "android-groups.jsonl").writeBytes(featureExport.toByteArray())
 
         File(dir, "batch-results.json").writeText(JSONObject().put("samples", outputs).toString())
