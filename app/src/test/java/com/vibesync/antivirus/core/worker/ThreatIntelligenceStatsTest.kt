@@ -60,6 +60,39 @@ class ThreatIntelligenceStatsTest {
         ))
     }
 
+    @Test fun acceptsVerifiedDownloadRefreshMetadataWithoutChangingResearchTimestamp() {
+        val json = fixture()
+            .put("total_benign_samples", 9_476)
+            .put("model_version", "v1.0.1-model")
+            .put("downloads_last_updated", "2026-12-15T10:00:00Z")
+            .put("downloads_source", ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE)
+        val stats = parse(json)!!
+        assertEquals(9_476L, stats.totalBenignSamples)
+        assertEquals("v1.0.1-model", stats.modelVersion)
+        assertEquals("2026-10-31T00:30:00+05:30", stats.lastUpdated)
+        assertEquals("2026-12-15T10:00:00Z", stats.downloadsLastUpdated)
+        assertEquals(ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE, stats.downloadsSource)
+    }
+
+    @Test fun rejectsUnverifiedDownloadTimestampSourcePair() {
+        val json = fixture().put("downloads_last_updated", "2026-12-15T10:00:00")
+            .put("downloads_source", ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE)
+        assertNull(parse(json))
+        json.put("downloads_last_updated", "2026-12-15T10:00:00Z").put("downloads_source", "local_counter")
+        assertNull(parse(json))
+    }
+
+    @Test fun upstreamAgeReportsWholeElapsedDaysAndRemainingHours() {
+        val updatedAt = java.time.Instant.parse("2026-11-04T13:28:23Z").toEpochMilli()
+        val stats = parse(fixture().put("last_updated", "2026-11-04T13:28:23Z"))!!
+        val now = updatedAt + 40L * 24L * 60L * 60L * 1000L + 21L * 60L * 60L * 1000L + 30L * 60L * 1000L
+        val age = ThreatIntelligenceFreshnessPolicy.upstreamAge(stats, now)!!
+        assertEquals(40L, age.days)
+        assertEquals(21L, age.hours)
+        assertTrue(ThreatIntelligenceFreshnessPolicy.isUpstreamStatsStale(stats, now))
+        assertNull(ThreatIntelligenceFreshnessPolicy.upstreamAge(stats, updatedAt - 1L))
+    }
+
     @Test fun rejectsMalformedOversizedAndTrailingContent() {
         for (text in listOf("", "[]", "null", "{", fixture().toString() + " garbage")) {
             assertNull(ThreatIntelligenceStats.parse(text.toByteArray()))
