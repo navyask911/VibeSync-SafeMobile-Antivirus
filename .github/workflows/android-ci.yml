@@ -17,6 +17,9 @@ jobs:
     name: Test, lint, and build Android artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      # PR builds must embed the contributor branch head, not GitHub's synthetic merge commit.
+      SAFE_MOBILE_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     outputs:
       version_name: ${{ steps.app-version.outputs.version_name }}
       version_code: ${{ steps.app-version.outputs.version_code }}
