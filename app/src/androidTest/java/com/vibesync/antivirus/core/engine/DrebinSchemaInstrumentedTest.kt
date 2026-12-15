@@ -202,7 +202,7 @@ class DrebinSchemaInstrumentedTest {
                 "split_0" to sha256ForExportTest(stagedSplit),
                 "base" to sha256ForExportTest(stagedApk)
             ).sortedBy { it.first }.joinToString("") {
-                "${it.first}\\t${it.second.lowercase()}\\n"
+                "${it.first}\t${it.second.lowercase()}\n"
             }
             val expectedGroup = MessageDigest.getInstance("SHA-256")
                 .digest(canonical.toByteArray(Charsets.UTF_8))
