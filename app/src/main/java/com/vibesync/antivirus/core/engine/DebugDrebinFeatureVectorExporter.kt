@@ -131,7 +131,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         val commit = validatedSourceCommit()
         verifyFrozenSchema()
         require(groups.all { SAMPLE_ID_PATTERN.matches(it.sampleId) }) {
-            "Every exported group must have a bounded, non-empty sample_id."
+            "Every exported group must have an 8-64 character sample_id."
         }
         require(groups.map { it.sampleId }.distinct().size == groups.size) {
             "Duplicate sample_id in named APK groups."
@@ -437,7 +437,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         const val REASON_NON_BINARY_VECTOR = "FEATURE_VECTOR_NOT_BINARY_215"
         const val REASON_EXTRACTION_FAILED = "FEATURE_EXTRACTION_FAILED"
         val SOURCE_COMMIT_PATTERN = Regex("[0-9a-f]{40}")
-        val SAMPLE_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+        val SAMPLE_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{7,63}")
         val COMPONENT_NAME_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
         const val EXPECTED_SCHEMA_SHA256 =
             "ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac"
