@@ -136,12 +136,18 @@ def merge(a):
         bad("Expected exactly ten shard artifact directories, found: "+repr(sorted(found_dirs)))
     if list(a.results.iterdir()):
         bad("Aggregator destination must start empty (never merge with stale output)")
+    parity_rows=[]
+    parity_fields={
+        "sample_id","apk_group_sha256","component_group_hash","android_app_commit",
+        "android_api_level","android_status","android_vector","android_reason"
+    }
     for shard in range(10):
         folder=a.shards/f"industry-benchmark-shard-{shard}-{a.run_id}"
-        expected_files={"batch-benign.json","batch-malicious.json"}
+        expected_files={"batch-benign.json","batch-malicious.json","android-groups.jsonl"}
         actual_files={p.name for p in folder.iterdir() if p.is_file()}
         if actual_files!=expected_files:
             bad(f"Shard {shard} missing/extra results: {sorted(actual_files)}")
+        expected_parity=[]
         for label in ("benign","malicious"):
             expected=shard_samples(plan,shard,label)
             path=folder/f"batch-{label}.json"
@@ -160,8 +166,57 @@ def merge(a):
                     not __import__("math").isfinite(duration)) or duration<0:
                     bad("Invalid real-device scan time")
             shutil.copyfile(path,a.results/f"batch-{shard}-{label}.json")
-        print(f"Verified shard {shard}: 10 benign + 10 malicious Android scan records",flush=True)
-    print("Strict merge complete: 10 artifacts, 20 batches, 200 recorded APKs",flush=True)
+            expected_parity.extend(expected)
+
+        parity_path=folder/"android-groups.jsonl"
+        raw_rows=[line for line in parity_path.read_text(encoding="utf8").splitlines() if line.strip()]
+        if len(raw_rows)!=20:
+            bad(f"Shard {shard}: expected exactly 20 Android parity JSONL rows")
+        for raw,planned in zip(raw_rows,expected_parity):
+            try:
+                record=json.loads(raw)
+            except json.JSONDecodeError:
+                bad(f"Shard {shard}: malformed Android parity JSONL row")
+            if not isinstance(record,dict) or set(record)!=parity_fields:
+                bad(f"Shard {shard}: Android parity row has an unexpected field shape")
+            sample_id=planned["sample_id"]
+            component_name=planned.get("relative_path",sample_id+".apk")
+            component_sha=planned["sha256"]
+            if record.get("sample_id")!=sample_id:
+                bad(f"Shard {shard}: parity sample ID differs from the pinned batch")
+            expected_apk_group=digest((component_sha+"\\n").encode("utf8"))
+            expected_component_group=digest((component_name+"\\t"+component_sha).encode("utf8"))
+            if record.get("apk_group_sha256")!=expected_apk_group:
+                bad(f"Shard {shard}: apk_group_sha256 differs from the pinned APK bytes")
+            if record.get("component_group_hash")!=expected_component_group:
+                bad(f"Shard {shard}: component_group_hash differs from canonical component record")
+            commit=record.get("android_app_commit")
+            if not isinstance(commit,str) or not re.fullmatch(r"[0-9a-f]{40}",commit):
+                bad(f"Shard {shard}: invalid Android source commit")
+            expected_commit=plan.get("provenance",{}).get("commit")
+            if isinstance(expected_commit,str) and re.fullmatch(r"[0-9a-f]{40}",expected_commit) and commit!=expected_commit:
+                bad(f"Shard {shard}: Android source commit differs from the pinned run commit")
+            api=record.get("android_api_level")
+            if type(api) is not int or api<26:
+                bad(f"Shard {shard}: invalid Android API level")
+            status=record.get("android_status")
+            vector=record.get("android_vector")
+            reason=record.get("android_reason")
+            if status=="FEATURES":
+                if not isinstance(vector,list) or len(vector)!=215 or any(type(value) is not int or value not in (0,1) for value in vector):
+                    bad(f"Shard {shard}: FEATURES row must contain exactly 215 binary integers")
+                if reason is not None:
+                    bad(f"Shard {shard}: FEATURES row must have null android_reason")
+            elif status=="UNSCANNABLE":
+                if vector is not None or not isinstance(reason,str) or not reason.strip():
+                    bad(f"Shard {shard}: UNSCANNABLE row requires null vector and explicit reason")
+            else:
+                bad(f"Shard {shard}: unknown Android extraction status")
+            parity_rows.append(json.dumps(record,separators=(",",":"),sort_keys=True))
+        print(f"Verified shard {shard}: 20 Android scans and 20 parity JSONL rows",flush=True)
+
+    (a.results/"android-groups.jsonl").write_text("\\n".join(parity_rows)+"\\n",encoding="utf8")
+    print("Strict merge complete: 10 artifacts, 20 batches, 200 scans and 200 parity rows",flush=True)
 
 def summarize(a):
     plan_bytes=a.plan.read_bytes();plan=json.loads(plan_bytes)
