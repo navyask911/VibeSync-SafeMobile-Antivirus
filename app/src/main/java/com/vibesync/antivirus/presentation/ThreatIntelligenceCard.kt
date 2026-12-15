@@ -140,8 +140,13 @@ internal fun ThreatIntelligenceCardContent(
                 }
                 if (release.isStale) {
                     Text(
-                        stringResource(R.string.threat_intelligence_upstream_stale_age, formatUpstreamAge(release, integers)),
+                        stringResource(R.string.threat_intelligence_upstream_stale),
                         style = MaterialTheme.typography.labelMedium,
+                        color = colors.tertiary
+                    )
+                    Text(
+                        stringResource(R.string.threat_intelligence_upstream_stale_age, formatUpstreamAge(release, integers)),
+                        style = MaterialTheme.typography.labelSmall,
                         color = colors.tertiary
                     )
                 }
