@@ -134,10 +134,7 @@ class DrebinSchemaInstrumentedTest {
             assertEquals("FEATURES", json.getString("android_status"))
             assertTrue(json.isNull("android_reason"))
 
-            val hashes = listOf(base, split).map(::sha256ForExportTest).sorted()
-            val expectedGroup = MessageDigest.getInstance("SHA-256")
-                .digest(hashes.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            val expectedGroup = canonicalGroupSha256(listOf(base.name to base, split.name to split))
             assertEquals(expectedGroup, json.getString("apk_group_sha256"))
 
             val vector = json.getJSONArray("android_vector")
@@ -152,6 +149,33 @@ class DrebinSchemaInstrumentedTest {
             assertFalse(line.contains(base.absolutePath))
             assertFalse(line.contains(split.absolutePath))
             assertEquals(7, json.length())
+
+            // Benchmark/reference callers preserve their supplied sample ID and component names.
+            // Deliberately reverse lexical component-name order to exercise canonical sorting.
+            val suppliedOutput = ByteArrayOutputStream()
+            val suppliedComponents = listOf(
+                DebugDrebinFeatureVectorExporter.NamedApkComponent("z-base.apk", base),
+                DebugDrebinFeatureVectorExporter.NamedApkComponent("a-feature.apk", split)
+            )
+            val suppliedSummary = DebugDrebinFeatureVectorExporter(app).exportSampleGroups(
+                listOf(DebugDrebinFeatureVectorExporter.SampleApkGroup(
+                    sampleId = "fdroid-b0000",
+                    components = suppliedComponents
+                )),
+                suppliedOutput
+            )
+            val suppliedJson = JSONObject(suppliedOutput.toString(Charsets.UTF_8.name()).trim())
+            assertEquals(1, suppliedSummary.exportedGroups)
+            assertEquals(1, suppliedSummary.featureGroups)
+            assertEquals("fdroid-b0000", suppliedJson.getString("sample_id"))
+            assertTrue(suppliedJson.getString("sample_id").length >= 8)
+            assertEquals("FEATURES", suppliedJson.getString("android_status"))
+            assertEquals(215, suppliedJson.getJSONArray("android_vector").length())
+            assertEquals(
+                canonicalGroupSha256(listOf("z-base.apk" to base, "a-feature.apk" to split)),
+                suppliedJson.getString("apk_group_sha256")
+            )
+            assertEquals(7, suppliedJson.length())
         } finally {
             base.delete()
             split.delete()
@@ -189,7 +213,11 @@ class DrebinSchemaInstrumentedTest {
             assertEquals("UNSCANNABLE", json.getString("android_status"))
             assertTrue(json.isNull("android_vector"))
             assertEquals("APK_INVALID", json.getString("android_reason"))
-            assertTrue(json.getString("apk_group_sha256").matches(Regex("[0-9a-f]{64}")))
+            assertEquals(
+                canonicalGroupSha256(listOf(base.name to base, split.name to split)),
+                json.getString("apk_group_sha256")
+            )
+            assertEquals(7, json.length())
         } finally {
             base.delete()
             split.delete()
@@ -200,6 +228,15 @@ class DrebinSchemaInstrumentedTest {
     private fun sha256ForExportTest(file: File): String =
         MessageDigest.getInstance("SHA-256").digest(file.readBytes())
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun canonicalGroupSha256(components: List<Pair<String, File>>): String {
+        val canonical = components
+            .map { (name, file) -> name to sha256ForExportTest(file) }
+            .sortedWith(compareBy<Pair<String, String>>({ it.first }, { it.second }))
+            .joinToString(separator = "") { (name, digest) -> "$name\\t$digest\\n" }
+        return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
 
     @Test fun dexPresentOnlyInFeatureSplitStillProducesCompleteExtraction() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
