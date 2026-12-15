@@ -139,7 +139,7 @@ class IndustryBenchmarkInstrumentedTest {
                 assertTrue(digest.matches(Regex("[0-9a-f]{64}")))
                 name to digest.lowercase()
             }.sortedBy { it.first }.joinToString("") {
-                "${it.first}\\t${it.second}\\n"
+                "${it.first}\t${it.second}\n"
             }
             val expectedGroup = MessageDigest.getInstance("SHA-256")
                 .digest(canonical.toByteArray(Charsets.UTF_8))
