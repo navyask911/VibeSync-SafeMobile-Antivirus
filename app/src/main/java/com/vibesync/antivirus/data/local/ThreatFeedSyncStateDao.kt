@@ -17,6 +17,9 @@ interface ThreatFeedSyncStateDao {
     @Query("SELECT * FROM threat_feed_sync_state ORDER BY last_attempt_at DESC LIMIT 1")
     fun observeLatest(): Flow<ThreatFeedSyncStateEntity?>
 
+    @Query("SELECT * FROM threat_feed_sync_state WHERE source_key = :sourceKey LIMIT 1")
+    fun observeForSource(sourceKey: String): Flow<ThreatFeedSyncStateEntity?>
+
     @Query("SELECT MAX(last_success_at) FROM threat_feed_sync_state")
     fun observeLastSuccessfulSyncAt(): Flow<Long?>
 
