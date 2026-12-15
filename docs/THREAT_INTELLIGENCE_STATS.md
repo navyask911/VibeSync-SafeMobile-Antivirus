@@ -50,25 +50,12 @@ last_updated. If the live counter cannot be verified, the already-verified
 stats.json snapshot remains available offline and the worker retries transport
 failures.
 
-A runtime-enriched cache can look like:
-
-```json
-{
-  "total_malware_samples": 5574,
-  "total_benign_samples": 9476,
-  "model_version": "v1.0.1-model",
-  "accuracy": "97.45%",
-  "total_downloads": 2515,
-  "last_updated": "2026-11-04T13:28:23Z",
-  "downloads_last_updated": "2026-12-15T10:00:00Z",
-  "downloads_source": "github_release_asset_download_count"
-}
-```
-
-The example's download count and checked time are the values observed during the
-2026-12-15 audit, not a permanent current value. The download source marker is
-accepted only when the accompanying downloads_last_updated timestamp is a valid
-ISO timestamp with an explicit offset.
+After a successful counter lookup, the app cache preserves the verified
+release fields and adds `downloads_last_updated` (the actual device timestamp of
+that successful lookup) and `downloads_source=github_release_asset_download_count`.
+No fixed checked-at timestamp is bundled or documented as a current value. The
+download source marker is accepted only when the accompanying timestamp is a
+valid ISO timestamp with an explicit offset.
 
 ## Dynamic timestamp and stale display
 
