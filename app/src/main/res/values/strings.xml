@@ -672,12 +672,20 @@
 
     <!-- Threat Intelligence Engine: release training statistics cached for offline display. -->
     <string name="threat_intelligence_title">Threat Intelligence Engine</string>
-    <string name="threat_intelligence_samples">Total Malware Samples Analyzed</string>
-    <string name="threat_intelligence_accuracy">Machine Learning Accuracy</string>
-    <string name="threat_intelligence_downloads">Global Model Downloads</string>
-    <string name="threat_intelligence_updated">Last Intelligence Update</string>
-    <string name="threat_intelligence_updating">Updating Intelligence…</string>
-    <string name="threat_intelligence_training_note">Training statistics. See the detection layers below for protection available on this device.</string>
+    <string name="threat_intelligence_samples">Malware samples in Drebin research pool</string>
+    <string name="threat_intelligence_accuracy">Historical Drebin holdout accuracy</string>
+    <string name="threat_intelligence_downloads">GitHub model-file downloads</string>
+    <string name="threat_intelligence_updated">Research snapshot</string>
+    <string name="threat_intelligence_downloads_checked">Model downloads checked</string>
+    <string name="threat_intelligence_updating">Loading local intelligence…</string>
+    <string name="threat_intelligence_samples_caveat">Available labelled research feature rows; not apps scanned on this device.</string>
+    <string name="threat_intelligence_accuracy_caveat">Historical Drebin TFLite holdout only; not contemporary APK detection efficacy or production validation.</string>
+    <string name="threat_intelligence_downloads_caveat">Cumulative downloads of published malware_model.tflite release assets; not unique users or installations.</string>
+    <string name="threat_intelligence_downloads_as_of_snapshot">Download count has no separate refresh timestamp; research snapshot time shown above.</string>
+    <string name="threat_intelligence_model_version">Research model: %1$s</string>
+    <string name="threat_intelligence_training_note">These are upstream research and release statistics, not live detection results. On-device protection is provided by the local detection layers below.</string>
+    <string name="threat_intelligence_refresh_button">Refresh local stats</string>
+    <string name="threat_intelligence_refreshing_button">Refreshing local stats…</string>
     <string name="ui_sentinel_add_custom_folder">+ Add Custom Folder</string>
     <string name="ui_sentinel_custom_folders">Custom folders</string>
     <string name="ui_sentinel_folder_limit">You can add up to 10 custom folders.</string>
