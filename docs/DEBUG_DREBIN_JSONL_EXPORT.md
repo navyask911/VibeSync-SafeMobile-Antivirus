@@ -23,15 +23,20 @@ Drebin feature vectors.
 
 - The entry is rendered only when `BuildConfig.DEBUG` is true.
 - The exporter itself checks `BuildConfig.DEBUG` before doing any work.
-- The user explicitly opens the tool, chooses a destination with
-  `ACTION_CREATE_DOCUMENT`, and starts the export.
+- The installed-package UI path is explicitly user-triggered through
+  `ACTION_CREATE_DOCUMENT`; the benchmark path is invoked only by its
+  debug instrumentation test against runner-staged app-private files.
 - It is not a worker, scheduled job, background observer, startup action,
-  telemetry path, upload, or threat-feed operation.
+  telemetry path, or threat-feed operation. The app itself performs no
+  network transfer; the benchmark runner separately retrieves only the
+  generated JSONL as a CI artifact.
 - APKs are opened read-only for SHA-256 hashing and static ZIP/manifest/DEX
   parsing; they are never installed or executed.
 - Package names, app labels, package IDs, filesystem paths, APK content,
   model bytes, predictions and probabilities are not exported.
-- The only output is the user-selected JSONL document.
+- The installed-package path writes only the user-selected JSONL document.
+  The benchmark path writes only its caller-owned JSONL into the existing
+  app-private benchmark directory.
 
 A debug build must include a valid 40-character source commit SHA. The build
 resolves `safeMobileSourceCommit` Gradle property, then
