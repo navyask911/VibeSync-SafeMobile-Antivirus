@@ -381,9 +381,14 @@ import kotlinx.coroutines.launch
    uiScope.launch {
     try {
      val summary = withContext(Dispatchers.IO) {
+      // Build the bounded pilot JSONL first; open the user-selected document only
+      // after extraction completes so parser failures do not leave a partial file.
+      val buffer = java.io.ByteArrayOutputStream()
+      val result = DebugDrebinFeatureVectorExporter(context).exportInstalledPackages(buffer)
       val output = context.contentResolver.openOutputStream(uri, "w")
        ?: error("The selected destination could not be opened for writing.")
-      output.use { DebugDrebinFeatureVectorExporter(context).exportInstalledPackages(it) }
+      output.use { it.write(buffer.toByteArray()) }
+      result
      }
      val result = context.getString(
       R.string.drebin_export_result,
