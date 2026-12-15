@@ -1,4 +1,5 @@
 """Harmless offline fixtures for the benchmark's fail-closed reporting rules."""
+import hashlib
 import json
 import os
 import tempfile
@@ -17,7 +18,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
     def test_missing_device_scans_cannot_generate_metrics(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            bench.save(root/"plan.json",{"samples":[{"sample_id":"b0000","label":"benign","sha256":"0"*64}]})
+            bench.save(root/"plan.json",{"samples":[{"sample_id":"fdroid-b0000","label":"benign","sha256":"0"*64}]})
             (root/"results").mkdir()
             a=types.SimpleNamespace(plan=root/"plan.json",results=root/"results",
                 output_json=root/"metrics.json",output_markdown=root/"report.md")
@@ -29,9 +30,9 @@ class IndustryBenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);results=root/"results";results.mkdir()
             source=[];out=[]
-            for label,prefix in (("benign","b"),("malicious","m")):
+            for label,prefix,offset in (("benign","fdroid-b",0),("malicious","malware-m",100)):
                 for i in range(100):
-                    sid=prefix+("%04d"%i);sha=("%064x"%(i+1+(100 if prefix=="m" else 0)))
+                    sid=prefix+("%04d"%i);sha=("%064x"%(i+1+offset))
                     source.append({"sample_id":sid,"label":label,"sha256":sha})
                     verdict=("THREAT" if (label=="malicious" and i<10) or (label=="benign" and i<5) else "NO_MATCH")
                     out.append(dict(sample_id=sid,label=label,sha256=sha,verdict=verdict,duration_ms=7,ml_scored=False))
@@ -51,9 +52,9 @@ class IndustryBenchmarkTests(unittest.TestCase):
 
     def test_ten_matrix_shards_partition_each_label_exactly_once(self):
         samples=[]
-        for prefix,label in (("b","benign"),("m","malicious")):
+        for prefix,label,offset in (("fdroid-b","benign",0),("malware-m","malicious",100)):
             samples.extend(dict(sample_id=f"{prefix}{i:04d}",label=label,
-                sha256=f"{i+(100 if prefix=='m' else 0):064x}")
+                sha256=f"{i+offset:064x}",relative_path=f"{'b' if label=='benign' else 'm'}{i:04d}.apk")
                 for i in range(100))
         plan={"samples":samples}
         seen=set()
@@ -71,9 +72,10 @@ class IndustryBenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);shards=root/"shards";shards.mkdir()
             plan=[]
-            for prefix,label in (("b","benign"),("m","malicious")):
+            for prefix,label,offset in (("fdroid-b","benign",0),("malware-m","malicious",100)):
+                apk_prefix="b" if label=="benign" else "m"
                 plan.extend(dict(sample_id=f"{prefix}{i:04d}",label=label,
-                    sha256=f"{i+(100 if prefix=='m' else 0):064x}")
+                    sha256=f"{i+offset:064x}",relative_path=f"{apk_prefix}{i:04d}.apk")
                     for i in range(100))
             bench.save(root/"plan.json",{"samples":plan,"provenance":{"commit":"synthetic-tests"}})
             params=types.SimpleNamespace(shards=shards,plan=root/"plan.json",results=root/"results",run_id="12345")
@@ -85,8 +87,38 @@ class IndustryBenchmarkTests(unittest.TestCase):
                     selected=bench.shard_samples({"samples":plan},shard,label)
                     rows=[dict(**s,verdict="NO_MATCH",duration_ms=3) for s in selected]
                     bench.save(part/f"batch-{label}.json",{"samples":rows})
+                    component_rows=[]
+                    android_rows=[]
+                    for sample in selected:
+                        apk_file=Path(sample["relative_path"]).name
+                        component_rows.append({
+                            "sample_id":sample["sample_id"],
+                            "components":[{"component":"base","file":apk_file,"apk_sha256":sample["sha256"]}]
+                        })
+                        group_hash=hashlib.sha256(
+                            f"base\\t{sample['sha256']}\\n".encode("utf8")
+                        ).hexdigest()
+                        android_rows.append({
+                            "sample_id":sample["sample_id"],
+                            "apk_group_sha256":group_hash,
+                            "android_app_commit":"a"*40,
+                            "android_api_level":33,
+                            "android_status":"FEATURES",
+                            "android_vector":[0]*215,
+                            "android_reason":None
+                        })
+                    (part/f"component-groups-{label}.jsonl").write_text(
+                        "\\n".join(json.dumps(row,sort_keys=True) for row in component_rows)+"\\n",
+                        encoding="utf8"
+                    )
+                    (part/f"android-groups-{label}.jsonl").write_text(
+                        "\\n".join(json.dumps(row,sort_keys=True) for row in android_rows)+"\\n",
+                        encoding="utf8"
+                    )
             bench.merge(params)
             self.assertEqual(len(list(params.results.glob("batch-*.json"))),20)
+            self.assertEqual(len(list(params.results.glob("component-groups-*.jsonl"))),20)
+            self.assertEqual(len(list(params.results.glob("android-groups-*.jsonl"))),20)
             a=types.SimpleNamespace(plan=params.plan,results=params.results,
                 output_json=root/"metrics.json",output_markdown=root/"report.md")
             bench.summarize(a)
