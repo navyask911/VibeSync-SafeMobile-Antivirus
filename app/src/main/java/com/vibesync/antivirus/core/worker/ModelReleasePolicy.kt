@@ -1,5 +1,6 @@
 package com.vibesync.antivirus.core.worker
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Research update channel: versioning and bundle integrity, never production ML approval. */
