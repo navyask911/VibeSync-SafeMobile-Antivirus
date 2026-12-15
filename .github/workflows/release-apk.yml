@@ -375,7 +375,7 @@ jobs:
       - name: Upload verified Play Console AAB as GitHub Actions artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-Play-AAB-${{ github.run_id }}
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-Play-AAB-${{ github.run_id }}
           path: ${{ steps.verify-aab.outputs.aab_path }}
           if-no-files-found: error
           retention-days: 30
@@ -383,7 +383,7 @@ jobs:
       - name: Upload signed installable test APK as GitHub Actions artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-Signed-APK-${{ github.run_id }}
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-Signed-APK-${{ github.run_id }}
           path: ${{ steps.verify-aab.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 30
@@ -406,7 +406,7 @@ jobs:
       - name: Upload four-tab screenshots artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-UI-Screenshots-${{ github.run_id }}
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-UI-Screenshots-${{ github.run_id }}
           path: build/ui-screenshots-v${{ steps.verify-aab.outputs.version_name }}.zip
           if-no-files-found: error
           retention-days: 30
