@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
 import com.vibesync.antivirus.data.repository.ThreatIntelligenceRepository
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
@@ -33,11 +34,14 @@ class IndustryBenchmarkInstrumentedTest {
             hashDatabaseManager = app.hashDatabaseManager)
         val outputs = JSONArray()
         val researchScanner = MachineLearningScanner(app)
+        val exportGroups = mutableListOf<DebugDrebinFeatureVectorExporter.SampleApkGroup>()
         for (i in 0 until inputs.length()) {
             val sample = inputs.getJSONObject(i)
             val id = sample.getString("sample_id")
-            assertTrue(id.matches(Regex("[bm][0-9]{4}")))
-            val apk = File(dir, "$id.apk")
+            assertTrue(id.matches(Regex("(fdroid-b|malware-m)[0-9]{4}")))
+            val apkName = sample.getString("apk_filename")
+            assertTrue(apkName.matches(Regex("[bm][0-9]{4}\\.apk")))
+            val apk = File(dir, apkName)
             assertTrue(apk.isFile && apk.canonicalFile.parentFile == dir.canonicalFile)
             // Stream hash instead of loading untrusted APKs into memory.
             val sha = MessageDigest.getInstance("SHA-256")
@@ -51,6 +55,12 @@ class IndustryBenchmarkInstrumentedTest {
             }
             val sha256 = sha.digest().joinToString("") { "%02x".format(it) }
             assertEquals(sample.getString("sha256"), sha256)
+            exportGroups += DebugDrebinFeatureVectorExporter.SampleApkGroup(
+                sampleId = id,
+                components = listOf(
+                    DebugDrebinFeatureVectorExporter.NamedApkComponent(name = apk.name, file = apk)
+                )
+            )
             val result = scanner.scanFile(apk, persistAllAudit = false)
             // Independently score the pinned 215-feature research model. This score
             // is never passed into PackageScanner's production verdict.
@@ -67,6 +77,16 @@ class IndustryBenchmarkInstrumentedTest {
                 .put("ml_scored", result.mlProbability != null)
                 .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
         }
+        // Export the exact staged APK bytes before the runner's cleanup trap removes them.
+        // This is debug-only static feature extraction; no APK is installed, executed or uploaded.
+        val androidOutput = ByteArrayOutputStream()
+        val exportSummary = DebugDrebinFeatureVectorExporter(app)
+            .exportSampleGroups(exportGroups, androidOutput)
+        assertEquals(inputs.length(), exportSummary.candidatePackages)
+        assertEquals(inputs.length(), exportSummary.exportedGroups)
+        assertEquals(inputs.length(), exportSummary.featureGroups + exportSummary.unscannableGroups)
+        File(dir, "android-groups.jsonl").writeBytes(androidOutput.toByteArray())
+
         File(dir, "batch-results.json").writeText(JSONObject().put("samples", outputs).toString())
     }
 }
