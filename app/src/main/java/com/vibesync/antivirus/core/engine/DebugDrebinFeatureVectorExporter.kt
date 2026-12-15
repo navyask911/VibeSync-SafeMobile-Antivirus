@@ -224,7 +224,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         }
 
         writer.flush()
-        Summary(
+        return Summary(
             candidatePackages = sortedPackages.size,
             exportedGroups = exportedGroups,
             featureGroups = featureGroups,
