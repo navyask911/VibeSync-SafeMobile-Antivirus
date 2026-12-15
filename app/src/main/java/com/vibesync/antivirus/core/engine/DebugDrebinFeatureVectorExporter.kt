@@ -23,8 +23,9 @@ import org.json.JSONObject
  * Explicit, local-only debug export of the exact package-scan Drebin-215 feature path.
  *
  * This class never invokes TFLite, reads model probabilities, persists APKs, schedules work,
- * or performs network operations. Its only output is the caller-provided stream selected by
- * the visible UI through ACTION_CREATE_DOCUMENT.
+ * or performs network operations. Its only output is the caller-provided stream. The UI
+ * supplies its ACTION_CREATE_DOCUMENT destination; benchmark instrumentation supplies a
+ * temporary app-private stream while its staged APK files are still present.
  */
 internal class DebugDrebinFeatureVectorExporter(context: Context) {
     data class Summary(
@@ -36,7 +37,20 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         val truncated: Boolean
     )
 
+    /** A named APK component supplied by a staged benchmark or the installed-package adapter. */
+    internal data class ApkComponentInput(
+        val name: String,
+        val file: java.io.File
+    )
+
+    /** One complete base/split package group with its caller-supplied privacy-safe sample ID. */
+    internal data class PackageGroupInput(
+        val sampleId: String,
+        val components: List<ApkComponentInput>
+    )
+
     private data class HashedComponent(
+        val name: String,
         val file: java.io.File,
         val sha256: String
     )
@@ -64,10 +78,22 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
             .sortedBy { it.packageName }
             .toList()
 
-        exportPackageGroups(thirdParty, output, commit)
+        val groups = thirdParty.mapIndexed { index, info ->
+            val components = resolveDrebinApkComponents(info)?.mapIndexed { componentIndex, file ->
+                ApkComponentInput(
+                    name = if (componentIndex == 0) "base" else "split_${componentIndex - 1}",
+                    file = file
+                )
+            }.orEmpty()
+            PackageGroupInput(
+                sampleId = "opaque-pilot-" + (index + 1).toString().padStart(4, '0'),
+                components = components
+            )
+        }
+        exportGroups(groups, output, commit)
     }
 
-    /** Internal injection point for instrumentation tests; still enforces debug-only execution. */
+    /** Internal injection point for installed-package instrumentation tests. */
     internal suspend fun exportPackageGroups(
         packageInfos: List<PackageInfo>,
         output: OutputStream
@@ -75,33 +101,73 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         requireDebugBuild()
         val commit = validatedSourceCommit()
         verifyFrozenSchema()
-        exportPackageGroups(packageInfos, output, commit)
-    }
-
-    private suspend fun exportPackageGroups(
-        packageInfos: List<PackageInfo>,
-        output: OutputStream,
-        commit: String
-    ): Summary {
         val sortedPackages = packageInfos
             .filter { it.packageName?.isNotBlank() == true }
             .sortedBy { it.packageName }
+        val groups = sortedPackages.mapIndexed { index, info ->
+            val components = resolveDrebinApkComponents(info)?.mapIndexed { componentIndex, file ->
+                ApkComponentInput(
+                    name = if (componentIndex == 0) "base" else "split_${componentIndex - 1}",
+                    file = file
+                )
+            }.orEmpty()
+            PackageGroupInput(
+                sampleId = "opaque-pilot-" + (index + 1).toString().padStart(4, '0'),
+                components = components
+            )
+        }
+        exportGroups(groups, output, commit)
+    }
+
+    /**
+     * Debug-only entry point for a staged benchmark or other caller with explicit, named APK files.
+     * The supplied sample IDs are preserved verbatim; component names participate in the audit hash.
+     */
+    internal suspend fun exportNamedApkGroups(
+        groups: List<PackageGroupInput>,
+        output: OutputStream
+    ): Summary = withContext(Dispatchers.IO) {
+        requireDebugBuild()
+        val commit = validatedSourceCommit()
+        verifyFrozenSchema()
+        require(groups.all { SAMPLE_ID_PATTERN.matches(it.sampleId) }) {
+            "Every exported group must have a bounded, non-empty sample_id."
+        }
+        require(groups.map { it.sampleId }.distinct().size == groups.size) {
+            "Duplicate sample_id in named APK groups."
+        }
+        exportGroups(groups, output, commit)
+    }
+
+    private suspend fun exportGroups(
+        groups: List<PackageGroupInput>,
+        output: OutputStream,
+        commit: String
+    ): Summary {
         val writer = BufferedWriter(OutputStreamWriter(output, Charsets.UTF_8))
-        val cappedPackages = sortedPackages.take(MAX_GROUPS)
+        val cappedGroups = groups.take(MAX_GROUPS)
         var exportedGroups = 0
         var featureGroups = 0
         var unscannableGroups = 0
         var hashedComponents = 0
         var totalComponents = 0
-        var truncated = sortedPackages.size > cappedPackages.size
+        var truncated = groups.size > cappedGroups.size
 
-        for (info in cappedPackages) {
+        for (group in cappedGroups) {
             currentCoroutineContext().ensureActive()
-            val ordinal = exportedGroups + 1
-            val sampleId = "opaque-pilot-" + ordinal.toString().padStart(4, '0')
-            val components = resolveDrebinApkComponents(info)
+            val sampleId = group.sampleId
+            val components = group.components.sortedWith(
+                compareBy<ApkComponentInput> { if (it.name == "base") 0 else 1 }.thenBy { it.name }
+            )
 
-            if (components == null) {
+            if (components.isEmpty() ||
+                components.count { it.name == "base" } != 1 ||
+                components.map { it.name }.distinct().size != components.size ||
+                components.any {
+                    !COMPONENT_NAME_PATTERN.matches(it.name) ||
+                        (it.name != "base" && !it.name.startsWith("split_"))
+                }
+            ) {
                 writer.write(unscannableRecord(
                     sampleId = sampleId,
                     commit = commit,
@@ -127,7 +193,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
                 continue
             }
 
-            if (components.any { !it.isFile || !it.canRead() }) {
+            if (components.any { !it.file.isFile || !it.file.canRead() }) {
                 writer.write(unscannableRecord(
                     sampleId = sampleId,
                     commit = commit,
@@ -146,7 +212,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
                 break
             }
 
-            if (!withinExtractorByteLimit(components)) {
+            if (!withinExtractorByteLimit(components.map { it.file })) {
                 writer.write(unscannableRecord(
                     sampleId = sampleId,
                     commit = commit,
@@ -163,8 +229,9 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
             val hashed = try {
                 components.map { component ->
                     HashedComponent(
-                        file = component,
-                        sha256 = sha256File(component)
+                        name = component.name,
+                        file = component.file,
+                        sha256 = sha256File(component.file)
                     )
                 }
             } catch (_: Exception) {
@@ -225,7 +292,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
 
         writer.flush()
         return Summary(
-            candidatePackages = sortedPackages.size,
+            candidatePackages = groups.size,
             exportedGroups = exportedGroups,
             featureGroups = featureGroups,
             unscannableGroups = unscannableGroups,
@@ -309,15 +376,13 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
     }
 
     /**
-     * Canonical package-group digest: lowercase component SHA-256 strings, sorted
-     * lexicographically and newline-delimited with a trailing newline. This binds
-     * the group to every base/split APK byte sequence and is reproducible off-device.
+     * Canonical audit digest: sort (component name, lowercase SHA-256) pairs by name,
+     * then append exactly "name<TAB>digest<LF>" for each component. The final LF is required.
      */
     private fun componentGroupSha256(components: List<HashedComponent>): String {
-        val canonical = components.map { it.sha256 }.sorted().joinToString(
-            separator = "\n",
-            postfix = "\n"
-        )
+        val canonical = components.sortedBy { it.name }.joinToString(separator = "") { component ->
+            "${component.name}\t${component.sha256.lowercase(Locale.ROOT)}\n"
+        }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
     }
 
@@ -372,6 +437,8 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         const val REASON_NON_BINARY_VECTOR = "FEATURE_VECTOR_NOT_BINARY_215"
         const val REASON_EXTRACTION_FAILED = "FEATURE_EXTRACTION_FAILED"
         val SOURCE_COMMIT_PATTERN = Regex("[0-9a-f]{40}")
+        val SAMPLE_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+        val COMPONENT_NAME_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
         const val EXPECTED_SCHEMA_SHA256 =
             "ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac"
     }

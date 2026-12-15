@@ -145,7 +145,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: industry-benchmark-shard-${{ matrix.shard }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/industry/results/batch-*.json
+          path: |
+            ${{ runner.temp }}/industry/results/batch-*.json
+            ${{ runner.temp }}/industry/results/android-groups-*.jsonl
+            ${{ runner.temp }}/industry/results/component-groups-*.jsonl
           if-no-files-found: error
           retention-days: 14
       - name: Delete temporary APKs even on failure

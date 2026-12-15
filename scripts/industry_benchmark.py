@@ -43,7 +43,7 @@ def prepare(a):
                 or row.get("url")!=malwarebazaar.sample_url(sha)
                 or manifest.get("source_commit")!=malwarebazaar.SOURCE_COMMIT):
             bad("Malware candidate must have valid provider and SHA-256")
-        malicious.append({"sample_id":"m%04d"%i,"label":"malicious","provider":"malwarebazaar",
+        malicious.append({"sample_id":"malware-m%04d"%i,"label":"malicious","provider":"malwarebazaar",
                           "sha256":sha,"source_filename":row.get("source_filename",""),
                           "url":row["url"],"relative_path":"m%04d.apk"%i})
     index_raw=fetch(INDEX,125*1024*1024)
@@ -63,7 +63,7 @@ def prepare(a):
     benign.sort(key=lambda x:hashlib.sha256(x["url"].encode()).hexdigest())
     benign=benign[:100]
     for i,row in enumerate(benign):
-        row["sample_id"]="b%04d"%i
+        row["sample_id"]="fdroid-b%04d"%i
         row["relative_path"]="b%04d.apk"%i
     if len(benign)!=100 or len(set(x["sha256"] for x in benign+malicious))!=200:
         bad("Exactly 100 distinct F-Droid APKs and 100 distinct malware candidate hashes required")
@@ -91,7 +91,7 @@ def shard_samples(plan, shard, label):
     ordered=[s for s in samples if s.get("label")==label]
     if len(ordered)!=100:
         bad("Shard requires exactly 100 samples in each label class")
-    expected_prefix="b" if label=="benign" else "m"
+    expected_prefix="fdroid-b" if label=="benign" else "malware-m"
     if any(s.get("sample_id")!=f"{expected_prefix}{i:04d}" for i,s in enumerate(ordered)):
         bad("Shard expected deterministic sample ID order")
     return ordered[shard*10:(shard+1)*10]
@@ -120,8 +120,19 @@ def stage(a):
             raw=fetch(s["url"],MAX_APK)
         validate_apk_bytes(raw,s["sha256"])
         target=a.root/s["relative_path"];target.write_bytes(raw)
-    save(a.root/"batch.json",dict(samples=[{k:s[k] for k in ("sample_id","label","sha256")} for s in selected]))
-    print("Staged ten pinned APKs for "+description,flush=True)
+    batch_samples=[]
+    component_lines=[]
+    for sample in selected:
+        apk_file=Path(sample["relative_path"]).name
+        batch_samples.append({"sample_id":sample["sample_id"],"label":sample["label"],
+                              "sha256":sample["sha256"],"apk_file":apk_file})
+        component_lines.append(json.dumps({
+            "sample_id":sample["sample_id"],
+            "components":[{"component":"base","file":apk_file,"apk_sha256":sample["sha256"]}]
+        },sort_keys=True))
+    save(a.root/"batch.json",{"samples":batch_samples})
+    (a.root/"component-groups.jsonl").write_text("\n".join(component_lines)+"\n",encoding="utf8")
+    print("Staged ten pinned APKs and canonical component manifest for "+description,flush=True)
 
 
 def merge(a):
@@ -138,7 +149,9 @@ def merge(a):
         bad("Aggregator destination must start empty (never merge with stale output)")
     for shard in range(10):
         folder=a.shards/f"industry-benchmark-shard-{shard}-{a.run_id}"
-        expected_files={"batch-benign.json","batch-malicious.json"}
+        expected_files={"batch-benign.json","batch-malicious.json",
+                        "android-groups-benign.jsonl","android-groups-malicious.jsonl",
+                        "component-groups-benign.jsonl","component-groups-malicious.jsonl"}
         actual_files={p.name for p in folder.iterdir() if p.is_file()}
         if actual_files!=expected_files:
             bad(f"Shard {shard} missing/extra results: {sorted(actual_files)}")
@@ -159,7 +172,51 @@ def merge(a):
                 if isinstance(duration,bool) or not isinstance(duration,(int,float)) or (
                     not __import__("math").isfinite(duration)) or duration<0:
                     bad("Invalid real-device scan time")
+
+            # Validate the reference component manifest and Android's seven-field feature JSONL.
+            component_path=folder/f"component-groups-{label}.jsonl"
+            android_path=folder/f"android-groups-{label}.jsonl"
+            component_rows=[json.loads(line) for line in component_path.read_text(encoding="utf8").splitlines() if line.strip()]
+            android_rows=[json.loads(line) for line in android_path.read_text(encoding="utf8").splitlines() if line.strip()]
+            if len(component_rows)!=10 or len(android_rows)!=10:
+                bad(f"Shard {shard} {label}: incomplete component or Android feature JSONL")
+            expected_fields={"sample_id","apk_group_sha256","android_app_commit","android_api_level",
+                             "android_status","android_vector","android_reason"}
+            for index,(component_row,android_row,planned) in enumerate(zip(component_rows,android_rows,expected)):
+                sid=planned["sample_id"]
+                apk_file=Path(planned["relative_path"]).name
+                if component_row.get("sample_id")!=sid or android_row.get("sample_id")!=sid:
+                    bad(f"Shard {shard} {label}: sample_id mismatch across manifest and Android JSONL")
+                components=component_row.get("components")
+                if (not isinstance(components,list) or len(components)!=1 or
+                    components[0].get("component")!="base" or components[0].get("file")!=apk_file or
+                    components[0].get("apk_sha256")!=planned["sha256"]):
+                    bad(f"Shard {shard} {label}: reference component manifest mismatch")
+                if set(android_row)!=expected_fields:
+                    bad(f"Shard {shard} {label}: Android JSONL field shape changed")
+                expected_group=hashlib.sha256(f"base\t{planned['sha256']}\n".encode("utf8")).hexdigest()
+                if android_row.get("apk_group_sha256")!=expected_group:
+                    bad(f"Shard {shard} {label}: apk_group_sha256 differs from canonical reference digest")
+                if not re.fullmatch(r"[0-9a-f]{40}",str(android_row.get("android_app_commit",""))):
+                    bad("Invalid Android source commit in feature JSONL")
+                api=android_row.get("android_api_level")
+                if isinstance(api,bool) or not isinstance(api,int) or api<26:
+                    bad("Invalid Android API level in feature JSONL")
+                status=android_row.get("android_status")
+                vector=android_row.get("android_vector")
+                reason=android_row.get("android_reason")
+                if status=="FEATURES":
+                    if (not isinstance(vector,list) or len(vector)!=215 or
+                        any(type(value) is not int or value not in (0,1) for value in vector) or reason is not None):
+                        bad("Malformed 215-bit FEATURES record")
+                elif status=="UNSCANNABLE":
+                    if vector is not None or not isinstance(reason,str) or not reason:
+                        bad("Malformed UNSCANNABLE record")
+                else:
+                    bad("Unknown Android feature record status")
             shutil.copyfile(path,a.results/f"batch-{shard}-{label}.json")
+            shutil.copyfile(component_path,a.results/f"component-groups-{shard}-{label}.jsonl")
+            shutil.copyfile(android_path,a.results/f"android-groups-{shard}-{label}.jsonl")
         print(f"Verified shard {shard}: 10 benign + 10 malicious Android scan records",flush=True)
     print("Strict merge complete: 10 artifacts, 20 batches, 200 recorded APKs",flush=True)
 

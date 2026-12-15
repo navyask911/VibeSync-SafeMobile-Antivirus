@@ -35,7 +35,7 @@ echo "Verified /data/local/tmp -> app-private handoff setup."
 stage_as_app_uid() {
   local host_file="$1"
   local name="${host_file##*/}"
-  [[ "$name" == "batch.json" || "$name" =~ ^[bm][0-9]{4}\.apk$ ]] || {
+  [[ "$name" == "batch.json" || "$name" == "component-groups.jsonl" || "$name" =~ ^[bm][0-9]{4}\.apk$ ]] || {
     echo "SAFE STOP: Unexpected staged filename: $name" >&2
     return 1
   }
@@ -85,12 +85,14 @@ for label in benign malicious; do
     exit 1
   fi
   adb exec-out run-as "$app_id" cat "$private/batch-results.json" > "$root/results/batch-$label.json"
+  adb exec-out run-as "$app_id" cat "$private/android-groups.jsonl" > "$root/results/android-groups-$label.jsonl"
+  cp "$root/corpus/component-groups.jsonl" "$root/results/component-groups-$label.jsonl"
   python3 - "$root/results/batch-$label.json" "$label" "$BENCHMARK_SHARD" <<'PY'
 import json,sys
 from pathlib import Path
 rows=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")).get("samples")
 label,shard=sys.argv[2],int(sys.argv[3])
-prefix="b" if label=="benign" else "m"
+prefix="fdroid-b" if label=="benign" else "malware-m"
 expected=[f"{prefix}{i:04d}" for i in range(shard*10,(shard+1)*10)]
 assert isinstance(rows,list) and len(rows)==10, "Incomplete on-device batch"
 assert [r.get("sample_id") for r in rows]==expected, "Unexpected shard or APK order"

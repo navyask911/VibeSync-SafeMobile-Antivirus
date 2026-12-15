@@ -45,7 +45,7 @@ Every non-empty line contains exactly these fields:
 
 ```json
 {
-  "sample_id": "opaque-pilot-0001",
+  "sample_id": "fdroid-b0000",
   "apk_group_sha256": "64 lowercase hexadecimal characters",
   "android_app_commit": "40 lowercase hexadecimal characters",
   "android_api_level": 35,
@@ -64,15 +64,17 @@ and that the 215 schema indices are complete and unique.
 
 ### Package-group digest
 
-For each package group, the exporter SHA-256 hashes the bytes of the installed
-base APK and each declared split APK independently. It then sorts those
-lowercase component SHA-256 strings lexicographically, joins them with a
-single LF byte (UTF-8 newline) and includes one trailing LF byte. The
-SHA-256 of that canonical byte sequence is `apk_group_sha256`.
+For each group, the exporter SHA-256 hashes each APK component independently.
+It then sorts the lowercase `(component name, component SHA-256)` pairs by
+component name and constructs the exact UTF-8 byte sequence
+`name<TAB>digest<LF>` for every pair, including one trailing LF after the
+last component. The SHA-256 of those bytes is `apk_group_sha256`.
 
-This is deliberately independent of package name, filesystem path, split
-label, install location and enumeration order. It includes every component
-digest exactly once in the resolved group; no partial group digest is emitted
+The names match the independent reference manifest: `base` for the base APK
+and `split_0`, `split_1`, etc. for installed split APKs. Staged benchmark
+samples use the component name `base` while retaining physical files named
+`b####.apk` or `m####.apk`. The digest is independent of package name,
+install location and enumeration order. No partial group digest is emitted
 when a component cannot be resolved or hashed.
 
 ### Unscannable rows
@@ -95,11 +97,15 @@ summary reports truncation. This leaves sufficient capacity for 100+ ordinary
 base-only or small-split groups while keeping the operation bounded. Larger
 installations can be collected in separate controlled test-device states.
 
-The exporter uses deterministic opaque ordinal IDs (`opaque-pilot-0001`,
-etc.) within one file. Use `apk_group_sha256` as the privacy-preserving join
-key to pair with the reference extractor's component-group digest. The
-separately verified APK files and sample labels remain in the local Phase 1
-dataset workflow, not this app export.
+The installed-package UI path continues to use deterministic opaque ordinal
+IDs (`opaque-pilot-0001`, etc.). The benchmark path preserves supplied IDs:
+F-Droid `b####` maps to `fdroid-b####`, and malware-candidate `m####`
+maps to `malware-m####`. These IDs are shared by the pinned plan, the
+`component-groups.jsonl` reference manifest and the Android feature
+`android-groups.jsonl`. The benchmark runs export before removing the
+app-private staged APK files, then pulls the JSONL from the device runner.
+Use `apk_group_sha256` as the privacy-preserving join key between Android
+and reference vectors.
 
 ## ML/release guardrails
 

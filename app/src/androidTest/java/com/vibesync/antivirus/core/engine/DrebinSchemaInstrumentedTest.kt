@@ -134,9 +134,13 @@ class DrebinSchemaInstrumentedTest {
             assertEquals("FEATURES", json.getString("android_status"))
             assertTrue(json.isNull("android_reason"))
 
-            val hashes = listOf(base, split).map(::sha256ForExportTest).sorted()
+            val canonicalComponents = listOf(
+                "base" to sha256ForExportTest(base),
+                "split_0" to sha256ForExportTest(split)
+            ).sortedBy { it.first }
+            val canonical = canonicalComponents.joinToString("") { "${it.first}\t${it.second}\n" }
             val expectedGroup = MessageDigest.getInstance("SHA-256")
-                .digest(hashes.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
+                .digest(canonical.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
             assertEquals(expectedGroup, json.getString("apk_group_sha256"))
 
@@ -155,6 +159,52 @@ class DrebinSchemaInstrumentedTest {
         } finally {
             base.delete()
             split.delete()
+            root.delete()
+        }
+    }
+
+    @Test fun debugJsonlExporterPreservesFdroidSampleIdAndCanonicalNamedComponentDigest() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(app.cacheDir, "drebin-jsonl-fdroid-${System.nanoTime()}")
+        check(root.mkdirs())
+        val stagedApk = File(root, "b0000.apk")
+        val output = ByteArrayOutputStream()
+        try {
+            writeFixtureApk(
+                stagedApk,
+                manifest = createBinaryManifestFixture(permission = "android.permission.INTERNET"),
+                dex = createEmptyDexFixture()
+            )
+            val input = DebugDrebinFeatureVectorExporter.PackageGroupInput(
+                sampleId = "fdroid-b0000",
+                components = listOf(
+                    DebugDrebinFeatureVectorExporter.ApkComponentInput("base", stagedApk)
+                )
+            )
+            val summary = DebugDrebinFeatureVectorExporter(app)
+                .exportNamedApkGroups(listOf(input), output)
+            val line = output.toString(Charsets.UTF_8.name()).trim()
+            val json = JSONObject(line)
+
+            assertEquals(1, summary.exportedGroups)
+            assertEquals(1, summary.featureGroups)
+            assertEquals("fdroid-b0000", json.getString("sample_id"))
+            assertTrue(json.getString("sample_id").length >= 8)
+            val canonical = "base\t${sha256ForExportTest(stagedApk)}\n"
+            val expectedGroup = MessageDigest.getInstance("SHA-256")
+                .digest(canonical.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            assertEquals(expectedGroup, json.getString("apk_group_sha256"))
+            assertEquals(7, json.length())
+            assertFalse(json.has("component_group_hash"))
+            assertEquals(Build.VERSION.SDK_INT, json.getInt("android_api_level"))
+            assertEquals("FEATURES", json.getString("android_status"))
+            assertTrue(json.isNull("android_reason"))
+            assertEquals(215, json.getJSONArray("android_vector").length())
+            assertFalse(line.contains(stagedApk.absolutePath))
+            assertFalse(line.contains(stagedApk.name))
+        } finally {
+            stagedApk.delete()
             root.delete()
         }
     }
