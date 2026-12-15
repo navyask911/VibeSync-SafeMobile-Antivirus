@@ -1,9 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Kannada and French have dedicated translations; other supported locales temporarily use the English fallback. -->
-    <string name="threat_intelligence_unavailable" tools:ignore="MissingTranslation">No verified upstream training statistics are cached on this device.</string>
-    <string name="threat_intelligence_upstream_stale" tools:ignore="MissingTranslation">STALE UPSTREAM DATA · The published update is more than 30 days old.</string>
+    <!-- New Threat Intelligence labels fall back to English in locales without dedicated translations. -->
+    <string name="threat_intelligence_unavailable" tools:ignore="MissingTranslation">No verified upstream research statistics are cached on this device.</string>
+    <string name="threat_intelligence_upstream_stale_age" tools:ignore="MissingTranslation">STALE UPSTREAM DATA · %1$s old.</string>
+    <plurals name="threat_intelligence_age_days" tools:ignore="MissingTranslation">
+        <item quantity="one">%1$s day</item>
+        <item quantity="other">%1$s days</item>
+    </plurals>
+    <plurals name="threat_intelligence_age_hours" tools:ignore="MissingTranslation">
+        <item quantity="one">%1$s hour</item>
+        <item quantity="other">%1$s hours</item>
+    </plurals>
+    <string name="threat_intelligence_age_less_than_hour" tools:ignore="MissingTranslation">less than an hour</string>
     <string name="threat_intelligence_device_title" tools:ignore="MissingTranslation">On-device threat intelligence</string>
     <string name="threat_intelligence_latest_sync_note" tools:ignore="MissingTranslation">Latest sync note: %1$s</string>
     <string name="threat_intelligence_feed_stale" tools:ignore="MissingTranslation">The last successful configured-feed sync is more than 7 days old.</string>
+    <string name="threat_intelligence_feed_offline_status" tools:ignore="MissingTranslation">REMOTE SYNC DISABLED IN THIS OFFLINE BUILD</string>
+    <string name="threat_intelligence_feed_not_configured_status" tools:ignore="MissingTranslation">NOT CONFIGURED</string>
+    <string name="threat_intelligence_feed_consent_disabled_status" tools:ignore="MissingTranslation">CONFIGURED · SYNC DISABLED</string>
+    <string name="threat_intelligence_feed_key_missing_status" tools:ignore="MissingTranslation">SYNC UNAVAILABLE · VERIFICATION KEY MISSING</string>
+    <string name="threat_intelligence_feed_awaiting_status" tools:ignore="MissingTranslation">AWAITING FIRST SYNC</string>
+    <string name="threat_intelligence_feed_offline_note" tools:ignore="MissingTranslation">This offline build uses local indicators only and does not perform remote feed synchronization.</string>
+    <string name="threat_intelligence_feed_not_configured_note" tools:ignore="MissingTranslation">No feed endpoint is configured. Local scanning and stored indicators continue to work offline.</string>
+    <string name="threat_intelligence_feed_consent_disabled_note" tools:ignore="MissingTranslation">A feed endpoint is saved, but remote synchronization is off until you explicitly enable it.</string>
+    <string name="threat_intelligence_feed_key_missing_note" tools:ignore="MissingTranslation">This build has no feed-manifest verification key, so remote feed synchronization is unavailable.</string>
+    <string name="threat_intelligence_feed_enabled_note" tools:ignore="MissingTranslation">Remote synchronization is enabled. It runs only when the configured network and charging requirements are met.</string>
+    <string name="threat_intelligence_feed_never_synced" tools:ignore="MissingTranslation">Never recorded</string>
+    <string name="threat_intelligence_feed_not_used_offline" tools:ignore="MissingTranslation">Not used in this offline build</string>
+    <string name="threat_intelligence_refresh_reloaded" tools:ignore="MissingTranslation">Local indicators and the verified statistics cache were reloaded. No network request was made.</string>
+    <string name="threat_intelligence_refresh_no_snapshot" tools:ignore="MissingTranslation">Local indicators were reloaded; no verified upstream statistics are cached. No network request was made.</string>
+    <string name="threat_intelligence_refresh_failed" tools:ignore="MissingTranslation">The local refresh failed. Previously displayed values were retained.</string>
 </resources>
