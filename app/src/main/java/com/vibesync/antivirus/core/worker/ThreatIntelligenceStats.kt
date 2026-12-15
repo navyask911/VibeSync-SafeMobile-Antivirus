@@ -63,6 +63,9 @@ internal data class ThreatIntelligenceStats(
             val downloadsSource = (json.opt("downloads_source") as? String)?.also {
                 require(it == GITHUB_MODEL_DOWNLOAD_SOURCE)
             }
+            require((downloadsUpdated == null) == (downloadsSource == null)) {
+                "Download counter source and timestamp must be supplied together."
+            }
             if (downloadsUpdated != null) {
                 require(downloadsSource == GITHUB_MODEL_DOWNLOAD_SOURCE)
             }
