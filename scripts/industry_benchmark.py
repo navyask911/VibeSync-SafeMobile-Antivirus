@@ -43,7 +43,7 @@ def prepare(a):
                 or row.get("url")!=malwarebazaar.sample_url(sha)
                 or manifest.get("source_commit")!=malwarebazaar.SOURCE_COMMIT):
             bad("Malware candidate must have valid provider and SHA-256")
-        malicious.append({"sample_id":"m%04d"%i,"label":"malicious","provider":"malwarebazaar",
+        malicious.append({"sample_id":"malware-m%04d"%i,"label":"malicious","provider":"malwarebazaar",
                           "sha256":sha,"source_filename":row.get("source_filename",""),
                           "url":row["url"],"relative_path":"m%04d.apk"%i})
     index_raw=fetch(INDEX,125*1024*1024)
@@ -63,7 +63,7 @@ def prepare(a):
     benign.sort(key=lambda x:hashlib.sha256(x["url"].encode()).hexdigest())
     benign=benign[:100]
     for i,row in enumerate(benign):
-        row["sample_id"]="b%04d"%i
+        row["sample_id"]="fdroid-b%04d"%i
         row["relative_path"]="b%04d.apk"%i
     if len(benign)!=100 or len(set(x["sha256"] for x in benign+malicious))!=200:
         bad("Exactly 100 distinct F-Droid APKs and 100 distinct malware candidate hashes required")
@@ -91,9 +91,9 @@ def shard_samples(plan, shard, label):
     ordered=[s for s in samples if s.get("label")==label]
     if len(ordered)!=100:
         bad("Shard requires exactly 100 samples in each label class")
-    expected_prefix="b" if label=="benign" else "m"
-    if any(s.get("sample_id")!=f"{expected_prefix}{i:04d}" for i,s in enumerate(ordered)):
-        bad("Shard expected deterministic sample ID order")
+    expected_ids=[f"fdroid-b{i:04d}" if label=="benign" else f"malware-m{i:04d}" for i in range(100)]
+    if [s.get("sample_id") for s in ordered]!=expected_ids:
+        bad("Shard expected deterministic privacy-safe sample ID order")
     return ordered[shard*10:(shard+1)*10]
 
 
@@ -120,7 +120,8 @@ def stage(a):
             raw=fetch(s["url"],MAX_APK)
         validate_apk_bytes(raw,s["sha256"])
         target=a.root/s["relative_path"];target.write_bytes(raw)
-    save(a.root/"batch.json",dict(samples=[{k:s[k] for k in ("sample_id","label","sha256")} for s in selected]))
+    save(a.root/"batch.json",dict(samples=[{"sample_id":s["sample_id"],"label":s["label"],
+        "sha256":s["sha256"],"apk_filename":s["relative_path"]} for s in selected]))
     print("Staged ten pinned APKs for "+description,flush=True)
 
 
