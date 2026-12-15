@@ -1202,22 +1202,22 @@ internal fun V17ToolsHubScreen(
     val c = v17Colors(isDark)
     data class Tool(val name: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector,
                     val route: String, val tint: Color)
-    val tools = buildList {
-        add(Tool("Device Posture", "8-point OS & hardware audit", Icons.Default.Shield, "posture", c.accent))
-        add(Tool("Link Checker", "Phishing and URL risk scanner", Icons.Default.Link, "phishing", c.green))
-        add(Tool("Quarantine Vault", "Isolate and purge suspicious files", Icons.Default.Lock, "quarantine", c.amber))
-        add(Tool("Folder Monitor", "SAF directory watch", Icons.Default.Folder, "sentinel", c.accent))
-        add(Tool("System App Guard", "Pre-installed package integrity", Icons.Default.Settings, "guardian", c.green))
-        if (showResearchTools) {
-            add(Tool(
-                name = stringResource(R.string.drebin_export_tool_title),
-                subtitle = stringResource(R.string.drebin_export_tool_subtitle),
-                icon = Icons.Outlined.Science,
-                route = "drebin_export",
-                tint = c.amber
-            ))
-        }
-    }
+    val researchTool = if (showResearchTools) {
+        Tool(
+            name = stringResource(R.string.drebin_export_tool_title),
+            subtitle = stringResource(R.string.drebin_export_tool_subtitle),
+            icon = Icons.Outlined.Science,
+            route = "drebin_export",
+            tint = c.amber
+        )
+    } else null
+    val tools = listOf(
+        Tool("Device Posture", "8-point OS & hardware audit", Icons.Default.Shield, "posture", c.accent),
+        Tool("Link Checker", "Phishing and URL risk scanner", Icons.Default.Link, "phishing", c.green),
+        Tool("Quarantine Vault", "Isolate and purge suspicious files", Icons.Default.Lock, "quarantine", c.amber),
+        Tool("Folder Monitor", "SAF directory watch", Icons.Default.Folder, "sentinel", c.accent),
+        Tool("System App Guard", "Pre-installed package integrity", Icons.Default.Settings, "guardian", c.green)
+    ) + listOfNotNull(researchTool)
     Column(Modifier.fillMaxSize().background(c.device).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         V17SectionHeading("Tools Hub", "Security controls and investigation tools.", Icons.Default.Build, c.accent)
         LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f).fillMaxWidth(),
