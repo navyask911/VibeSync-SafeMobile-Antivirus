@@ -256,6 +256,7 @@ class DashboardWiringTest {
             releaseStatsLoaded = true,
             activeLocalIndicatorCount = 42,
             feedStateLoaded = true,
+            feedRemoteMode = ThreatFeedRemoteMode.ENABLED,
             feedSyncStatus = "SUCCESS",
             feedLastSuccessAt = 1_800_000_000_000L,
             feedImportedCount = 42
@@ -271,7 +272,7 @@ class DashboardWiringTest {
         composeRule.onNodeWithText("On-device threat intelligence").assertIsDisplayed()
         composeRule.onNodeWithText("Active local indicators").assertIsDisplayed()
         composeRule.onNodeWithText("SUCCESS").assertIsDisplayed()
-        composeRule.onNodeWithText("Refresh displayed stats").performClick()
+        composeRule.onNodeWithText("Refresh local stats").performClick()
         assertEquals(1, refreshCount)
     }
 
