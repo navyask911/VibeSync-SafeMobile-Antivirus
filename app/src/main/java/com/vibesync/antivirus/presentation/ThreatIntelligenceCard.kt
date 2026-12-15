@@ -171,8 +171,8 @@ internal fun ThreatIntelligenceCardContent(
                 Text(feedModeNote(state.feedRemoteMode), style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
                 state.feedSyncError?.takeIf {
-                    it.isNotBlank() && (state.feedRemoteMode == ThreatFeedRemoteMode.ENABLED ||
-                        state.feedSyncStatus == "FAILED" || state.feedSyncStatus == "RETRY")
+                    it.isNotBlank() && state.feedRemoteMode == ThreatFeedRemoteMode.ENABLED &&
+                        (state.feedSyncStatus == "FAILED" || state.feedSyncStatus == "RETRY")
                 }?.let {
                     Text(stringResource(R.string.threat_intelligence_latest_sync_note, it),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
