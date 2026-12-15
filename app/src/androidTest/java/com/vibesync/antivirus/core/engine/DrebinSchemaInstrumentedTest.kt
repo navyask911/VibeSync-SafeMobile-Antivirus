@@ -134,7 +134,7 @@ class DrebinSchemaInstrumentedTest {
             assertEquals("FEATURES", json.getString("android_status"))
             assertTrue(json.isNull("android_reason"))
 
-            val expectedGroup = canonicalGroupSha256(listOf(base.name to base, split.name to split))
+            val expectedGroup = canonicalGroupSha256(listOf("base" to base, "split_0" to split))
             assertEquals(expectedGroup, json.getString("apk_group_sha256"))
 
             val vector = json.getJSONArray("android_vector")
@@ -214,7 +214,7 @@ class DrebinSchemaInstrumentedTest {
             assertTrue(json.isNull("android_vector"))
             assertEquals("APK_INVALID", json.getString("android_reason"))
             assertEquals(
-                canonicalGroupSha256(listOf(base.name to base, split.name to split)),
+                canonicalGroupSha256(listOf("base" to base, "split_0" to split)),
                 json.getString("apk_group_sha256")
             )
             assertFeatureRecordShape(json)
