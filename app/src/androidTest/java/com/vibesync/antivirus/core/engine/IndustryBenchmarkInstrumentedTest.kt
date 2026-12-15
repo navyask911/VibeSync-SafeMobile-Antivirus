@@ -65,7 +65,7 @@ class IndustryBenchmarkInstrumentedTest {
             exportGroups += DebugDrebinFeatureVectorExporter.SampleApkGroup(
                 sampleId = id,
                 components = listOf(
-                    DebugDrebinFeatureVectorExporter.NamedApkComponent(name = apk.name, file = apk)
+                    DebugDrebinFeatureVectorExporter.NamedApkComponent(name = "base", file = apk)
                 )
             )
             val result = scanner.scanFile(apk, persistAllAudit = false)
@@ -92,6 +92,21 @@ class IndustryBenchmarkInstrumentedTest {
         assertEquals(inputs.length(), exportSummary.candidatePackages)
         assertEquals(inputs.length(), exportSummary.exportedGroups)
         assertEquals(inputs.length(), exportSummary.featureGroups + exportSummary.unscannableGroups)
+        val exportedRecords = androidOutput.toString(Charsets.UTF_8.name())
+            .lineSequence().filter { it.isNotBlank() }.map(::JSONObject).toList()
+        assertEquals(inputs.length(), exportedRecords.size)
+        for (index in 0 until inputs.length()) {
+            val sample = inputs.getJSONObject(index)
+            val record = exportedRecords[index]
+            assertEquals(sample.getString("sample_id"), record.getString("sample_id"))
+            assertEquals("FEATURES", record.getString("android_status"))
+            val canonical = "base\\t${sample.getString("sha256")}\\n"
+            val expectedGroupHash = MessageDigest.getInstance("SHA-256")
+                .digest(canonical.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            assertEquals(expectedGroupHash, record.getString("apk_group_sha256"))
+            assertEquals(7, record.length())
+        }
         File(dir, "android-groups.jsonl").writeBytes(androidOutput.toByteArray())
 
         File(dir, "batch-results.json").writeText(JSONObject().put("samples", outputs).toString())
