@@ -73,7 +73,8 @@ class IndustryBenchmarkTests(unittest.TestCase):
             plan=[]
             for prefix,label in (("b","benign"),("m","malicious")):
                 plan.extend(dict(sample_id=f"{prefix}{i:04d}",label=label,
-                    sha256=f"{i+(100 if prefix=='m' else 0):064x}")
+                    sha256=f"{i+(100 if prefix=='m' else 0):064x}",
+                    relative_path=f"{prefix}{i:04d}.apk")
                     for i in range(100))
             bench.save(root/"plan.json",{"samples":plan,"provenance":{"commit":"synthetic-tests"}})
             params=types.SimpleNamespace(shards=shards,plan=root/"plan.json",results=root/"results",run_id="12345")
@@ -81,12 +82,32 @@ class IndustryBenchmarkTests(unittest.TestCase):
                 bench.merge(params)
             for shard in range(10):
                 part=shards/f"industry-benchmark-shard-{shard}-12345";part.mkdir()
+                parity_rows=[]
                 for label in ("benign","malicious"):
                     selected=bench.shard_samples({"samples":plan},shard,label)
                     rows=[dict(**s,verdict="NO_MATCH",duration_ms=3) for s in selected]
                     bench.save(part/f"batch-{label}.json",{"samples":rows})
+                    for sample in selected:
+                        apk_sha=sample["sha256"]
+                        parity_rows.append({
+                            "sample_id":sample["sample_id"],
+                            "apk_group_sha256":bench.digest((apk_sha+"\\n").encode("utf8")),
+                            "component_group_hash":bench.digest(
+                                (sample["relative_path"]+"\\t"+apk_sha).encode("utf8")
+                            ),
+                            "android_app_commit":"a"*40,
+                            "android_api_level":33,
+                            "android_status":"FEATURES",
+                            "android_vector":[0]*215,
+                            "android_reason":None
+                        })
+                (part/"android-groups.jsonl").write_text(
+                    "\\n".join(json.dumps(row,separators=(",",":")) for row in parity_rows)+"\\n",
+                    encoding="utf8"
+                )
             bench.merge(params)
             self.assertEqual(len(list(params.results.glob("batch-*.json"))),20)
+            self.assertEqual(len((params.results/"android-groups.jsonl").read_text().splitlines()),200)
             a=types.SimpleNamespace(plan=params.plan,results=params.results,
                 output_json=root/"metrics.json",output_markdown=root/"report.md")
             bench.summarize(a)
