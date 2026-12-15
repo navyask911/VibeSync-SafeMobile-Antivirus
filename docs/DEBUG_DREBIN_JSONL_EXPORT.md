@@ -4,14 +4,16 @@
 
 The debug Tools Hub exposes a visible, user-triggered **Research APK feature export**
 action. It writes `android-groups.jsonl` through Android's document picker.
-Each line is one installed third-party package group. The exporter is intended
-for private Phase 1 Android/reference extractor parity work.
+Each line is one installed third-party package group or one explicitly supplied
+benchmark APK group. The exporter is intended for private Phase 1 Android/reference
+extractor parity work.
 
-It reuses the same installed-package component resolver
+The installed-package path reuses the same component resolver
 (`resolveDrebinApkComponents`), `MachineLearningScanner.extractFeatureVector`,
 frozen `DrebinFeatureContract` schema and `DrebinApkExtractor` used by the
-package scan path. A group is passed as one complete ordered base APK plus all
-declared split APK files. There is no separate Android extractor implementation.
+package scan path. The debug benchmark path accepts a supplied `sample_id` and
+named APK components without installing them. Both paths pass the complete
+component list to the same extractor as one atomic group.
 
 The exporter does not call `scanResearchCandidate`, `scanForProtection`,
 `TfliteInferenceEngine`, or any model probability API. It writes only static
@@ -45,7 +47,7 @@ Every non-empty line contains exactly these fields:
 
 ```json
 {
-  "sample_id": "opaque-pilot-0001",
+  "sample_id": "fdroid-b0000",
   "apk_group_sha256": "64 lowercase hexadecimal characters",
   "android_app_commit": "40 lowercase hexadecimal characters",
   "android_api_level": 35,
@@ -64,16 +66,18 @@ and that the 215 schema indices are complete and unique.
 
 ### Package-group digest
 
-For each package group, the exporter SHA-256 hashes the bytes of the installed
-base APK and each declared split APK independently. It then sorts those
-lowercase component SHA-256 strings lexicographically, joins them with a
-single LF byte (UTF-8 newline) and includes one trailing LF byte. The
-SHA-256 of that canonical byte sequence is `apk_group_sha256`.
+For each group, the exporter SHA-256 hashes every APK component independently.
+It then sorts the `(component name, lowercase SHA-256)` pairs lexicographically
+by name and digest and concatenates exactly
+`name<TAB>digest<LF>` for each pair (UTF-8, with a trailing LF after the
+last pair). The SHA-256 of those canonical bytes is `apk_group_sha256`.
 
-This is deliberately independent of package name, filesystem path, split
-label, install location and enumeration order. It includes every component
-digest exactly once in the resolved group; no partial group digest is emitted
-when a component cannot be resolved or hashed.
+Component names are supplied basenames, never filesystem paths. For installed
+packages, the exporter uses each APK file basename. For benchmark samples, the
+staging metadata supplies the exact staged basename (for example,
+`b0000.apk`). Package identifiers and filesystem paths are not written to
+JSONL. A group digest includes every named component exactly once; no partial
+group digest is emitted when a component cannot be resolved or hashed.
 
 ### Unscannable rows
 
@@ -95,11 +99,18 @@ summary reports truncation. This leaves sufficient capacity for 100+ ordinary
 base-only or small-split groups while keeping the operation bounded. Larger
 installations can be collected in separate controlled test-device states.
 
-The exporter uses deterministic opaque ordinal IDs (`opaque-pilot-0001`,
-etc.) within one file. Use `apk_group_sha256` as the privacy-preserving join
-key to pair with the reference extractor's component-group digest. The
-separately verified APK files and sample labels remain in the local Phase 1
-dataset workflow, not this app export.
+The installed-package UI path continues to use deterministic opaque ordinal IDs
+(`opaque-pilot-0001`, etc.). The benchmark path instead preserves the plan's
+stable IDs: `b####` maps to `fdroid-b####`, and `m####` maps to
+`malware-m####`. Those IDs are carried unchanged through the benchmark plan
+manifest, private `batch.json`, scan-results JSON and Android feature JSONL.
+The staged APK filenames remain `b####.apk` / `m####.apk` and are passed as
+the named component values. The benchmark instrumentation exports the feature
+JSONL while the exact staged files still exist in the app-private
+`files/industry-benchmark` directory; the host retrieves only JSONL before
+the cleanup step deletes the APKs. No APK binaries are uploaded or retained
+as workflow artifacts. Use `apk_group_sha256` as the privacy-preserving join
+key to pair with the reference extractor's component-group digest.
 
 ## ML/release guardrails
 
