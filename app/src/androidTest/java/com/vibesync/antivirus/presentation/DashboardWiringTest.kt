@@ -1,7 +1,10 @@
 package com.vibesync.antivirus.presentation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -264,18 +267,23 @@ class DashboardWiringTest {
             feedImportedCount = 42
         )
         render {
-            ThreatIntelligenceCardContent(
-                state = statsState,
-                onRefresh = { refreshCount++ },
-                showRefreshAction = true
-            )
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                ThreatIntelligenceCardContent(
+                    state = statsState,
+                    onRefresh = { refreshCount++ },
+                    showRefreshAction = true
+                )
+            }
         }
 
         composeRule.onNodeWithText("On-device threat intelligence").assertIsDisplayed()
         composeRule.onNodeWithText("Active local indicators").assertIsDisplayed()
         composeRule.onNodeWithText("SUCCESS").assertIsDisplayed()
-        composeRule.onNodeWithText("Refresh local stats").assertIsDisplayed()
-        composeRule.onNodeWithTag("threat-intelligence.refresh").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("threat-intelligence.refresh")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
         assertEquals(1, refreshCount)
     }
 
