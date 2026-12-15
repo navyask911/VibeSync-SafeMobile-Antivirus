@@ -60,6 +60,7 @@ internal object ModelReleasePolicy {
      */
     fun aggregateModelAssetDownloads(releases: JSONArray): Long {
         var total = 0L
+        var foundModelAsset = false
         val modelTag = Regex("^v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}-model$")
         for (index in 0 until releases.length()) {
             val release = releases.optJSONObject(index) ?: continue
@@ -70,6 +71,7 @@ internal object ModelReleasePolicy {
                 .filter { it.optString("name") == MODEL }
             if (modelAssets.size > 1) throw IllegalArgumentException("Duplicate model assets in a release.")
             val asset = modelAssets.singleOrNull() ?: continue
+            foundModelAsset = true
             val rawCount = asset.opt("download_count") as? Number
                 ?: throw IllegalArgumentException("GitHub model asset download_count is missing or non-numeric.")
             val count = rawCount.toString().toBigDecimal().longValueExact()
