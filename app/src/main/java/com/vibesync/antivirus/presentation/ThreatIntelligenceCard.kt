@@ -69,8 +69,9 @@ internal fun ThreatIntelligenceCardContent(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val locale = LocalConfiguration.current.locales[0]
-    val zone = remember { ZoneId.systemDefault() }
+    val configuration = LocalConfiguration.current
+    val locale = configuration.locales[0]
+    val zone = remember(configuration) { ZoneId.systemDefault() }
     val integers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val percent = remember(locale) {
         NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 2 }
