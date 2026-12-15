@@ -27,8 +27,8 @@ fun cfg(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\""
 val feedManifestPublicKey = providers.environmentVariable("SAFE_MOBILE_FEED_ED25519_PUBLIC_KEY_B64").orNull?.trim().orEmpty()
 val hashDatabasePublicKey = providers.environmentVariable("SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64").orNull?.trim().orEmpty()
 val playIntegrityVerificationUrl = providers.environmentVariable("PLAY_INTEGRITY_VERIFICATION_URL").orNull?.trim().orEmpty()
-// Embed the exact source tree commit in debug/research exports. Local builds resolve HEAD;
- // CI may explicitly supply SAFE_MOBILE_SOURCE_COMMIT or its checkout SHA.
+// Embed the exact source tree commit in debug/research exports. CI supplies the
+// pull-request head SHA; local builds accept a Gradle property or clean Git checkout.
 val appSourceCommitSha = providers.gradleProperty("safeMobileSourceCommit")
     .orElse(providers.environmentVariable("SAFE_MOBILE_SOURCE_COMMIT"))
     .orElse(providers.environmentVariable("GITHUB_SHA"))
@@ -39,8 +39,16 @@ val appSourceCommitSha = providers.gradleProperty("safeMobileSourceCommit")
                 .redirectErrorStream(true)
                 .start()
             val value = process.inputStream.bufferedReader().use { it.readText().trim() }
-            if (process.waitFor() == 0 && Regex("[0-9a-fA-F]{40}").matches(value)) value
-            else "unknown"
+            val exitCode = process.waitFor()
+            val statusProcess = ProcessBuilder("git", "status", "--porcelain")
+                .directory(rootProject.projectDir)
+                .redirectErrorStream(true)
+                .start()
+            val status = statusProcess.inputStream.bufferedReader().use { it.readText() }
+            val statusExit = statusProcess.waitFor()
+            if (exitCode == 0 && statusExit == 0 && status.isBlank() &&
+                Regex("[0-9a-fA-F]{40}").matches(value)
+            ) value else "unknown"
         }.getOrDefault("unknown")
     }).get().trim().lowercase()
 val releaseStoreBase64 = providers.environmentVariable("KEYSTORE_BASE64").orNull
