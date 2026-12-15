@@ -123,6 +123,7 @@ import com.vibesync.antivirus.core.observer.SecurityIncidentSiren
 import com.vibesync.antivirus.core.engine.ScanResult
 import com.vibesync.antivirus.core.engine.BundledYaraEngine
 import com.vibesync.antivirus.core.engine.DetectionSource
+import com.vibesync.antivirus.core.engine.DebugDrebinFeatureVectorExporter
 import com.vibesync.antivirus.core.quarantine.LocalQuarantineManager
 import com.vibesync.antivirus.core.engine.ScanVerdict
 import com.vibesync.antivirus.core.security.GlobalThreatIntelligenceConsent
@@ -364,6 +365,51 @@ import kotlinx.coroutines.launch
  }
  val snackbarHostState = remember { SnackbarHostState() }
  val uiScope = rememberCoroutineScope()
+ var drebinExportRunning by remember { mutableStateOf(false) }
+ var drebinExportResult by remember { mutableStateOf<String?>(null) }
+ var drebinExportError by remember { mutableStateOf<String?>(null) }
+ val drebinExportDocumentLauncher = rememberLauncherForActivityResult(
+  ActivityResultContracts.CreateDocument("application/json")
+ ) { uri ->
+  if (uri == null) {
+   drebinExportResult = context.getString(R.string.drebin_export_cancelled)
+   drebinExportError = null
+  } else if (BuildConfig.DEBUG) {
+   drebinExportRunning = true
+   drebinExportResult = null
+   drebinExportError = null
+   uiScope.launch {
+    try {
+     val summary = withContext(Dispatchers.IO) {
+      val output = context.contentResolver.openOutputStream(uri, "w")
+       ?: error("The selected destination could not be opened for writing.")
+      output.use { DebugDrebinFeatureVectorExporter(context).exportInstalledPackages(it) }
+     }
+     val result = context.getString(
+      R.string.drebin_export_result,
+      summary.exportedGroups,
+      summary.featureGroups,
+      summary.unscannableGroups,
+      summary.hashedApkComponents
+     )
+     drebinExportResult = if (summary.truncated) {
+      context.getString(R.string.drebin_export_truncated, result)
+     } else {
+      result
+     }
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+     throw cancelled
+    } catch (error: Exception) {
+     drebinExportError = context.getString(
+      R.string.drebin_export_failed,
+      error.message?.take(240).orEmpty().ifBlank { "unknown local export error" }
+     )
+    } finally {
+     drebinExportRunning = false
+    }
+   }
+  }
+ }
  var lastHandledManualThreatAlertSequence by remember { mutableStateOf(state.manualThreatAlertSequence) }
  LaunchedEffect(privacyAccepted, activity) {
   if (privacyAccepted && activity != null) adMobManager.refresh(activity)
@@ -960,8 +1006,24 @@ import kotlinx.coroutines.launch
           onTrust = vm::trustApp,
           onRemoveTrust = vm::removeTrust
          )
-         "tools" -> V17ToolsHubScreen(
+         "drebin_export" -> if (BuildConfig.DEBUG) {
+           DrebinFeatureExportScreen(
+            isExporting = drebinExportRunning,
+            resultMessage = drebinExportResult,
+            errorMessage = drebinExportError,
+            onChooseDestination = {
+             drebinExportDocumentLauncher.launch("android-groups.jsonl")
+            }
+           )
+          } else {
+           EmptyState(
+            title = stringResource(R.string.drebin_export_tool_title),
+            description = stringResource(R.string.drebin_export_missing_commit)
+           )
+          }
+          "tools" -> V17ToolsHubScreen(
           isDark = appTheme != com.vibesync.antivirus.ui.theme.AppTheme.LIGHT,
+          showResearchTools = BuildConfig.DEBUG,
           onOpen = { destination ->
            navigateToDestination(destination)
            if (destination == "posture" && privacyAccepted) postureVm.refreshAuditSilently()
