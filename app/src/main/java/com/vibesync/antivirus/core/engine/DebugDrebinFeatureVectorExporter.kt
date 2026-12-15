@@ -115,10 +115,10 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
 
     private fun installedSampleGroups(packageInfos: List<PackageInfo>): List<SampleApkGroup> =
         packageInfos.mapIndexed { index, info ->
-            val components = resolveDrebinApkComponents(info).orEmpty().map { file ->
-                // Only the component basename participates in the digest; no installed path
-                // or package identifier is emitted.
-                NamedApkComponent(name = file.name, file = file)
+            val components = resolveDrebinApkComponents(info).orEmpty().mapIndexed { componentIndex, file ->
+                // Match the independent reference manifest's stable component-role labels.
+                val componentName = if (componentIndex == 0) "base" else "split_${componentIndex - 1}"
+                NamedApkComponent(name = componentName, file = file)
             }
             SampleApkGroup(
                 sampleId = "opaque-pilot-" + (index + 1).toString().padStart(4, '0'),
@@ -133,6 +133,9 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         groups.forEach { group ->
             require(SAMPLE_ID_PATTERN.matches(group.sampleId)) {
                 "sample_id must be at least eight safe ASCII characters."
+            }
+            require(group.components.map { it.name }.toSet().size == group.components.size) {
+                "Component names must be unique within an APK group."
             }
             group.components.forEach { component ->
                 require(
