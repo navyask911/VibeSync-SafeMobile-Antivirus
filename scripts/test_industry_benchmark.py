@@ -75,7 +75,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
             root=Path(tmp);shards=root/"shards";shards.mkdir()
             plan=[]
             for prefix,label in (("b","benign"),("m","malicious")):
-                plan.extend(dict(sample_id=f"{prefix}{i:04d}",label=label,
+                plan.extend(dict(sample_id=("fdroid-b%04d" if prefix=="b" else "malware-m%04d")%i,label=label,
                     sha256=f"{i+(100 if prefix=='m' else 0):064x}")
                     for i in range(100))
             bench.save(root/"plan.json",{"samples":plan,"provenance":{"commit":"synthetic-tests"}})
