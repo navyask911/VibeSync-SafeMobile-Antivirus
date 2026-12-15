@@ -127,6 +127,20 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
                 continue
             }
 
+            if (components.any { !it.isFile || !it.canRead() }) {
+                writer.write(unscannableRecord(
+                    sampleId = sampleId,
+                    commit = commit,
+                    groupSha256 = null,
+                    reason = DrebinApkExtractor.Reason.UNREADABLE_APK.name
+                ).toString())
+                writer.newLine()
+                exportedGroups++
+                unscannableGroups++
+                totalComponents += components.size
+                continue
+            }
+
             if (totalComponents + components.size > MAX_TOTAL_COMPONENTS) {
                 truncated = true
                 break
@@ -269,7 +283,6 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
     private fun withinExtractorByteLimit(files: List<java.io.File>): Boolean {
         var totalBytes = 0L
         for (file in files) {
-            if (!file.isFile || !file.canRead()) return false
             val size = file.length()
             if (size <= 0L || size > MAX_APK_GROUP_BYTES || totalBytes > MAX_APK_GROUP_BYTES - size) {
                 return false
