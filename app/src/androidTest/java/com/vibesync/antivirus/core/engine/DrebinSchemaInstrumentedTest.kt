@@ -139,6 +139,15 @@ class DrebinSchemaInstrumentedTest {
                 .digest(hashes.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
             assertEquals(expectedGroup, json.getString("apk_group_sha256"))
+            val namedHashes = listOf(
+                "base.apk" to sha256ForExportTest(base),
+                "feature.apk" to sha256ForExportTest(split)
+            ).sortedBy { it.first }
+            val canonicalComponents = namedHashes.joinToString("\n") { "${it.first}\t${it.second}" }
+            val expectedComponentGroup = MessageDigest.getInstance("SHA-256")
+                .digest(canonicalComponents.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            assertEquals(expectedComponentGroup, json.getString("component_group_hash"))
 
             val vector = json.getJSONArray("android_vector")
             assertEquals(215, vector.length())
@@ -151,7 +160,95 @@ class DrebinSchemaInstrumentedTest {
             assertFalse(line.contains(packageInfo.packageName))
             assertFalse(line.contains(base.absolutePath))
             assertFalse(line.contains(split.absolutePath))
-            assertEquals(7, json.length())
+            assertEquals(8, json.length())
+            assertEquals(
+                setOf(
+                    "sample_id", "apk_group_sha256", "component_group_hash",
+                    "android_app_commit", "android_api_level", "android_status",
+                    "android_vector", "android_reason"
+                ),
+                json.keys().asSequence().toSet()
+            )
+        } finally {
+            base.delete()
+            split.delete()
+            root.delete()
+        }
+    }
+
+    @Test fun debugJsonlExporterPreservesBenchmarkIdAndCanonicalNamedComponentHash() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(app.cacheDir, "drebin-jsonl-benchmark-${System.nanoTime()}")
+        check(root.mkdirs())
+        val base = File(root, "base.apk")
+        val split = File(root, "feature.apk")
+        val output = ByteArrayOutputStream()
+        try {
+            writeFixtureApk(base, manifest = createBinaryManifestFixture(
+                permission = "android.permission.INTERNET"
+            ), dex = createEmptyDexFixture())
+            writeFixtureApk(split, manifest = createBinaryManifestFixture(
+                action = "android.intent.action.BOOT_COMPLETED"
+            ), dex = createEmptyDexFixture())
+
+            val groups = listOf(
+                DebugDrebinFeatureVectorExporter.NamedApkGroup(
+                    sampleId = "b0000",
+                    components = listOf(
+                        DebugDrebinFeatureVectorExporter.NamedApkComponent("z-feature.apk", split),
+                        DebugDrebinFeatureVectorExporter.NamedApkComponent("a-base.apk", base)
+                    )
+                )
+            )
+            val summary = DebugDrebinFeatureVectorExporter(app)
+                .exportNamedApkGroups(groups, output)
+            val line = output.toString(Charsets.UTF_8.name()).trim()
+            val json = JSONObject(line)
+
+            assertEquals(1, summary.exportedGroups)
+            assertEquals(1, summary.featureGroups)
+            assertEquals(0, summary.unscannableGroups)
+            assertEquals("b0000", json.getString("sample_id"))
+            assertEquals(8, json.length())
+            assertEquals("FEATURES", json.getString("android_status"))
+            assertTrue(json.isNull("android_reason"))
+            assertTrue(json.getString("android_app_commit").matches(Regex("[0-9a-f]{40}")))
+            assertTrue(json.getInt("android_api_level") >= 26)
+
+            val namedHashes = listOf(
+                "z-feature.apk" to sha256ForExportTest(split),
+                "a-base.apk" to sha256ForExportTest(base)
+            ).sortedBy { it.first }
+            val canonicalComponents = namedHashes.joinToString("\n") {
+                "${it.first}\t${it.second}"
+            }
+            val expectedComponentGroup = MessageDigest.getInstance("SHA-256")
+                .digest(canonicalComponents.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            assertEquals(expectedComponentGroup, json.getString("component_group_hash"))
+
+            val sortedApkHashes = namedHashes.map { it.second }.sorted()
+            val legacyCanonical = sortedApkHashes.joinToString("\n", postfix = "\n")
+            val expectedApkGroup = MessageDigest.getInstance("SHA-256")
+                .digest(legacyCanonical.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            assertEquals(expectedApkGroup, json.getString("apk_group_sha256"))
+
+            val vector = json.getJSONArray("android_vector")
+            assertEquals(215, vector.length())
+            for (index in 0 until vector.length()) {
+                assertTrue(vector.getInt(index) == 0 || vector.getInt(index) == 1)
+            }
+            assertEquals(
+                setOf(
+                    "sample_id", "apk_group_sha256", "component_group_hash",
+                    "android_app_commit", "android_api_level", "android_status",
+                    "android_vector", "android_reason"
+                ),
+                json.keys().asSequence().toSet()
+            )
+            assertFalse(line.contains(base.absolutePath))
+            assertFalse(line.contains(split.absolutePath))
         } finally {
             base.delete()
             split.delete()
@@ -190,6 +287,8 @@ class DrebinSchemaInstrumentedTest {
             assertTrue(json.isNull("android_vector"))
             assertEquals("APK_INVALID", json.getString("android_reason"))
             assertTrue(json.getString("apk_group_sha256").matches(Regex("[0-9a-f]{64}")))
+            assertTrue(json.getString("component_group_hash").matches(Regex("[0-9a-f]{64}")))
+            assertEquals(8, json.length())
         } finally {
             base.delete()
             split.delete()
