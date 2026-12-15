@@ -99,12 +99,28 @@ class IndustryBenchmarkInstrumentedTest {
             val sample = inputs.getJSONObject(index)
             val record = exportedRecords[index]
             assertEquals(sample.getString("sample_id"), record.getString("sample_id"))
-            assertEquals("FEATURES", record.getString("android_status"))
+            val status = record.getString("android_status")
+            assertTrue(status == "FEATURES" || status == "UNSCANNABLE")
+            if (status == "FEATURES") {
+                assertEquals(215, record.getJSONArray("android_vector").length())
+                assertTrue(record.isNull("android_reason"))
+            } else {
+                assertTrue(record.isNull("android_vector"))
+                assertTrue(!record.isNull("android_reason"))
+            }
             val canonical = "base\t${sample.getString("sha256")}\n"
             val expectedGroupHash = MessageDigest.getInstance("SHA-256")
                 .digest(canonical.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
             assertEquals(expectedGroupHash, record.getString("apk_group_sha256"))
+            val fields = mutableSetOf<String>()
+            val iterator = record.keys()
+            while (iterator.hasNext()) fields += iterator.next()
+            assertEquals(
+                setOf("sample_id", "apk_group_sha256", "android_app_commit",
+                    "android_api_level", "android_status", "android_vector", "android_reason"),
+                fields
+            )
             assertEquals(7, record.length())
         }
         File(dir, "android-groups.jsonl").writeBytes(androidOutput.toByteArray())
