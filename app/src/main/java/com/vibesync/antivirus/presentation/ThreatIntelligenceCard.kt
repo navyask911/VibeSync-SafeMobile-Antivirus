@@ -139,7 +139,7 @@ internal fun ThreatIntelligenceCardContent(
                 }
                 if (release.isStale) {
                     Text(
-                        stringResource(R.string.threat_intelligence_upstream_stale_age, formatUpstreamAge(release, locale)),
+                        stringResource(R.string.threat_intelligence_upstream_stale_age, formatUpstreamAge(release, integers)),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.tertiary
                     )
@@ -246,19 +246,19 @@ private fun feedModeNote(mode: ThreatFeedRemoteMode): String = when (mode) {
 }
 
 @Composable
-private fun formatUpstreamAge(release: ThreatIntelligenceReleaseStatsUi, locale: Locale): String {
+private fun formatUpstreamAge(release: ThreatIntelligenceReleaseStatsUi, integers: NumberFormat): String {
     val days = release.elapsedAgeDays ?: return stringResource(R.string.threat_intelligence_age_less_than_hour)
     val hours = release.elapsedAgeHours ?: 0L
     val dayCount = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val hourCount = hours.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val dayLabel = if (dayCount > 0) {
-        pluralStringResource(R.plurals.threat_intelligence_age_days, dayCount, dayCount)
+        pluralStringResource(R.plurals.threat_intelligence_age_days, dayCount, integers.format(days))
     } else null
     val hourLabel = if (hourCount > 0) {
-        pluralStringResource(R.plurals.threat_intelligence_age_hours, hourCount, hourCount)
+        pluralStringResource(R.plurals.threat_intelligence_age_hours, hourCount, integers.format(hours))
     } else null
-    return listOfNotNull(dayLabel, hourLabel).joinToString(" ")
-        .ifBlank { stringResource(R.string.threat_intelligence_age_less_than_hour) }
+    val age = listOfNotNull(dayLabel, hourLabel).joinToString(" ")
+    return if (age.isNotBlank()) age else stringResource(R.string.threat_intelligence_age_less_than_hour)
 }
 
 private fun formatResearchTimestamp(value: String, locale: Locale, zone: ZoneId): String {
