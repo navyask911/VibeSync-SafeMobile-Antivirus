@@ -77,12 +77,15 @@ by name and digest and concatenates exactly
 `name<TAB>digest<LF>` for each pair (UTF-8, with a trailing LF after the
 last pair). The SHA-256 of those canonical bytes is `apk_group_sha256`.
 
-Component names are supplied basenames, never filesystem paths. For installed
-packages, the exporter uses each APK file basename. For benchmark samples, the
-staging metadata supplies the exact staged basename (for example,
-`b0000.apk`). Package identifiers and filesystem paths are not written to
-JSONL. A group digest includes every named component exactly once; no partial
-group digest is emitted when a component cannot be resolved or hashed.
+Component names are canonical component roles, never filesystem paths or
+staged filenames. The base APK is named `base`; splits are named
+`split_0`, `split_1`, and so on, matching the independent reference
+component manifest. The staged benchmark filename (for example, `b0000.apk`)
+is only used to locate the bytes and is not part of the digest. Package
+identifiers and filesystem paths are not written to JSONL. Component names
+must be unique within a group. A group digest includes every named component
+exactly once; no partial group digest is emitted when a component cannot be
+resolved or hashed.
 
 ### Unscannable rows
 
