@@ -685,6 +685,12 @@
     <string name="threat_intelligence_model_version">Research model: %1$s</string>
     <string name="threat_intelligence_training_note">These are upstream research and release statistics, not live detection results. On-device protection is provided by the local detection layers below.</string>
     <string name="threat_intelligence_refresh_button">Refresh local stats</string>
+    <string name="threat_intelligence_active_local_indicators">Active local indicators</string>
+    <string name="threat_intelligence_not_available">Not available</string>
+    <string name="threat_intelligence_configured_feed_status">Configured feed status</string>
+    <string name="threat_intelligence_last_successful_sync">Last successful sync</string>
+    <string name="threat_intelligence_last_sync_attempt">Last sync attempt</string>
+    <string name="threat_intelligence_indicators_imported">Indicators imported in latest sync</string>
     <string name="threat_intelligence_refreshing_button">Refreshing local stats…</string>
     <string name="ui_sentinel_add_custom_folder">+ Add Custom Folder</string>
     <string name="ui_sentinel_custom_folders">Custom folders</string>
