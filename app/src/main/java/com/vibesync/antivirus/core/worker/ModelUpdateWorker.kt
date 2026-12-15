@@ -148,9 +148,17 @@ class ModelUpdateWorker(context: Context, params: WorkerParameters) : CoroutineW
             verifyGitHubDigest(asset, sha256(bytes))
             ThreatIntelligenceStats.parse(bytes) ?: throw InvalidCandidate()
             val store = ThreatIntelligenceStore(app.filesDir)
-            // Preserve the last verified release snapshot if the live counter cannot be read.
-            if (!store.write(bytes)) throw IOException("Verified release statistics could not be cached.")
-            val downloads = aggregatePublishedModelDownloads()
+            // Never replace a previously enriched counter with the older static release value
+            // when the live API is unavailable. Seed the verified release fallback only on
+            // clean install, then retry the live counter refresh.
+            val downloads = try {
+                aggregatePublishedModelDownloads()
+            } catch (error: IOException) {
+                if (store.read() == null && !store.write(bytes)) {
+                    throw IOException("Verified release statistics could not be cached.", error)
+                }
+                throw error
+            }
             val enriched = JSONObject(String(bytes, Charsets.UTF_8))
                 .put("total_downloads", downloads)
                 .put("downloads_last_updated", Instant.now().toString())
