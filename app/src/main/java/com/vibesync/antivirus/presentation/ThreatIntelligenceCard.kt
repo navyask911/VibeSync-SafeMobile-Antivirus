@@ -233,7 +233,7 @@ private fun feedStatusLabel(state: ThreatIntelligenceUiState, locale: Locale): S
         ThreatFeedRemoteMode.ENABLED -> state.feedSyncStatus?.replace('_', ' ')?.uppercase(locale)
             ?: stringResource(R.string.threat_intelligence_feed_awaiting_status)
     }
-    return if (state.feedIsStale && state.feedRemoteMode == ThreatFeedRemoteMode.ENABLED) "STALE · $status" else status
+    return status
 }
 
 @Composable
