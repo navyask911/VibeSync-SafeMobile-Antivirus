@@ -215,7 +215,7 @@ def merge(a):
             parity_rows.append(json.dumps(record,separators=(",",":"),sort_keys=True))
         print(f"Verified shard {shard}: 20 Android scans and 20 parity JSONL rows",flush=True)
 
-    (a.results/"android-groups.jsonl").write_text("\\n".join(parity_rows)+"\n",encoding="utf8")
+    (a.results/"android-groups.jsonl").write_text("\n".join(parity_rows)+"\n",encoding="utf8")
     print("Strict merge complete: 10 artifacts, 20 batches, 200 scans and 200 parity rows",flush=True)
 
 def summarize(a):
