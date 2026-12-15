@@ -168,6 +168,7 @@ class DrebinSchemaInstrumentedTest {
         val root = File(app.cacheDir, "drebin-jsonl-fdroid-${System.nanoTime()}")
         check(root.mkdirs())
         val stagedApk = File(root, "b0000.apk")
+        val stagedSplit = File(root, "b0000.split.apk")
         val output = ByteArrayOutputStream()
         try {
             writeFixtureApk(
@@ -175,9 +176,16 @@ class DrebinSchemaInstrumentedTest {
                 manifest = createBinaryManifestFixture(permission = "android.permission.INTERNET"),
                 dex = createEmptyDexFixture()
             )
+            writeFixtureApk(
+                stagedSplit,
+                manifest = createBinaryManifestFixture(action = "android.intent.action.BOOT_COMPLETED"),
+                dex = createEmptyDexFixture()
+            )
             val input = DebugDrebinFeatureVectorExporter.PackageGroupInput(
                 sampleId = "fdroid-b0000",
+                // Deliberately reverse the order: the exported hash must sort named components.
                 components = listOf(
+                    DebugDrebinFeatureVectorExporter.ApkComponentInput("split_0", stagedSplit),
                     DebugDrebinFeatureVectorExporter.ApkComponentInput("base", stagedApk)
                 )
             )
@@ -190,21 +198,35 @@ class DrebinSchemaInstrumentedTest {
             assertEquals(1, summary.featureGroups)
             assertEquals("fdroid-b0000", json.getString("sample_id"))
             assertTrue(json.getString("sample_id").length >= 8)
-            val canonical = "base\t${sha256ForExportTest(stagedApk)}\n"
+            val canonical = listOf(
+                "split_0" to sha256ForExportTest(stagedSplit),
+                "base" to sha256ForExportTest(stagedApk)
+            ).sortedBy { it.first }.joinToString("") {
+                "${it.first}\\t${it.second.lowercase()}\\n"
+            }
             val expectedGroup = MessageDigest.getInstance("SHA-256")
                 .digest(canonical.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
             assertEquals(expectedGroup, json.getString("apk_group_sha256"))
+            assertEquals(
+                setOf("sample_id", "apk_group_sha256", "android_app_commit", "android_api_level",
+                    "android_status", "android_vector", "android_reason"),
+                json.keys().asSequence().toSet()
+            )
             assertEquals(7, json.length())
             assertFalse(json.has("component_group_hash"))
             assertEquals(Build.VERSION.SDK_INT, json.getInt("android_api_level"))
+            assertTrue(json.getString("android_app_commit").matches(Regex("[0-9a-f]{40}")))
             assertEquals("FEATURES", json.getString("android_status"))
             assertTrue(json.isNull("android_reason"))
             assertEquals(215, json.getJSONArray("android_vector").length())
             assertFalse(line.contains(stagedApk.absolutePath))
+            assertFalse(line.contains(stagedSplit.absolutePath))
             assertFalse(line.contains(stagedApk.name))
+            assertFalse(line.contains(stagedSplit.name))
         } finally {
             stagedApk.delete()
+            stagedSplit.delete()
             root.delete()
         }
     }
