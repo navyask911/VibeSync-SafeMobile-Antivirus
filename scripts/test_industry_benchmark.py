@@ -91,9 +91,9 @@ class IndustryBenchmarkTests(unittest.TestCase):
                         apk_sha=sample["sha256"]
                         parity_rows.append({
                             "sample_id":sample["sample_id"],
-                            "apk_group_sha256":bench.digest((apk_sha+"\\n").encode("utf8")),
+                            "apk_group_sha256":bench.digest((apk_sha+"\n").encode("utf8")),
                             "component_group_hash":bench.digest(
-                                (sample["relative_path"]+"\\t"+apk_sha).encode("utf8")
+                                (sample["relative_path"]+"\t"+apk_sha).encode("utf8")
                             ),
                             "android_app_commit":"a"*40,
                             "android_api_level":33,
@@ -102,7 +102,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
                             "android_reason":None
                         })
                 (part/"android-groups.jsonl").write_text(
-                    "\\n".join(json.dumps(row,separators=(",",":")) for row in parity_rows)+"\\n",
+                    "\n".join(json.dumps(row,separators=(",",":")) for row in parity_rows)+"\n",
                     encoding="utf8"
                 )
             bench.merge(params)
