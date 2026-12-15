@@ -9,6 +9,7 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -69,6 +70,14 @@ class ThreatFeedConfigStore(context: Context) {
     }
 
     fun isConfigured(): Boolean = preferences.getString(KEY_URL, "").orEmpty().isNotBlank()
+
+    /** Same stable source key used by ThreatFeedSyncWorker, without exposing the configured URL. */
+    fun configuredSourceKey(): String? {
+        val url = preferences.getString(KEY_URL, "").orEmpty()
+        if (url.isBlank()) return null
+        return MessageDigest.getInstance("SHA-256").digest(url.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
 
     /** Network feed access is a separate explicit consent, false on clean install. */
     fun isSyncEnabled(): Boolean = preferences.getBoolean(KEY_SYNC_ENABLED, false)
