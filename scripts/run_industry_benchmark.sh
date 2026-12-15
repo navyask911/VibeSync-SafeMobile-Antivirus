@@ -85,6 +85,8 @@ for label in benign malicious; do
     exit 1
   fi
   adb exec-out run-as "$app_id" cat "$private/batch-results.json" > "$root/results/batch-$label.json"
+  # Pull the parity export while the exact APK files are still staged app-private.
+  adb exec-out run-as "$app_id" cat "$private/android-groups.jsonl" > "$root/results/android-groups-$label.jsonl"
   python3 - "$root/results/batch-$label.json" "$label" "$BENCHMARK_SHARD" <<'PY'
 import json,sys
 from pathlib import Path
@@ -104,5 +106,9 @@ PY
   adb shell rm -rf "$handoff"
   adb shell run-as "$app_id" rm -rf "$private"
 done
+cat "$root/results/android-groups-benign.jsonl" "$root/results/android-groups-malicious.jsonl" \
+  > "$root/results/android-groups.jsonl"
+rm -f "$root/results/android-groups-benign.jsonl" "$root/results/android-groups-malicious.jsonl"
 test "$(find "$root/results" -maxdepth 1 -name 'batch-*.json' -type f | wc -l)" -eq 2
-echo "Verified shard $BENCHMARK_SHARD: 10 benign + 10 malicious actual Android scans"
+test "$(wc -l < "$root/results/android-groups.jsonl")" -eq 20
+echo "Verified shard $BENCHMARK_SHARD: 10 benign + 10 malicious scans plus 20 Android parity rows"
