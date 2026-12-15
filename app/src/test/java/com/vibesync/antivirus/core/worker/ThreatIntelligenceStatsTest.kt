@@ -78,6 +78,8 @@ class ThreatIntelligenceStatsTest {
         val json = fixture().put("downloads_last_updated", "2026-12-15T10:00:00")
             .put("downloads_source", ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE)
         assertNull(parse(json))
+        json.put("downloads_last_updated", JSONObject.NULL).put("downloads_source", ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE)
+        assertNull(parse(json))
         json.put("downloads_last_updated", "2026-12-15T10:00:00Z").put("downloads_source", "local_counter")
         assertNull(parse(json))
     }
