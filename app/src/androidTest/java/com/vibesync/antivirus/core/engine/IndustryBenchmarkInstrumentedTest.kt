@@ -100,7 +100,7 @@ class IndustryBenchmarkInstrumentedTest {
             val record = exportedRecords[index]
             assertEquals(sample.getString("sample_id"), record.getString("sample_id"))
             assertEquals("FEATURES", record.getString("android_status"))
-            val canonical = "base\\t${sample.getString("sha256")}\\n"
+            val canonical = "base\t${sample.getString("sha256")}\n"
             val expectedGroupHash = MessageDigest.getInstance("SHA-256")
                 .digest(canonical.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
