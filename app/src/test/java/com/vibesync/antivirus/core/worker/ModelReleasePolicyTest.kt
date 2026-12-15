@@ -72,7 +72,7 @@ class ModelReleasePolicyTest {
         val overflow = JSONArray().put(JSONObject().put("tag_name", "v1.0.1-model")
             .put("draft", false).put("prerelease", false)
             .put("assets", JSONArray().put(JSONObject().put("name", "malware_model.tflite")
-                .put("download_count", "9223372036854775807"))))
+                .put("download_count", Long.MAX_VALUE))))
             .put(JSONObject().put("tag_name", "v1.0.2-model")
                 .put("draft", false).put("prerelease", false)
                 .put("assets", JSONArray().put(JSONObject().put("name", "malware_model.tflite").put("download_count", 1))))
