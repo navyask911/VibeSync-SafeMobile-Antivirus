@@ -32,6 +32,7 @@ class IndustryBenchmarkInstrumentedTest {
                 app.database.malwareHashDao(), app.database.threatFeedSyncStateDao()),
             hashDatabaseManager = app.hashDatabaseManager)
         val outputs = JSONArray()
+        val parityGroups = ArrayList<DebugDrebinFeatureVectorExporter.NamedApkGroup>()
         val researchScanner = MachineLearningScanner(app)
         for (i in 0 until inputs.length()) {
             val sample = inputs.getJSONObject(i)
@@ -39,6 +40,18 @@ class IndustryBenchmarkInstrumentedTest {
             assertTrue(id.matches(Regex("[bm][0-9]{4}")))
             val apk = File(dir, "$id.apk")
             assertTrue(apk.isFile && apk.canonicalFile.parentFile == dir.canonicalFile)
+            // Exporter receives this exact staged file and the batch's opaque ID before cleanup.
+            parityGroups.add(
+                DebugDrebinFeatureVectorExporter.NamedApkGroup(
+                    sampleId = id,
+                    components = listOf(
+                        DebugDrebinFeatureVectorExporter.NamedApkComponent(
+                            name = apk.name,
+                            file = apk
+                        )
+                    )
+                )
+            )
             // Stream hash instead of loading untrusted APKs into memory.
             val sha = MessageDigest.getInstance("SHA-256")
             apk.inputStream().use { f ->
@@ -68,5 +81,14 @@ class IndustryBenchmarkInstrumentedTest {
                 .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
         }
         File(dir, "batch-results.json").writeText(JSONObject().put("samples", outputs).toString())
+
+        // Produce Android/reference parity rows from the same files, same sample IDs,
+        // and before the host script removes this app-private batch directory.
+        val parityFile = File(dir, "android-groups.jsonl")
+        val paritySummary = parityFile.outputStream().use { output ->
+            DebugDrebinFeatureVectorExporter(ctx).exportNamedApkGroups(parityGroups, output)
+        }
+        assertEquals(10, paritySummary.exportedGroups)
+        assertEquals(10, parityFile.readLines().size)
     }
 }
