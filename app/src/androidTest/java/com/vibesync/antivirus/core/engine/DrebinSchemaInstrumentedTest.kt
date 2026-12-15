@@ -148,7 +148,7 @@ class DrebinSchemaInstrumentedTest {
             assertFalse(line.contains(packageInfo.packageName))
             assertFalse(line.contains(base.absolutePath))
             assertFalse(line.contains(split.absolutePath))
-            assertEquals(7, json.length())
+            assertFeatureRecordShape(json)
 
             // Benchmark/reference callers preserve their supplied sample ID and component names.
             // Deliberately reverse lexical component-name order to exercise canonical sorting.
@@ -175,7 +175,7 @@ class DrebinSchemaInstrumentedTest {
                 canonicalGroupSha256(listOf("z-base.apk" to base, "a-feature.apk" to split)),
                 suppliedJson.getString("apk_group_sha256")
             )
-            assertEquals(7, suppliedJson.length())
+            assertFeatureRecordShape(suppliedJson)
         } finally {
             base.delete()
             split.delete()
@@ -217,7 +217,7 @@ class DrebinSchemaInstrumentedTest {
                 canonicalGroupSha256(listOf(base.name to base, split.name to split)),
                 json.getString("apk_group_sha256")
             )
-            assertEquals(7, json.length())
+            assertFeatureRecordShape(json)
         } finally {
             base.delete()
             split.delete()
@@ -228,6 +228,25 @@ class DrebinSchemaInstrumentedTest {
     private fun sha256ForExportTest(file: File): String =
         MessageDigest.getInstance("SHA-256").digest(file.readBytes())
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun assertFeatureRecordShape(json: JSONObject) {
+        val keys = mutableSetOf<String>()
+        val iterator = json.keys()
+        while (iterator.hasNext()) keys += iterator.next()
+        assertEquals(
+            setOf(
+                "sample_id",
+                "apk_group_sha256",
+                "android_app_commit",
+                "android_api_level",
+                "android_status",
+                "android_vector",
+                "android_reason"
+            ),
+            keys
+        )
+        assertEquals(7, json.length())
+    }
 
     private fun canonicalGroupSha256(components: List<Pair<String, File>>): String {
         val canonical = components
