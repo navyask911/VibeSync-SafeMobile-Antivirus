@@ -3,14 +3,8 @@
     <!-- New Threat Intelligence labels fall back to English in locales without dedicated translations. -->
     <string name="threat_intelligence_unavailable" tools:ignore="MissingTranslation">No verified upstream research statistics are cached on this device.</string>
     <string name="threat_intelligence_upstream_stale_age" translatable="false" tools:ignore="MissingTranslation">STALE UPSTREAM DATA · %1$s old.</string>
-    <plurals name="threat_intelligence_age_days" translatable="false" tools:ignore="MissingTranslation">
-        <item quantity="one">%1$s day</item>
-        <item quantity="other">%1$s days</item>
-    </plurals>
-    <plurals name="threat_intelligence_age_hours" translatable="false" tools:ignore="MissingTranslation">
-        <item quantity="one">%1$s hour</item>
-        <item quantity="other">%1$s hours</item>
-    </plurals>
+    <string name="threat_intelligence_age_days_format" translatable="false" tools:ignore="MissingTranslation">%1$s days</string>
+    <string name="threat_intelligence_age_hours_format" translatable="false" tools:ignore="MissingTranslation">%1$s hours</string>
     <string name="threat_intelligence_age_less_than_hour" translatable="false" tools:ignore="MissingTranslation">less than an hour</string>
     <string name="threat_intelligence_device_title" tools:ignore="MissingTranslation">On-device threat intelligence</string>
     <string name="threat_intelligence_latest_sync_note" tools:ignore="MissingTranslation">Latest sync note: %1$s</string>
