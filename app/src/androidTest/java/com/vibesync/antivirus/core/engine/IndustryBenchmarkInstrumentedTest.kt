@@ -39,8 +39,15 @@ class IndustryBenchmarkInstrumentedTest {
             val sample = inputs.getJSONObject(i)
             val id = sample.getString("sample_id")
             assertTrue(id.matches(Regex("(fdroid-b|malware-m)[0-9]{4}")))
+            val label = sample.getString("label")
+            val stagedId = when (label) {
+                "benign" -> id.removePrefix("fdroid-")
+                "malicious" -> id.removePrefix("malware-")
+                else -> error("Unexpected benchmark label")
+            }
             val apkName = sample.getString("apk_filename")
             assertTrue(apkName.matches(Regex("[bm][0-9]{4}\\.apk")))
+            assertEquals("$stagedId.apk", apkName)
             val apk = File(dir, apkName)
             assertTrue(apk.isFile && apk.canonicalFile.parentFile == dir.canonicalFile)
             // Stream hash instead of loading untrusted APKs into memory.
