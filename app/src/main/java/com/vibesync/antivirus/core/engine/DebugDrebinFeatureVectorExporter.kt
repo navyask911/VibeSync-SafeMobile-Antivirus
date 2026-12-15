@@ -293,15 +293,16 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         return digest.digest().toLowerHex()
     }
 
+    /**
+     * Canonical package-group digest: lowercase component SHA-256 strings, sorted
+     * lexicographically and newline-delimited with a trailing newline. This binds
+     * the group to every base/split APK byte sequence and is reproducible off-device.
+     */
     private fun componentGroupSha256(components: List<HashedComponent>): String {
-        val canonical = buildString {
-            components.sortedBy { it.name }.forEach { component ->
-                append(component.name)
-                append('\t')
-                append(component.sha256)
-                append('\n')
-            }
-        }
+        val canonical = components.map { it.sha256 }.sorted().joinToString(
+            separator = "\n",
+            postfix = "\n"
+        )
         return sha256(canonical.toByteArray(Charsets.UTF_8))
     }
 
