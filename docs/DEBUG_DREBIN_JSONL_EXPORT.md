@@ -110,8 +110,11 @@ installations can be collected in separate controlled test-device states.
 The installed-package UI path continues to use deterministic opaque ordinal IDs
 (`opaque-pilot-0001`, etc.). The benchmark path instead preserves the plan's
 stable IDs: `b####` maps to `fdroid-b####`, and `m####` maps to
-`malware-m####`. Those IDs are carried unchanged through the benchmark plan
-manifest, private `batch.json`, scan-results JSON and Android feature JSONL.
+`malware-m####`. Those IDs are at least eight characters and are carried
+unchanged through the benchmark plan manifest, private `batch.json`,
+reference `component-groups.jsonl` records, scan-results JSON and Android
+feature JSONL. The device validation harness now rejects shorter reference
+sample IDs rather than silently accepting a non-joinable `b####` identifier.
 The staged APK filenames remain `b####.apk` / `m####.apk` and are passed as
 the named component values. The benchmark instrumentation exports the feature
 JSONL while the exact staged files still exist in the app-private
