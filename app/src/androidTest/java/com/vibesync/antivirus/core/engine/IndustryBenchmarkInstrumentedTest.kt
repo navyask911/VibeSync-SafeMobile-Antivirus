@@ -93,7 +93,7 @@ class IndustryBenchmarkInstrumentedTest {
         assertEquals(inputs.length(), exportSummary.exportedGroups)
         assertEquals(inputs.length(), exportSummary.featureGroups + exportSummary.unscannableGroups)
         val exportedRecords = androidOutput.toString(Charsets.UTF_8.name())
-            .lineSequence().filter { it.isNotBlank() }.map(::JSONObject).toList()
+            .lineSequence().filter { it.isNotBlank() }.map { JSONObject(it) }.toList()
         assertEquals(inputs.length(), exportedRecords.size)
         for (index in 0 until inputs.length()) {
             val sample = inputs.getJSONObject(index)
