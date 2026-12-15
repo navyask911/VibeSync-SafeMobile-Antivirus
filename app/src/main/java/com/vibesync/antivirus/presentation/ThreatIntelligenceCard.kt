@@ -71,7 +71,8 @@ internal fun ThreatIntelligenceCardContent(
     val colors = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0]
-    val zone = remember(configuration) { ZoneId.systemDefault() }
+    // Resolve on recomposition so a system timezone change is reflected after refresh.
+    val zone = ZoneId.systemDefault()
     val integers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val percent = remember(locale) {
         NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 2 }
