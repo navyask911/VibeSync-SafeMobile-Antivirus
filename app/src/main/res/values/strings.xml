@@ -672,6 +672,12 @@
 
     <!-- Threat Intelligence Engine: release training statistics cached for offline display. -->
     <string name="threat_intelligence_title">Threat Intelligence Engine</string>
+    <!-- English fallback labels are intentionally distinct from older localized, misleading labels. -->
+    <string name="threat_intelligence_samples_research" translatable="false">Malware samples in Drebin research pool</string>
+    <string name="threat_intelligence_accuracy_research" translatable="false">Historical Drebin holdout accuracy</string>
+    <string name="threat_intelligence_downloads_release_assets" translatable="false">GitHub model-file downloads</string>
+    <string name="threat_intelligence_research_snapshot" translatable="false">Research snapshot</string>
+    <string name="threat_intelligence_research_note" translatable="false">These are upstream research and release statistics, not live detection results. On-device protection is provided by the local detection layers below.</string>
     <string name="threat_intelligence_samples">Malware samples in Drebin research pool</string>
     <string name="threat_intelligence_accuracy">Historical Drebin holdout accuracy</string>
     <string name="threat_intelligence_downloads">GitHub model-file downloads</string>
