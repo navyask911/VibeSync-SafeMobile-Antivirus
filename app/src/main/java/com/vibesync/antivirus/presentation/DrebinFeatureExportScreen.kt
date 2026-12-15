@@ -72,7 +72,7 @@ internal fun DrebinFeatureExportScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 androidx.compose.material3.Icon(
-                    Icons.Outlined.Science,
+                    Icons.Outlined.Dataset,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
