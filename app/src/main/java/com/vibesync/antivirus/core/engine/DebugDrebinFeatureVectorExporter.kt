@@ -37,7 +37,6 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
     )
 
     private data class HashedComponent(
-        val name: String,
         val file: java.io.File,
         val sha256: String
     )
@@ -100,7 +99,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
             currentCoroutineContext().ensureActive()
             val ordinal = exportedGroups + 1
             val sampleId = "opaque-pilot-" + ordinal.toString().padStart(4, '0')
-            val components = resolveComponents(info)
+            val components = resolveDrebinApkComponents(info)
 
             if (components == null) {
                 writer.write(unscannableRecord(
@@ -136,9 +135,8 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
             val hashed = try {
                 components.map { component ->
                     HashedComponent(
-                        name = component.first,
-                        file = component.second,
-                        sha256 = sha256File(component.second)
+                        file = component,
+                        sha256 = sha256File(component)
                     )
                 }
             } catch (_: Exception) {
@@ -206,30 +204,6 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
             hashedApkComponents = hashedComponents,
             truncated = truncated
         )
-    }
-
-    /**
-     * Reuse the scanner's PackageInfo resolver and add stable component labels for the
-     * documented package-group digest. No package name or filesystem path is exported.
-     */
-    private fun resolveComponents(info: PackageInfo): List<Pair<String, java.io.File>>? {
-        val application = info.applicationInfo ?: return null
-        val splitPaths = application.splitSourceDirs.orEmpty()
-        if (splitPaths.any { it.isBlank() }) return null
-        val splitNames = info.splitNames.orEmpty()
-        if (splitPaths.size != splitNames.size ||
-            splitNames.any { it.isBlank() || it.contains('\t') || it.contains('\n') || it.contains('\r') } ||
-            splitNames.distinct().size != splitNames.size
-        ) return null
-
-        val files = resolveDrebinApkComponents(info) ?: return null
-        if (files.size != splitPaths.size + 1) return null
-
-        val names = listOf("base") + splitNames.map { split ->
-            if (split.startsWith("split_")) split else "split_$split"
-        }
-        if (names.distinct().size != names.size) return null
-        return names.zip(files)
     }
 
     private fun getInstalledPackages(): List<PackageInfo> =
