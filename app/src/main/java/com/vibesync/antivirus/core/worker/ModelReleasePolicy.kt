@@ -56,28 +56,29 @@ internal object ModelReleasePolicy {
     /**
      * Sum GitHub's cumulative download_count for the published model binary only.
      * Drafts, prereleases, non-model tags and non-model assets are excluded.
-     * Missing, fractional, negative or overflowing counters fail closed.
+     * Missing, duplicate, fractional, negative or overflowing counters fail closed.
      */
     fun aggregateModelAssetDownloads(releases: JSONArray): Long {
         var total = 0L
         val modelTag = Regex("^v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}-model$")
         for (index in 0 until releases.length()) {
             val release = releases.optJSONObject(index) ?: continue
-            if (release.optBoolean("draft", true) || release.optBoolean("prerelease", false) ||
+            if (release.optBoolean("draft", true) || release.optBoolean("prerelease", true) ||
                 !modelTag.matches(release.optString("tag_name"))) continue
             val assets = release.optJSONArray("assets") ?: continue
-            for (assetIndex in 0 until assets.length()) {
-                val asset = assets.optJSONObject(assetIndex) ?: continue
-                if (asset.optString("name") != MODEL) continue
-                val rawCount = asset.opt("download_count") as? Number
-                    ?: throw IllegalArgumentException("GitHub model asset download_count is missing or non-numeric.")
-                val count = rawCount.toString().toBigDecimal().longValueExact()
-                require(count >= 0L) { "GitHub model asset download_count is negative." }
-                total = Math.addExact(total, count)
-            }
+            val modelAssets = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                .filter { it.optString("name") == MODEL }
+            if (modelAssets.size > 1) throw IllegalArgumentException("Duplicate model assets in a release.")
+            val asset = modelAssets.singleOrNull() ?: continue
+            val rawCount = asset.opt("download_count") as? Number
+                ?: throw IllegalArgumentException("GitHub model asset download_count is missing or non-numeric.")
+            val count = rawCount.toString().toBigDecimal().longValueExact()
+            require(count >= 0L) { "GitHub model asset download_count is negative." }
+            total = Math.addExact(total, count)
         }
         return total
     }
+
     fun validatedResearchBundle(schema: JSONObject, report: JSONObject, modelSha: String, schemaSha: String): Boolean {
         // This update channel validates bundle integrity only, never production approval.
         // Require an explicit Boolean false so missing, malformed, or production-ready
