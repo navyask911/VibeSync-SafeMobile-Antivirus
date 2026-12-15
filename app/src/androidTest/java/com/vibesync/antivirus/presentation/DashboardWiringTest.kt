@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -272,7 +273,8 @@ class DashboardWiringTest {
         composeRule.onNodeWithText("On-device threat intelligence").assertIsDisplayed()
         composeRule.onNodeWithText("Active local indicators").assertIsDisplayed()
         composeRule.onNodeWithText("SUCCESS").assertIsDisplayed()
-        composeRule.onNodeWithText("Refresh local stats").performClick()
+        composeRule.onNodeWithText("Refresh local stats").assertIsDisplayed()
+        composeRule.onNodeWithTag("threat-intelligence.refresh").assertIsEnabled().performClick()
         assertEquals(1, refreshCount)
     }
 
