@@ -74,7 +74,27 @@ KANNADA_JAPANESE_OVERRIDE_KEYS = {
     "ml_research_only_body",
     "ml_production_body",
     "security_advisor_all_secure",
-    "scan_complete_skipped"
+    "scan_complete_skipped",
+    "threat_intelligence_samples_research",
+    "threat_intelligence_accuracy_research",
+    "threat_intelligence_downloads_release_assets",
+    "threat_intelligence_research_snapshot",
+    "threat_intelligence_research_note",
+    "threat_intelligence_downloads_checked",
+    "threat_intelligence_updating",
+    "threat_intelligence_samples_caveat",
+    "threat_intelligence_accuracy_caveat",
+    "threat_intelligence_downloads_caveat",
+    "threat_intelligence_downloads_as_of_snapshot",
+    "threat_intelligence_model_version",
+    "threat_intelligence_refresh_button",
+    "threat_intelligence_active_local_indicators",
+    "threat_intelligence_not_available",
+    "threat_intelligence_configured_feed_status",
+    "threat_intelligence_last_successful_sync",
+    "threat_intelligence_last_sync_attempt",
+    "threat_intelligence_indicators_imported",
+    "threat_intelligence_refreshing_button"
 }
 
 files = ("strings.xml", "device_posture.xml", "incident_response.xml",

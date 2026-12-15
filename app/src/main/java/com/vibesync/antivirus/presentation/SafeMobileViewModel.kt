@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.vibesync.antivirus.R
+import com.vibesync.antivirus.BuildConfig
 import com.vibesync.antivirus.core.locale.UiText
 import com.vibesync.antivirus.core.locale.UiNumber
 import com.vibesync.antivirus.core.engine.ScanResult
@@ -18,6 +19,7 @@ import com.vibesync.antivirus.core.observer.ManualThreatAlertPolicy
 import com.vibesync.antivirus.core.worker.ScanForegroundService
 import com.vibesync.antivirus.core.worker.ScanForegroundEvents
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStore
+import com.vibesync.antivirus.core.worker.ThreatFeedConfigStore
 import com.vibesync.antivirus.core.hashdb.HashDatabaseCapability
 import com.vibesync.antivirus.data.repository.ThreatRepository
 import com.vibesync.antivirus.core.security.GlobalThreatIntelligenceConsent
@@ -92,6 +94,14 @@ class SafeMobileViewModel(
     )
     val protectionAdvisorState = mutableProtectionAdvisorState.asStateFlow()
     private var protectionAdvisorJob: Job? = null
+    private data class ThreatFeedDisplayConfiguration(
+        val sourceKey: String?,
+        val mode: ThreatFeedRemoteMode
+    )
+    private var threatFeedObservationJob: Job? = null
+    private var threatFeedObservationSourceKey: String? = null
+    private var threatFeedObservationMode: ThreatFeedRemoteMode? = null
+    private var hasThreatFeedObservation = false
     @Volatile private var failedScanSessionId: String? = null
     private var scanTimeoutJob: Job? = null
     @Volatile private var viewModelScanTimedOut = false
@@ -153,7 +163,8 @@ class SafeMobileViewModel(
         refreshSecurityScore()
         refreshSignatureCount()
         refreshQuarantine()
-        observeThreatFeedState()
+        val feedConfiguration = threatFeedDisplayConfiguration()
+        observeThreatFeedState(feedConfiguration)
         observeThreatIntelligenceStats()
         refreshThreatIntelligenceStats()
         observeScanSessionCounts()
@@ -228,16 +239,46 @@ class SafeMobileViewModel(
         }
     }
 
-    private fun observeThreatFeedState() {
-        viewModelScope.launch {
-            repository.observeThreatFeedSnapshot().collect { snapshot ->
+    private fun threatFeedDisplayConfiguration(): ThreatFeedDisplayConfiguration {
+        val context = appContext ?: return ThreatFeedDisplayConfiguration(
+            sourceKey = null,
+            mode = ThreatFeedRemoteMode.NOT_CONFIGURED
+        )
+        val config = ThreatFeedConfigStore(context)
+        val sourceKey = config.configuredSourceKey()
+        val mode = when {
+            !BuildConfig.OPTIONAL_FEED_ENABLED -> ThreatFeedRemoteMode.OFFLINE_BUILD
+            !config.isConfigured() -> ThreatFeedRemoteMode.NOT_CONFIGURED
+            !config.isSyncEnabled() -> ThreatFeedRemoteMode.CONSENT_DISABLED
+            !BuildConfig.FEED_MANIFEST_KEY_CONFIGURED -> ThreatFeedRemoteMode.VERIFICATION_KEY_UNAVAILABLE
+            else -> ThreatFeedRemoteMode.ENABLED
+        }
+        return ThreatFeedDisplayConfiguration(sourceKey, mode)
+    }
+
+    private fun observeThreatFeedState(configuration: ThreatFeedDisplayConfiguration) {
+        if (hasThreatFeedObservation &&
+            threatFeedObservationSourceKey == configuration.sourceKey &&
+            threatFeedObservationMode == configuration.mode
+        ) return
+        threatFeedObservationJob?.cancel()
+        threatFeedObservationSourceKey = configuration.sourceKey
+        threatFeedObservationMode = configuration.mode
+        hasThreatFeedObservation = true
+        mutableState.update { current ->
+            current.copy(threatIntelligence = current.threatIntelligence.copy(feedRemoteMode = configuration.mode))
+        }
+        threatFeedObservationJob = viewModelScope.launch {
+            repository.observeThreatFeedSnapshot(configuration.sourceKey).collect { snapshot ->
                 mutableState.update { current ->
                     current.copy(
                         activeThreatIndicatorCount = snapshot.activeIndicatorCount,
                         lastThreatFeedSyncAt = snapshot.lastSuccessfulSyncAt,
                         threatFeedSyncStatus = snapshot.latestSyncState?.status,
                         threatFeedSyncError = snapshot.latestSyncState?.lastError,
-                        threatIntelligence = current.threatIntelligence.withFeedSnapshot(snapshot)
+                        threatIntelligence = current.threatIntelligence
+                            .withFeedSnapshot(snapshot)
+                            .copy(feedRemoteMode = configuration.mode)
                     )
                 }
             }
@@ -255,24 +296,39 @@ class SafeMobileViewModel(
         }
     }
 
-    /** Reload the last verified upstream cache and the Room snapshot without starting network work. */
+    /**
+     * Reloads the verified app-private stats cache, feed preferences and Room counters.
+     * This display action performs no network request and does not enqueue a feed sync.
+     */
     fun refreshThreatIntelligenceStats() {
         viewModelScope.launch {
+            val feedConfiguration = threatFeedDisplayConfiguration()
+            observeThreatFeedState(feedConfiguration)
             mutableState.update {
-                it.copy(threatIntelligence = it.threatIntelligence.copy(isRefreshing = true))
+                it.copy(threatIntelligence = it.threatIntelligence.copy(
+                    isRefreshing = true,
+                    refreshFeedback = ThreatIntelligenceRefreshFeedback.NONE,
+                    feedRemoteMode = feedConfiguration.mode
+                ))
             }
             try {
                 val store = threatIntelligenceStore
                 val stats = if (store == null) null else withContext(Dispatchers.IO) { store.read() }
-                val snapshot = repository.loadThreatFeedSnapshot()
+                val snapshot = repository.loadThreatFeedSnapshot(feedConfiguration.sourceKey)
                 mutableState.update { current ->
                     val releaseState = if (store != null) {
                         current.threatIntelligence.withReleaseStats(stats)
                     } else {
-                        // No app-private cache is available; surface the unavailable placeholder.
                         current.threatIntelligence.copy(isRefreshing = false, releaseStatsLoaded = true)
                     }
-                    val combined = releaseState.withFeedSnapshot(snapshot)
+                    val combined = releaseState.withFeedSnapshot(snapshot).copy(
+                        feedRemoteMode = feedConfiguration.mode,
+                        refreshFeedback = if (stats != null || releaseState.releaseStats != null) {
+                            ThreatIntelligenceRefreshFeedback.RELOADED
+                        } else {
+                            ThreatIntelligenceRefreshFeedback.NO_VERIFIED_SNAPSHOT
+                        }
+                    )
                     current.copy(
                         threatIntelligence = combined,
                         activeThreatIndicatorCount = snapshot.activeIndicatorCount,
@@ -283,17 +339,22 @@ class SafeMobileViewModel(
                 }
             } catch (cancelled: CancellationException) {
                 mutableState.update {
-                    it.copy(threatIntelligence = it.threatIntelligence.copy(isRefreshing = false))
+                    it.copy(threatIntelligence = it.threatIntelligence.copy(
+                        isRefreshing = false,
+                        refreshFeedback = ThreatIntelligenceRefreshFeedback.NONE
+                    ))
                 }
                 throw cancelled
             } catch (_: Exception) {
                 mutableState.update {
-                    it.copy(threatIntelligence = it.threatIntelligence.copy(isRefreshing = false))
+                    it.copy(threatIntelligence = it.threatIntelligence.copy(
+                        isRefreshing = false,
+                        refreshFeedback = ThreatIntelligenceRefreshFeedback.FAILED
+                    ))
                 }
             }
         }
     }
-
 
     fun refreshSecurityScore() {
         viewModelScope.launch {

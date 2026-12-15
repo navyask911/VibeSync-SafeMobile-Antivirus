@@ -40,14 +40,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import com.vibesync.antivirus.R
 import com.vibesync.antivirus.ui.components.CyberCard
-import java.text.DateFormat
-import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
+import java.text.NumberFormat
+import java.util.Locale
 
 private const val LIVE_DASHBOARD_URL = "https://navyask911.github.io/safemobile-Antivirus-Trained-ML-Data-of-Android-malware/"
 
@@ -60,7 +60,7 @@ internal fun ThreatIntelligenceCard(
     ThreatIntelligenceCardContent(state, onRefresh, showRefreshAction)
 }
 
-/** Release-evaluation metrics and this device's local feed state are deliberately shown separately. */
+/** Release research statistics and this device's local feed state are deliberately shown separately. */
 @Composable
 internal fun ThreatIntelligenceCardContent(
     state: ThreatIntelligenceUiState,
@@ -69,7 +69,10 @@ internal fun ThreatIntelligenceCardContent(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val locale = LocalConfiguration.current.locales[0]
+    val configuration = LocalConfiguration.current
+    val locale = configuration.locales[0]
+    // Resolve on recomposition so a system timezone change is reflected after refresh.
+    val zone = ZoneId.systemDefault()
     val integers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val percent = remember(locale) {
         NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 2 }
@@ -96,23 +99,56 @@ internal fun ThreatIntelligenceCardContent(
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
                 )
             } else {
-                IntelligenceMetric(R.string.threat_intelligence_samples, integers.format(release.totalMalwareSamples), Icons.Outlined.Biotech)
-                IntelligenceMetric(R.string.threat_intelligence_accuracy, percent.format(release.accuracyFraction), Icons.Outlined.Insights)
-                IntelligenceMetric(R.string.threat_intelligence_downloads, integers.format(release.totalDownloads), Icons.Outlined.CloudDownload)
-                val updated = remember(release.lastUpdated, locale) {
-                    runCatching {
-                        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-                            .withLocale(locale).format(OffsetDateTime.parse(release.lastUpdated)
-                                .atZoneSameInstant(ZoneId.systemDefault()))
-                    }.getOrElse {
-                        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
-                            .format(LocalDate.parse(release.lastUpdated))
-                    }
+                IntelligenceMetric(
+                    R.string.threat_intelligence_samples_research,
+                    integers.format(release.totalMalwareSamples),
+                    Icons.Outlined.Biotech,
+                    stringResource(R.string.threat_intelligence_samples_caveat)
+                )
+                IntelligenceMetric(
+                    R.string.threat_intelligence_accuracy_research,
+                    percent.format(release.accuracyFraction),
+                    Icons.Outlined.Insights,
+                    stringResource(R.string.threat_intelligence_accuracy_caveat)
+                )
+                IntelligenceMetric(
+                    R.string.threat_intelligence_downloads_release_assets,
+                    integers.format(release.totalDownloads),
+                    Icons.Outlined.CloudDownload,
+                    stringResource(R.string.threat_intelligence_downloads_caveat)
+                )
+                IntelligenceMetric(
+                    R.string.threat_intelligence_research_snapshot,
+                    formatResearchTimestamp(release.lastUpdated, locale, zone),
+                    Icons.Outlined.Update
+                )
+                if (release.downloadsLastUpdated != null) {
+                    IntelligenceTextRow(
+                        stringResource(R.string.threat_intelligence_downloads_checked),
+                        formatResearchTimestamp(release.downloadsLastUpdated, locale, zone)
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.threat_intelligence_downloads_as_of_snapshot),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
                 }
-                IntelligenceMetric(R.string.threat_intelligence_updated, updated, Icons.Outlined.Update)
+                release.modelVersion?.let {
+                    Text(stringResource(R.string.threat_intelligence_model_version, it),
+                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
                 if (release.isStale) {
-                    Text(stringResource(R.string.threat_intelligence_upstream_stale),
-                        style = MaterialTheme.typography.labelMedium, color = colors.tertiary)
+                    Text(
+                        stringResource(R.string.threat_intelligence_upstream_stale),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.tertiary
+                    )
+                    Text(
+                        stringResource(R.string.threat_intelligence_upstream_stale_age, formatUpstreamAge(release, integers)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.tertiary
+                    )
                 }
             }
 
@@ -120,24 +156,34 @@ internal fun ThreatIntelligenceCardContent(
                 HorizontalDivider(color = colors.primary.copy(alpha = 0.15f))
                 Text(stringResource(R.string.threat_intelligence_device_title), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
-                IntelligenceTextRow("Active local indicators",
-                    state.activeLocalIndicatorCount?.let { integers.format(it.toLong()) } ?: "Not available")
-                val status = state.feedSyncStatus?.replace('_', ' ')?.uppercase(locale) ?: "NO SYNC RECORD"
-                IntelligenceTextRow("Configured feed status",
-                    (if (state.feedIsStale) "STALE · " else "") + status)
-                IntelligenceTextRow("Last successful sync",
-                    state.feedLastSuccessAt?.let(::formatFeedTimestamp) ?: "Never recorded")
+                IntelligenceTextRow(stringResource(R.string.threat_intelligence_active_local_indicators),
+                    state.activeLocalIndicatorCount?.let { integers.format(it.toLong()) } ?: stringResource(R.string.threat_intelligence_not_available))
+                val status = feedStatusLabel(state, locale)
+                IntelligenceTextRow(stringResource(R.string.threat_intelligence_configured_feed_status), status)
+                val lastSuccess = when (state.feedRemoteMode) {
+                    ThreatFeedRemoteMode.OFFLINE_BUILD -> stringResource(R.string.threat_intelligence_feed_not_used_offline)
+                    else -> state.feedLastSuccessAt?.let { formatFeedTimestamp(it, locale, zone) }
+                        ?: stringResource(R.string.threat_intelligence_feed_never_synced)
+                }
+                IntelligenceTextRow(stringResource(R.string.threat_intelligence_last_successful_sync), lastSuccess)
                 state.feedLastAttemptAt?.let {
-                    IntelligenceTextRow("Last sync attempt", formatFeedTimestamp(it))
+                    IntelligenceTextRow(stringResource(R.string.threat_intelligence_last_sync_attempt),
+                        formatFeedTimestamp(it, locale, zone))
                 }
                 state.feedImportedCount?.let {
-                    IntelligenceTextRow("Indicators imported in latest sync", integers.format(it.toLong()))
+                    IntelligenceTextRow(stringResource(R.string.threat_intelligence_indicators_imported),
+                        integers.format(it.toLong()))
                 }
-                state.feedSyncError?.takeIf { it.isNotBlank() }?.let {
-                    Text(stringResource(R.string.threat_intelligence_latest_sync_note, it), style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant)
+                Text(feedModeNote(state.feedRemoteMode), style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+                state.feedSyncError?.takeIf {
+                    it.isNotBlank() && state.feedRemoteMode == ThreatFeedRemoteMode.ENABLED &&
+                        (state.feedSyncStatus == "FAILED" || state.feedSyncStatus == "RETRY")
+                }?.let {
+                    Text(stringResource(R.string.threat_intelligence_latest_sync_note, it),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                if (state.feedIsStale) {
+                if (state.feedIsStale && state.feedRemoteMode == ThreatFeedRemoteMode.ENABLED) {
                     Text(stringResource(R.string.threat_intelligence_feed_stale),
                         style = MaterialTheme.typography.labelSmall, color = colors.tertiary)
                 }
@@ -149,7 +195,20 @@ internal fun ThreatIntelligenceCardContent(
                     enabled = !state.isRefreshing,
                     modifier = Modifier.align(Alignment.Start).testTag("threat-intelligence.refresh")
                 ) {
-                    Text(if (state.isRefreshing) "Refreshing…" else "Refresh displayed stats")
+                    Text(if (state.isRefreshing) stringResource(R.string.threat_intelligence_refreshing_button)
+                        else stringResource(R.string.threat_intelligence_refresh_button))
+                }
+                when (state.refreshFeedback) {
+                    ThreatIntelligenceRefreshFeedback.NONE -> Unit
+                    ThreatIntelligenceRefreshFeedback.RELOADED -> Text(
+                        stringResource(R.string.threat_intelligence_refresh_reloaded),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    ThreatIntelligenceRefreshFeedback.NO_VERIFIED_SNAPSHOT -> Text(
+                        stringResource(R.string.threat_intelligence_refresh_no_snapshot),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    ThreatIntelligenceRefreshFeedback.FAILED -> Text(
+                        stringResource(R.string.threat_intelligence_refresh_failed),
+                        style = MaterialTheme.typography.bodySmall, color = colors.error)
                 }
             }
 
@@ -164,11 +223,67 @@ internal fun ThreatIntelligenceCardContent(
                 Text(stringResource(R.string.threat_intelligence_live_dashboard_link),
                     style = MaterialTheme.typography.labelMedium)
             }
-            Text(stringResource(R.string.threat_intelligence_training_note),
+            Text(stringResource(R.string.threat_intelligence_research_note),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }
+
+@Composable
+private fun feedStatusLabel(state: ThreatIntelligenceUiState, locale: Locale): String {
+    val status = when (state.feedRemoteMode) {
+        ThreatFeedRemoteMode.OFFLINE_BUILD -> stringResource(R.string.threat_intelligence_feed_offline_status)
+        ThreatFeedRemoteMode.NOT_CONFIGURED -> stringResource(R.string.threat_intelligence_feed_not_configured_status)
+        ThreatFeedRemoteMode.CONSENT_DISABLED -> stringResource(R.string.threat_intelligence_feed_consent_disabled_status)
+        ThreatFeedRemoteMode.VERIFICATION_KEY_UNAVAILABLE -> stringResource(R.string.threat_intelligence_feed_key_missing_status)
+        ThreatFeedRemoteMode.ENABLED -> state.feedSyncStatus?.replace('_', ' ')?.uppercase(locale)
+            ?: stringResource(R.string.threat_intelligence_feed_awaiting_status)
+    }
+    return status
+}
+
+@Composable
+private fun feedModeNote(mode: ThreatFeedRemoteMode): String = when (mode) {
+    ThreatFeedRemoteMode.OFFLINE_BUILD -> stringResource(R.string.threat_intelligence_feed_offline_note)
+    ThreatFeedRemoteMode.NOT_CONFIGURED -> stringResource(R.string.threat_intelligence_feed_not_configured_note)
+    ThreatFeedRemoteMode.CONSENT_DISABLED -> stringResource(R.string.threat_intelligence_feed_consent_disabled_note)
+    ThreatFeedRemoteMode.VERIFICATION_KEY_UNAVAILABLE -> stringResource(R.string.threat_intelligence_feed_key_missing_note)
+    ThreatFeedRemoteMode.ENABLED -> stringResource(R.string.threat_intelligence_feed_enabled_note)
+}
+
+@Composable
+private fun formatUpstreamAge(release: ThreatIntelligenceReleaseStatsUi, integers: NumberFormat): String {
+    val days = release.elapsedAgeDays ?: return stringResource(R.string.threat_intelligence_age_less_than_hour)
+    val hours = release.elapsedAgeHours ?: 0L
+    val dayCount = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val hourCount = hours.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val dayLabel = if (dayCount > 0) {
+        val resource = if (dayCount == 1) R.string.threat_intelligence_age_day_format
+            else R.string.threat_intelligence_age_days_format
+        stringResource(resource, integers.format(days))
+    } else null
+    val hourLabel = if (hourCount > 0) {
+        val resource = if (hourCount == 1) R.string.threat_intelligence_age_hour_format
+            else R.string.threat_intelligence_age_hours_format
+        stringResource(resource, integers.format(hours))
+    } else null
+    val age = listOfNotNull(dayLabel, hourLabel).joinToString(" ")
+    return if (age.isNotBlank()) age else stringResource(R.string.threat_intelligence_age_less_than_hour)
+}
+
+private fun formatResearchTimestamp(value: String, locale: Locale, zone: ZoneId): String {
+    val dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        .withLocale(locale).withZone(zone)
+    val instant = runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
+    if (instant != null) return dateTimeFormatter.format(instant)
+    return runCatching {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(LocalDate.parse(value))
+    }.getOrElse { value }
+}
+
+private fun formatFeedTimestamp(timestamp: Long, locale: Locale, zone: ZoneId): String =
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        .withLocale(locale).withZone(zone).format(Instant.ofEpochMilli(timestamp))
 
 @Composable
 private fun IntelligenceTextRow(label: String, value: String) {
@@ -180,11 +295,13 @@ private fun IntelligenceTextRow(label: String, value: String) {
     }
 }
 
-private fun formatFeedTimestamp(timestamp: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(timestamp))
-
 @Composable
-private fun IntelligenceMetric(@StringRes label: Int, value: String, icon: ImageVector) {
+private fun IntelligenceMetric(
+    @StringRes label: Int,
+    value: String,
+    icon: ImageVector,
+    supportingText: String? = null
+) {
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
@@ -193,6 +310,9 @@ private fun IntelligenceMetric(@StringRes label: Int, value: String, icon: Image
             Text(stringResource(label), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            supportingText?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

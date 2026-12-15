@@ -35,6 +35,57 @@ class ModelReleasePolicyTest {
         assertNull(ModelReleasePolicy.assets(release.put("draft", true)))
     }
 
+    @Test fun globalDownloadCounterSumsOnlyStandardPublishedModelAssets() {
+        val releases = JSONArray()
+            .put(JSONObject().put("tag_name", "v1.0.1-model").put("draft", false).put("prerelease", false)
+                .put("assets", JSONArray()
+                    .put(JSONObject().put("name", "malware_model.tflite").put("download_count", 2515))
+                    .put(JSONObject().put("name", "feature_schema.json").put("download_count", 2195))))
+            .put(JSONObject().put("tag_name", "v1.0.0-model").put("draft", false).put("prerelease", false)
+                .put("assets", JSONArray()
+                    .put(JSONObject().put("name", "malware_model.tflite").put("download_count", 75))))
+            .put(JSONObject().put("tag_name", "v1.0.2-model").put("draft", false).put("prerelease", true)
+                .put("assets", JSONArray()
+                    .put(JSONObject().put("name", "malware_model.tflite").put("download_count", 999))))
+            .put(JSONObject().put("tag_name", "v1.0.3-model").put("draft", true).put("prerelease", false)
+                .put("assets", JSONArray()
+                    .put(JSONObject().put("name", "malware_model.tflite").put("download_count", 888))))
+            .put(JSONObject().put("tag_name", "notes").put("draft", false).put("prerelease", false)
+                .put("assets", JSONArray()
+                    .put(JSONObject().put("name", "malware_model.tflite").put("download_count", 777))))
+        assertEquals(2590L, ModelReleasePolicy.aggregateModelAssetDownloads(releases))
+        val empty = JSONArray().put(JSONObject().put("tag_name", "v1.0.1-model")
+            .put("draft", false).put("prerelease", false).put("assets", JSONArray()))
+        assertThrows(IllegalArgumentException::class.java) {
+            ModelReleasePolicy.aggregateModelAssetDownloads(empty)
+        }
+    }
+
+    @Test fun globalDownloadCounterRejectsInvalidCountsAndOverflow() {
+        val negative = JSONArray().put(JSONObject().put("tag_name", "v1.0.1-model")
+            .put("draft", false).put("prerelease", false)
+            .put("assets", JSONArray().put(JSONObject().put("name", "malware_model.tflite").put("download_count", -1))))
+        assertThrows(IllegalArgumentException::class.java) {
+            ModelReleasePolicy.aggregateModelAssetDownloads(negative)
+        }
+        val fractional = JSONArray().put(JSONObject().put("tag_name", "v1.0.1-model")
+            .put("draft", false).put("prerelease", false)
+            .put("assets", JSONArray().put(JSONObject().put("name", "malware_model.tflite").put("download_count", 1.5))))
+        assertThrows(ArithmeticException::class.java) {
+            ModelReleasePolicy.aggregateModelAssetDownloads(fractional)
+        }
+        val overflow = JSONArray().put(JSONObject().put("tag_name", "v1.0.1-model")
+            .put("draft", false).put("prerelease", false)
+            .put("assets", JSONArray().put(JSONObject().put("name", "malware_model.tflite")
+                .put("download_count", Long.MAX_VALUE))))
+            .put(JSONObject().put("tag_name", "v1.0.2-model")
+                .put("draft", false).put("prerelease", false)
+                .put("assets", JSONArray().put(JSONObject().put("name", "malware_model.tflite").put("download_count", 1))))
+        assertThrows(ArithmeticException::class.java) {
+            ModelReleasePolicy.aggregateModelAssetDownloads(overflow)
+        }
+    }
+
     @Test fun researchMetadataNeverAcceptsSyntheticOrMismatchedShapes() {
         val schema = JSONObject()
         val features = JSONArray()

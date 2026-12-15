@@ -140,6 +140,60 @@ class ThreatIntelligenceUiStateTest {
     }
 
     @Test
+    fun releaseStateCarriesActualAgeBenignPoolAndDownloadCheckTime() {
+        val stats = ThreatIntelligenceStats(
+            totalMalwareSamples = 5_574L,
+            accuracyFraction = 0.9745,
+            totalDownloads = 2_515L,
+            lastUpdated = "2026-11-04T13:28:23Z",
+            totalBenignSamples = 9_476L,
+            modelVersion = "v1.0.1-model",
+            downloadsLastUpdated = "2026-12-15T10:00:00Z",
+            downloadsSource = ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE
+        )
+        val updatedAt = java.time.Instant.parse(stats.lastUpdated).toEpochMilli()
+        val now = updatedAt + 40L * 24L * 60L * 60L * 1000L + 21L * 60L * 60L * 1000L
+        val state = ThreatIntelligenceUiState().withReleaseStats(stats, now)
+
+        assertEquals(5_574L, state.releaseStats?.totalMalwareSamples)
+        assertEquals(9_476L, state.releaseStats?.totalBenignSamples)
+        assertEquals(2_515L, state.releaseStats?.totalDownloads)
+        assertEquals("v1.0.1-model", state.releaseStats?.modelVersion)
+        assertEquals("2026-11-04T13:28:23Z", state.releaseStats?.lastUpdated)
+        assertEquals("2026-12-15T10:00:00Z", state.releaseStats?.downloadsLastUpdated)
+        assertEquals(40L, state.releaseStats?.elapsedAgeDays)
+        assertEquals(21L, state.releaseStats?.elapsedAgeHours)
+    }
+
+    @Test
+    fun feedDisplayModeDistinguishesOfflineUnconfiguredAndConsentDisabled() {
+        val base = ThreatIntelligenceUiState().withFeedSnapshot(
+            ThreatFeedSnapshot(58, null, null),
+            now
+        )
+        assertEquals(58, base.activeLocalIndicatorCount)
+        assertNull(base.feedSyncStatus)
+        assertNull(base.feedLastSuccessAt)
+
+        assertEquals(
+            ThreatFeedRemoteMode.OFFLINE_BUILD,
+            base.copy(feedRemoteMode = ThreatFeedRemoteMode.OFFLINE_BUILD).feedRemoteMode
+        )
+        assertEquals(
+            ThreatFeedRemoteMode.NOT_CONFIGURED,
+            base.copy(feedRemoteMode = ThreatFeedRemoteMode.NOT_CONFIGURED).feedRemoteMode
+        )
+        assertEquals(
+            ThreatFeedRemoteMode.CONSENT_DISABLED,
+            base.copy(feedRemoteMode = ThreatFeedRemoteMode.CONSENT_DISABLED).feedRemoteMode
+        )
+        assertEquals(
+            ThreatFeedRemoteMode.ENABLED,
+            base.copy(feedRemoteMode = ThreatFeedRemoteMode.ENABLED).feedRemoteMode
+        )
+    }
+
+    @Test
     fun missingSyncTimeRemainsUnknownRatherThanInventingAStaleTimestamp() {
         val state = ThreatIntelligenceUiState().withFeedSnapshot(
             ThreatFeedSnapshot(0, null, null),

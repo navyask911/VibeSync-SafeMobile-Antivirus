@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="threat_intelligence_upstream_stale_age">経過時間: %1$s。</string>
+    <string name="threat_intelligence_age_days_format">%1$s日</string>
+    <string name="threat_intelligence_age_day_format">%1$s日</string>
+    <string name="threat_intelligence_age_hours_format">%1$s時間</string>
+    <string name="threat_intelligence_age_hour_format">%1$s時間</string>
+    <string name="threat_intelligence_age_less_than_hour">1時間未満</string>
     <string name="threat_intelligence_unavailable">この端末には、検証済みの上流トレーニング統計がキャッシュされていません。</string>
     <string name="threat_intelligence_upstream_stale">上流データが古くなっています · 公開された更新から30日以上経過しています。</string>
     <string name="threat_intelligence_device_title">端末内の脅威インテリジェンス</string>

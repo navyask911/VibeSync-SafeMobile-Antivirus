@@ -1,21 +1,27 @@
 package com.vibesync.antivirus.core.worker
 
+import java.time.Duration
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** Release-reported training statistics, never a device scan result or an activation gate. */
+/** Release-reported research statistics, never a device scan result or an activation gate. */
 internal data class ThreatIntelligenceStats(
     val totalMalwareSamples: Long,
     val accuracyFraction: Double,
     val totalDownloads: Long,
-    val lastUpdated: String
+    val lastUpdated: String,
+    val totalBenignSamples: Long? = null,
+    val modelVersion: String? = null,
+    val downloadsLastUpdated: String? = null,
+    val downloadsSource: String? = null
 ) {
     companion object {
         const val FILE_NAME = "stats.json"
         const val MAX_BYTES = 16 * 1024
+        const val GITHUB_MODEL_DOWNLOAD_SOURCE = "github_release_asset_download_count"
 
         /** Reject incomplete/corrupt input rather than presenting invented zero counts. */
         fun parse(bytes: ByteArray): ThreatIntelligenceStats? = runCatching {
@@ -27,6 +33,9 @@ internal data class ThreatIntelligenceStats(
                 val number = json.get(key) as? Number ?: error("Count is not numeric")
                 return number.toString().toBigDecimal().longValueExact().also { require(it >= 0) }
             }
+            fun optionalCount(key: String): Long? =
+                if (!json.has(key) || json.isNull(key)) null else count(key)
+
             val samples = count("total_malware_samples")
             val downloads = count("total_downloads")
             val rawAccuracy = json.get("accuracy")
@@ -44,26 +53,69 @@ internal data class ThreatIntelligenceStats(
             // Accept an ISO date or a timestamp with an explicit offset; never guess a timezone.
             require(runCatching { OffsetDateTime.parse(updated) }.isSuccess ||
                 runCatching { LocalDate.parse(updated) }.isSuccess)
-            ThreatIntelligenceStats(samples, fraction, downloads, updated)
+
+            val modelVersion = (json.opt("model_version") as? String)?.takeIf {
+                it.isNotBlank() && it.length <= 64
+            }
+            val downloadsUpdated = (json.opt("downloads_last_updated") as? String)?.also {
+                require(it.length in 1..64 && runCatching { OffsetDateTime.parse(it) }.isSuccess)
+            }
+            val downloadsSource = (json.opt("downloads_source") as? String)?.also {
+                require(it == GITHUB_MODEL_DOWNLOAD_SOURCE)
+            }
+            require((downloadsUpdated == null) == (downloadsSource == null)) {
+                "Download counter source and timestamp must be supplied together."
+            }
+            if (downloadsUpdated != null) {
+                require(downloadsSource == GITHUB_MODEL_DOWNLOAD_SOURCE)
+            }
+            ThreatIntelligenceStats(
+                totalMalwareSamples = samples,
+                accuracyFraction = fraction,
+                totalDownloads = downloads,
+                lastUpdated = updated,
+                totalBenignSamples = optionalCount("total_benign_samples"),
+                modelVersion = modelVersion,
+                downloadsLastUpdated = downloadsUpdated,
+                downloadsSource = downloadsSource
+            )
         }.getOrNull()
     }
 }
+
+internal data class ThreatIntelligenceUpstreamAge(
+    val days: Long,
+    val hours: Long
+)
 
 /** Explicit display-only freshness windows; these never gate scanning or inference. */
 internal object ThreatIntelligenceFreshnessPolicy {
     const val UPSTREAM_STALE_AFTER_MS = 30L * 24L * 60L * 60L * 1000L
     const val FEED_STALE_AFTER_MS = 7L * 24L * 60L * 60L * 1000L
 
+    private fun upstreamUpdatedAtMillis(stats: ThreatIntelligenceStats): Long? = runCatching {
+        OffsetDateTime.parse(stats.lastUpdated).toInstant().toEpochMilli()
+    }.recoverCatching {
+        LocalDate.parse(stats.lastUpdated).atStartOfDay(ZoneId.systemDefault())
+            .toInstant().toEpochMilli()
+    }.getOrNull()
+
+    /** Exact elapsed whole days and remaining hours, evaluated at display/refresh time. */
+    fun upstreamAge(
+        stats: ThreatIntelligenceStats,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ThreatIntelligenceUpstreamAge? {
+        val updatedAt = upstreamUpdatedAtMillis(stats) ?: return null
+        if (nowMillis < updatedAt) return null
+        val hours = Duration.ofMillis(nowMillis - updatedAt).toHours()
+        return ThreatIntelligenceUpstreamAge(days = hours / 24L, hours = hours % 24L)
+    }
+
     fun isUpstreamStatsStale(
         stats: ThreatIntelligenceStats,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
-        val updatedAt = runCatching {
-            OffsetDateTime.parse(stats.lastUpdated).toInstant().toEpochMilli()
-        }.recoverCatching {
-            LocalDate.parse(stats.lastUpdated).atStartOfDay(ZoneId.systemDefault())
-                .toInstant().toEpochMilli()
-        }.getOrNull() ?: return true
+        val updatedAt = upstreamUpdatedAtMillis(stats) ?: return true
         return nowMillis >= updatedAt && nowMillis - updatedAt >= UPSTREAM_STALE_AFTER_MS
     }
 

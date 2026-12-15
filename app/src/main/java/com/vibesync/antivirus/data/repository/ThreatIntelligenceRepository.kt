@@ -7,6 +7,7 @@ import com.vibesync.antivirus.data.local.ThreatFeedSyncStateEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.net.URI
@@ -63,21 +64,21 @@ class ThreatIntelligenceRepository(
     fun observeLatestSyncState(): Flow<ThreatFeedSyncStateEntity?> = syncStateDao.observeLatest()
     fun observeLastSuccessfulSyncAt(): Flow<Long?> = syncStateDao.observeLastSuccessfulSyncAt()
 
-    /** Room emits again whenever the active indicator table or feed sync state changes. */
-    fun observeSnapshot(): Flow<ThreatFeedSnapshot> = combine(
+    /** Room emits local counts plus only the sync state for the currently configured source. */
+    fun observeSnapshot(sourceKey: String? = null): Flow<ThreatFeedSnapshot> = combine(
         malwareHashDao.observeActiveIndicatorCount(),
-        syncStateDao.observeLatest(),
-        syncStateDao.observeLastSuccessfulSyncAt()
-    ) { count, latest, lastSuccess ->
-        ThreatFeedSnapshot(count, lastSuccess, latest)
+        sourceKey?.let(syncStateDao::observeForSource) ?: flowOf(null)
+    ) { count, latest ->
+        ThreatFeedSnapshot(count, latest?.lastSuccessAt, latest)
     }
 
-    /** One-shot counterpart used by lifecycle/manual refreshes. */
-    suspend fun loadSnapshot(): ThreatFeedSnapshot = withContext(Dispatchers.IO) {
+    /** One-shot counterpart used by lifecycle/manual refreshes; never borrows another feed's sync state. */
+    suspend fun loadSnapshot(sourceKey: String? = null): ThreatFeedSnapshot = withContext(Dispatchers.IO) {
+        val latest = sourceKey?.let { syncStateDao.get(it) }
         ThreatFeedSnapshot(
             activeIndicatorCount = malwareHashDao.countActiveIndicators(),
-            lastSuccessfulSyncAt = syncStateDao.getLastSuccessfulSyncAt(),
-            latestSyncState = syncStateDao.getLatest()
+            lastSuccessfulSyncAt = latest?.lastSuccessAt,
+            latestSyncState = latest
         )
     }
 

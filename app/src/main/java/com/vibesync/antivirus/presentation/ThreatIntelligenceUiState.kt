@@ -4,22 +4,45 @@ import com.vibesync.antivirus.core.worker.ThreatIntelligenceFreshnessPolicy
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStats
 import com.vibesync.antivirus.data.repository.ThreatFeedSnapshot
 
-/** Release-evaluation metrics are intentionally separate from this device's local definitions. */
+/** Display state of the optional remote feed; it never changes local scanning behavior. */
+enum class ThreatFeedRemoteMode {
+    OFFLINE_BUILD,
+    NOT_CONFIGURED,
+    CONSENT_DISABLED,
+    VERIFICATION_KEY_UNAVAILABLE,
+    ENABLED
+}
+
+enum class ThreatIntelligenceRefreshFeedback {
+    NONE,
+    RELOADED,
+    NO_VERIFIED_SNAPSHOT,
+    FAILED
+}
+
+/** Release research metrics are intentionally separate from this device's local feed state. */
 data class ThreatIntelligenceReleaseStatsUi(
     val totalMalwareSamples: Long,
     val accuracyFraction: Double,
     val totalDownloads: Long,
     val lastUpdated: String,
-    val isStale: Boolean
+    val isStale: Boolean,
+    val totalBenignSamples: Long? = null,
+    val modelVersion: String? = null,
+    val downloadsLastUpdated: String? = null,
+    val elapsedAgeDays: Long? = null,
+    val elapsedAgeHours: Long? = null
 )
 
-/** Observable presentation state for upstream research metrics and local feed state. */
+/** Observable presentation state for upstream research metrics and the device's local feed. */
 data class ThreatIntelligenceUiState(
     val releaseStats: ThreatIntelligenceReleaseStatsUi? = null,
     val releaseStatsLoaded: Boolean = false,
     val isRefreshing: Boolean = false,
+    val refreshFeedback: ThreatIntelligenceRefreshFeedback = ThreatIntelligenceRefreshFeedback.NONE,
     val activeLocalIndicatorCount: Int? = null,
     val feedStateLoaded: Boolean = false,
+    val feedRemoteMode: ThreatFeedRemoteMode = ThreatFeedRemoteMode.NOT_CONFIGURED,
     val feedSyncStatus: String? = null,
     val feedLastAttemptAt: Long? = null,
     val feedLastSuccessAt: Long? = null,
@@ -33,12 +56,18 @@ data class ThreatIntelligenceUiState(
     ): ThreatIntelligenceUiState = copy(
         // A failed/empty re-read must not erase the last verified snapshot already on screen.
         releaseStats = stats?.let {
+            val age = ThreatIntelligenceFreshnessPolicy.upstreamAge(it, nowMillis)
             ThreatIntelligenceReleaseStatsUi(
                 totalMalwareSamples = it.totalMalwareSamples,
                 accuracyFraction = it.accuracyFraction,
                 totalDownloads = it.totalDownloads,
                 lastUpdated = it.lastUpdated,
-                isStale = ThreatIntelligenceFreshnessPolicy.isUpstreamStatsStale(it, nowMillis)
+                isStale = ThreatIntelligenceFreshnessPolicy.isUpstreamStatsStale(it, nowMillis),
+                totalBenignSamples = it.totalBenignSamples,
+                modelVersion = it.modelVersion,
+                downloadsLastUpdated = it.downloadsLastUpdated,
+                elapsedAgeDays = age?.days,
+                elapsedAgeHours = age?.hours
             )
         } ?: releaseStats,
         releaseStatsLoaded = true,

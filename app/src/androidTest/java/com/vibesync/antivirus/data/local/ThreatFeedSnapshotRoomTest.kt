@@ -35,7 +35,10 @@ class ThreatFeedSnapshotRoomTest {
 
     @Test
     fun observedSnapshotEmitsRoomIndicatorAndFeedStateChanges() = runBlocking {
-        val initial = repository.observeSnapshot().first()
+        // A configured source key is required so the observed sync state is scoped to
+        // this feed rather than borrowing the latest historical endpoint's record.
+        val sourceKey = "feed-key"
+        val initial = repository.observeSnapshot(sourceKey = sourceKey).first()
         assertEquals(0, initial.activeIndicatorCount)
         assertEquals(null, initial.latestSyncState)
 
@@ -50,11 +53,13 @@ class ThreatFeedSnapshotRoomTest {
                 )
             )
         )
-        val withIndicator = repository.observeSnapshot().first { it.activeIndicatorCount == 1 }
+        val withIndicator = repository.observeSnapshot(sourceKey = sourceKey).first {
+            it.activeIndicatorCount == 1
+        }
         assertEquals(1, withIndicator.activeIndicatorCount)
 
         val sync = ThreatFeedSyncStateEntity(
-            sourceKey = "feed-key",
+            sourceKey = sourceKey,
             sourceHost = "feed.example",
             lastAttemptAt = 200L,
             lastSuccessAt = 200L,
@@ -62,7 +67,7 @@ class ThreatFeedSnapshotRoomTest {
             lastImportedCount = 1
         )
         database.threatFeedSyncStateDao().upsert(sync)
-        val afterSync = repository.observeSnapshot().first {
+        val afterSync = repository.observeSnapshot(sourceKey = sourceKey).first {
             it.latestSyncState?.status == "SUCCESS" && it.lastSuccessfulSyncAt == 200L
         }
         assertNotNull(afterSync.latestSyncState)

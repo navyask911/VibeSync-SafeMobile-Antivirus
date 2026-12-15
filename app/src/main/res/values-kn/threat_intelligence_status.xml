@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="threat_intelligence_upstream_stale_age">ಕಳೆದ ಸಮಯ: %1$s.</string>
+    <string name="threat_intelligence_age_days_format">%1$s ದಿನಗಳು</string>
+    <string name="threat_intelligence_age_day_format">%1$s ದಿನ</string>
+    <string name="threat_intelligence_age_hours_format">%1$s ಗಂಟೆಗಳು</string>
+    <string name="threat_intelligence_age_hour_format">%1$s ಗಂಟೆ</string>
+    <string name="threat_intelligence_age_less_than_hour">ಒಂದು ಗಂಟೆಗಿಂತ ಕಡಿಮೆ</string>
     <string name="threat_intelligence_unavailable">ಈ ಸಾಧನದಲ್ಲಿ ಪರಿಶೀಲಿತ ಮೇಲ್ಮಟ್ಟದ ತರಬೇತಿ ಅಂಕಿಅಂಶಗಳು ಸಂಗ್ರಹವಾಗಿಲ್ಲ.</string>
     <string name="threat_intelligence_upstream_stale">ಹಳೆಯ ಮೇಲ್ಮಟ್ಟದ ಡೇಟಾ · ಪ್ರಕಟಿತ ನವೀಕರಣಕ್ಕೆ 30 ದಿನಗಳಿಗಿಂತ ಹೆಚ್ಚು ಆಗಿದೆ.</string>
     <string name="threat_intelligence_device_title">ಸಾಧನದಲ್ಲಿನ ಬೆದರಿಕೆ ಮಾಹಿತಿ</string>

@@ -1,5 +1,6 @@
 package com.vibesync.antivirus.core.worker
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Research update channel: versioning and bundle integrity, never production ML approval. */
@@ -52,6 +53,36 @@ internal object ModelReleasePolicy {
             .filter { it.optString("name") == ThreatIntelligenceStats.FILE_NAME }
         return found.singleOrNull()
     }
+
+    /**
+     * Sum GitHub's cumulative download_count for the published model binary only.
+     * Drafts, prereleases, non-model tags and non-model assets are excluded.
+     * Missing, duplicate, fractional, negative or overflowing counters fail closed.
+     */
+    fun aggregateModelAssetDownloads(releases: JSONArray): Long {
+        var total = 0L
+        var foundModelAsset = false
+        val modelTag = Regex("^v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}-model$")
+        for (index in 0 until releases.length()) {
+            val release = releases.optJSONObject(index) ?: continue
+            if (release.optBoolean("draft", true) || release.optBoolean("prerelease", true) ||
+                !modelTag.matches(release.optString("tag_name"))) continue
+            val assets = release.optJSONArray("assets") ?: continue
+            val modelAssets = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                .filter { it.optString("name") == MODEL }
+            if (modelAssets.size > 1) throw IllegalArgumentException("Duplicate model assets in a release.")
+            val asset = modelAssets.singleOrNull() ?: continue
+            foundModelAsset = true
+            val rawCount = asset.opt("download_count") as? Number
+                ?: throw IllegalArgumentException("GitHub model asset download_count is missing or non-numeric.")
+            val count = rawCount.toString().toBigDecimal().longValueExact()
+            require(count >= 0L) { "GitHub model asset download_count is negative." }
+            total = Math.addExact(total, count)
+        }
+        require(foundModelAsset) { "No published model binary assets were found in the release metadata." }
+        return total
+    }
+
     fun validatedResearchBundle(schema: JSONObject, report: JSONObject, modelSha: String, schemaSha: String): Boolean {
         // This update channel validates bundle integrity only, never production approval.
         // Require an explicit Boolean false so missing, malformed, or production-ready
