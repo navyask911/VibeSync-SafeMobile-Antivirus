@@ -132,6 +132,20 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
                 break
             }
 
+            if (!withinExtractorByteLimit(components)) {
+                writer.write(unscannableRecord(
+                    sampleId = sampleId,
+                    commit = commit,
+                    groupSha256 = null,
+                    reason = DrebinApkExtractor.Reason.LIMIT_EXCEEDED.name
+                ).toString())
+                writer.newLine()
+                exportedGroups++
+                unscannableGroups++
+                totalComponents += components.size
+                continue
+            }
+
             val hashed = try {
                 components.map { component ->
                     HashedComponent(
@@ -251,6 +265,20 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
         }
     }
 
+    /** Match the extractor's 512 MiB aggregate APK-byte budget before hashing. */
+    private fun withinExtractorByteLimit(files: List<java.io.File>): Boolean {
+        var totalBytes = 0L
+        for (file in files) {
+            if (!file.isFile || !file.canRead()) return false
+            val size = file.length()
+            if (size <= 0L || size > MAX_APK_GROUP_BYTES || totalBytes > MAX_APK_GROUP_BYTES - size) {
+                return false
+            }
+            totalBytes += size
+        }
+        return true
+    }
+
     private fun sha256File(file: java.io.File): String {
         require(file.isFile && file.canRead() && file.length() > 0L) {
             "APK component is not a readable, non-empty file."
@@ -318,6 +346,7 @@ internal class DebugDrebinFeatureVectorExporter(context: Context) {
     private companion object {
         const val SCHEMA_ASSET_NAME = "feature_schema.json"
         const val MAX_SCHEMA_BYTES = 32 * 1024
+        const val MAX_APK_GROUP_BYTES = 512L * 1024 * 1024
         const val MAX_GROUPS = 400
         const val MAX_TOTAL_COMPONENTS = 400
         const val MAX_COMPONENTS_PER_GROUP = 129
