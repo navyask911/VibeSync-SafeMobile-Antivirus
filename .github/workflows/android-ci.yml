@@ -17,6 +17,9 @@ jobs:
     name: Test, lint, and build Android artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      version_name: ${{ steps.app-version.outputs.version_name }}
+      version_code: ${{ steps.app-version.outputs.version_code }}
     steps:
       - name: Checkout full history for version-code guard
         uses: actions/checkout@v4
@@ -399,7 +402,7 @@ jobs:
       - name: Download shared x86_64 instrumentation APKs and harmless fixture
         uses: actions/download-artifact@v4
         with:
-          name: safemobile-instrumentation-v${{ steps.app-version.outputs.version_name }}-code${{ steps.app-version.outputs.version_code }}-${{ github.sha }}
+          name: safemobile-instrumentation-v${{ needs.test-lint-build.outputs.version_name }}-code${{ needs.test-lint-build.outputs.version_code }}-${{ github.sha }}
           path: .
       - name: Verify downloaded emulator test inputs
         shell: bash
