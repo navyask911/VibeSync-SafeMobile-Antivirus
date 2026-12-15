@@ -3,6 +3,7 @@ package com.vibesync.antivirus.core.engine
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.os.Build
 import com.vibesync.antivirus.engine.ml.TfliteInferenceEngine
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,6 +16,7 @@ import java.util.zip.Adler32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,6 +92,114 @@ class DrebinSchemaInstrumentedTest {
             root.delete()
         }
     }
+
+    @Test fun debugJsonlExporterWritesTheExactBaseAndSplitVectorWithoutPackageIdentity() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(app.cacheDir, "drebin-jsonl-export-${System.nanoTime()}")
+        check(root.mkdirs())
+        val base = File(root, "base.apk")
+        val split = File(root, "feature.apk")
+        val output = ByteArrayOutputStream()
+        try {
+            writeFixtureApk(base, manifest = createBinaryManifestFixture(
+                permission = "android.permission.INTERNET"
+            ), dex = createEmptyDexFixture())
+            writeFixtureApk(split, manifest = createBinaryManifestFixture(
+                action = "android.intent.action.BOOT_COMPLETED"
+            ), dex = createEmptyDexFixture())
+            val packageInfo = PackageInfo().apply {
+                packageName = "com.example.private.exportfixture"
+                splitNames = arrayOf("feature")
+                applicationInfo = ApplicationInfo().apply {
+                    sourceDir = base.absolutePath
+                    splitSourceDirs = arrayOf(split.absolutePath)
+                }
+            }
+
+            val summary = DebugDrebinFeatureVectorExporter(app)
+                .exportPackageGroups(listOf(packageInfo), output)
+            val line = output.toString(Charsets.UTF_8.name()).trim()
+            val json = JSONObject(line)
+
+            assertEquals(1, summary.candidatePackages)
+            assertEquals(1, summary.exportedGroups)
+            assertEquals(1, summary.featureGroups)
+            assertEquals(0, summary.unscannableGroups)
+            assertEquals(2, summary.hashedApkComponents)
+            assertFalse(summary.truncated)
+            assertEquals("opaque-pilot-0001", json.getString("sample_id"))
+            assertTrue(json.getString("apk_group_sha256").matches(Regex("[0-9a-f]{64}")))
+            assertTrue(json.getString("android_app_commit").matches(Regex("[0-9a-f]{40}")))
+            assertEquals(Build.VERSION.SDK_INT, json.getInt("android_api_level"))
+            assertEquals("FEATURES", json.getString("android_status"))
+            assertTrue(json.isNull("android_reason"))
+
+            val hashes = listOf(base, split).map(::sha256ForExportTest).sorted()
+            val expectedGroup = MessageDigest.getInstance("SHA-256")
+                .digest(hashes.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            assertEquals(expectedGroup, json.getString("apk_group_sha256"))
+
+            val vector = json.getJSONArray("android_vector")
+            assertEquals(215, vector.length())
+            for (index in 0 until vector.length()) {
+                assertTrue("vector[$index] must be binary", vector.getInt(index) == 0 || vector.getInt(index) == 1)
+            }
+            val schema = requireNotNull(DrebinFeatureContract.loadSchema(app.assets))
+            assertEquals(1, vector.getInt(schema.indexOf("INTERNET")))
+            assertEquals(1, vector.getInt(schema.indexOf("android.intent.action.BOOT_COMPLETED")))
+            assertFalse(line.contains(packageInfo.packageName))
+            assertFalse(line.contains(base.absolutePath))
+            assertFalse(line.contains(split.absolutePath))
+            assertEquals(7, json.length())
+        } finally {
+            base.delete()
+            split.delete()
+            root.delete()
+        }
+    }
+
+    @Test fun debugJsonlExporterMarksCorruptSplitUnscannableWithoutPartialVector() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(app.cacheDir, "drebin-jsonl-bad-split-${System.nanoTime()}")
+        check(root.mkdirs())
+        val base = File(root, "base.apk")
+        val split = File(root, "broken-feature.apk")
+        val output = ByteArrayOutputStream()
+        try {
+            writeFixtureApk(base, manifest = createBinaryManifestFixture(
+                permission = "android.permission.INTERNET"
+            ), dex = createEmptyDexFixture())
+            split.writeText("corrupt split bytes")
+            val packageInfo = PackageInfo().apply {
+                packageName = "com.example.private.corruptsplit"
+                splitNames = arrayOf("feature")
+                applicationInfo = ApplicationInfo().apply {
+                    sourceDir = base.absolutePath
+                    splitSourceDirs = arrayOf(split.absolutePath)
+                }
+            }
+
+            val summary = DebugDrebinFeatureVectorExporter(app)
+                .exportPackageGroups(listOf(packageInfo), output)
+            val json = JSONObject(output.toString(Charsets.UTF_8.name()).trim())
+
+            assertEquals(0, summary.featureGroups)
+            assertEquals(1, summary.unscannableGroups)
+            assertEquals("UNSCANNABLE", json.getString("android_status"))
+            assertTrue(json.isNull("android_vector"))
+            assertEquals("APK_INVALID", json.getString("android_reason"))
+            assertTrue(json.getString("apk_group_sha256").matches(Regex("[0-9a-f]{64}")))
+        } finally {
+            base.delete()
+            split.delete()
+            root.delete()
+        }
+    }
+
+    private fun sha256ForExportTest(file: File): String =
+        MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     @Test fun dexPresentOnlyInFeatureSplitStillProducesCompleteExtraction() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()

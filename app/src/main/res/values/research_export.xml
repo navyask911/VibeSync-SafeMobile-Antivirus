@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drebin_export_tool_title" translatable="false">Research APK feature export</string>
+    <string name="drebin_export_tool_subtitle" translatable="false">Debug-only local Drebin-215 package-group JSONL exporter</string>
+    <string name="drebin_export_title" translatable="false">Drebin-215 research export</string>
+    <string name="drebin_export_description" translatable="false">Create a local JSONL file of feature vectors extracted from installed third-party APK package groups. Each package is processed as one base APK plus all declared split APKs, using the same on-device extractor as package scanning.</string>
+    <string name="drebin_export_privacy_note" translatable="false">Nothing is uploaded or sent to telemetry. Package names, app labels and file paths are not written to the export. APKs are hashed and statically parsed locally; they are never installed or executed. No TFLite inference or model probabilities are included.</string>
+    <string name="drebin_export_schema_note" translatable="false">The exporter verifies the frozen 215-feature schema SHA-256 before writing. Successful vectors contain exactly 215 binary integers in schema order. A failed or incomplete base/split group produces an UNSCANNABLE record with a reason and no partial vector.</string>
+    <string name="drebin_export_commit_label" translatable="false">App source commit</string>
+    <string name="drebin_export_api_label" translatable="false">Device API level</string>
+    <string name="drebin_export_action" translatable="false">Choose location and export android-groups.jsonl</string>
+    <string name="drebin_export_running" translatable="false">Extracting installed APK package groups locally…</string>
+    <string name="drebin_export_cancelled" translatable="false">Export cancelled. No file was written.</string>
+    <string name="drebin_export_result" translatable="false">Exported %1$d package groups: %2$d FEATURES, %3$d UNSCANNABLE; %4$d APK components hashed.</string>
+    <string name="drebin_export_truncated" translatable="false">%1$s The debug pilot cap was reached; export a second batch from a different device state if needed.</string>
+    <string name="drebin_export_failed" translatable="false">The export could not be completed: %1$s</string>
+    <string name="drebin_export_missing_commit" translatable="false">This debug build does not contain a valid 40-character source commit SHA. Rebuild from a Git checkout or pass -PsafeMobileSourceCommit=&lt;SHA&gt;.</string>
+</resources>
