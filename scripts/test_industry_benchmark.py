@@ -96,7 +96,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
                             "components":[{"component":"base","file":apk_file,"apk_sha256":sample["sha256"]}]
                         })
                         group_hash=hashlib.sha256(
-                            f"base\\t{sample['sha256']}\\n".encode("utf8")
+                            f"base\t{sample['sha256']}\n".encode("utf8")
                         ).hexdigest()
                         android_rows.append({
                             "sample_id":sample["sample_id"],
@@ -108,11 +108,11 @@ class IndustryBenchmarkTests(unittest.TestCase):
                             "android_reason":None
                         })
                     (part/f"component-groups-{label}.jsonl").write_text(
-                        "\\n".join(json.dumps(row,sort_keys=True) for row in component_rows)+"\\n",
+                        "\n".join(json.dumps(row,sort_keys=True) for row in component_rows)+"\n",
                         encoding="utf8"
                     )
                     (part/f"android-groups-{label}.jsonl").write_text(
-                        "\\n".join(json.dumps(row,sort_keys=True) for row in android_rows)+"\\n",
+                        "\n".join(json.dumps(row,sort_keys=True) for row in android_rows)+"\n",
                         encoding="utf8"
                     )
             bench.merge(params)
