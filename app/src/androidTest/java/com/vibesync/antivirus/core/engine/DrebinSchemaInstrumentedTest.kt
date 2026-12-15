@@ -231,6 +231,19 @@ class DrebinSchemaInstrumentedTest {
         }
     }
 
+    @Test fun namedExporterRejectsSampleIdsShorterThanEightCharacters() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val output = ByteArrayOutputStream()
+        val failure = runCatching {
+            DebugDrebinFeatureVectorExporter(app).exportNamedApkGroups(
+                listOf(DebugDrebinFeatureVectorExporter.PackageGroupInput("b0000", emptyList())),
+                output
+            )
+        }.exceptionOrNull()
+        assertTrue("Short benchmark IDs must be rejected", failure is IllegalArgumentException)
+        assertEquals(0, output.size())
+    }
+
     @Test fun debugJsonlExporterMarksCorruptSplitUnscannableWithoutPartialVector() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val root = File(app.cacheDir, "drebin-jsonl-bad-split-${System.nanoTime()}")
