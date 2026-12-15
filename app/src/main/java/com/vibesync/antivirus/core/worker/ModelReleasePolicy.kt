@@ -79,6 +79,7 @@ internal object ModelReleasePolicy {
             require(count >= 0L) { "GitHub model asset download_count is negative." }
             total = Math.addExact(total, count)
         }
+        require(foundModelAsset) { "No published model binary assets were found in the release metadata." }
         return total
     }
 
