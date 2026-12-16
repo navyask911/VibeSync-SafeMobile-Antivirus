@@ -225,6 +225,8 @@ jobs:
           python3 scripts/yara_coverage.py \
             --results "$RUNNER_TEMP/industry/verified-results" \
             --rules-source app/src/main/raw_assets/yara/safemobile_android_dex.yar \
+            --minimum-complete-yara-fraction 0.95 \
+            --minimum-complete-yara-samples 100 \
             --output-json "$RUNNER_TEMP/industry/yara-coverage.json" \
             --output-markdown "$RUNNER_TEMP/industry/YARA_COVERAGE_REPORT.md"
           python3 - <<'PY'
@@ -242,14 +244,18 @@ jobs:
           coverage=json.loads((root/"yara-coverage.json").read_text())
           assert coverage["status"]=="MEASURED"
           assert coverage["features_samples"]>=100, "Require at least 100 fully extracted FEATURES groups"
-          assert coverage["benign_features"]>0 and coverage["malicious_features"]>0
+          assert coverage["disabled_samples"]==0, "YARA-X was DISABLED for one or more FEATURES groups"
+          assert coverage["features_fully_scanned_by_yara"]>=100, "Require at least 100 completed YARA-X FEATURE scans"
+          assert coverage["benign_yara_fully_scanned"]>0 and coverage["malicious_yara_fully_scanned"]>0
           print(f"Verified {data['total_apps']}-APK benchmark: {expected_benign} benign + {expected_malicious} malware candidates")
-          print(f"YARA coverage: {coverage['features_samples']} FEATURES; {coverage['candidate_false_positive_count']} benign candidate false positives")
+          print(f"YARA-X coverage: {coverage['features_fully_scanned_by_yara']} complete / {coverage['features_samples']} FEATURES; "
+                f"{coverage['candidate_false_positive_count']} benign candidate false positives")
           for k in ("tpr_percent","fpr_percent","mean_latency_ms",
                     "ml_samples_scored","research_ml_samples_scored"):
               print(f"{k}: {data.get(k)}")
           PY
-      - name: Upload aggregate scanner metrics, YARA coverage and reports
+      - name: Upload aggregate scanner metrics, YARA coverage and diagnostic reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: industry-benchmark-verified-${{ github.run_id }}
@@ -258,7 +264,7 @@ jobs:
             ${{ runner.temp }}/industry/BENCHMARK_REPORT.md
             ${{ runner.temp }}/industry/yara-coverage.json
             ${{ runner.temp }}/industry/YARA_COVERAGE_REPORT.md
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 30
       - name: Publish verified aggregate report to main (no APK files)
         shell: bash
