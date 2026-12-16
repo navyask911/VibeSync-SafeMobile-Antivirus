@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Fail-closed per-rule YARA-X coverage over on-device scan and Drebin JSONL results."""
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def fail(message):
+    raise ValueError(message)
+
+
+def load_json_rows(results: Path):
+    scans = {}
+    for path in sorted(results.glob("batch-*.json")):
+        payload = json.loads(path.read_text(encoding="utf8"))
+        rows = payload.get("samples") if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            fail(f"{path.name}: expected samples array")
+        for row in rows:
+            if not isinstance(row, dict):
+                fail(f"{path.name}: malformed scan row")
+            sample_id = row.get("sample_id")
+            if not isinstance(sample_id, str) or sample_id in scans:
+                fail("Missing or duplicate scan sample_id")
+            rules = row.get("yara_rule_ids")
+            if not isinstance(rules, list) or any(not isinstance(x, str) or not x for x in rules):
+                fail(f"{sample_id}: missing or invalid yara_rule_ids telemetry")
+            if len(rules) != len(set(rules)):
+                fail(f"{sample_id}: duplicate YARA rule identifier")
+            scans[sample_id] = row
+    if not scans:
+        fail("No scan batch JSON files found")
+    return scans
+
+
+def load_feature_rows(results: Path):
+    features = {}
+    expected_fields = {
+        "sample_id", "apk_group_sha256", "android_app_commit", "android_api_level",
+        "android_status", "android_vector", "android_reason"
+    }
+    for path in sorted(results.glob("android-groups-*.jsonl")):
+        for line_number, line in enumerate(path.read_text(encoding="utf8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as error:
+                fail(f"{path.name}:{line_number}: invalid JSON: {error}")
+            if not isinstance(row, dict) or set(row) != expected_fields:
+                fail(f"{path.name}:{line_number}: unexpected Android feature schema")
+            sample_id = row.get("sample_id")
+            if not isinstance(sample_id, str) or sample_id in features:
+                fail("Missing or duplicate feature sample_id")
+            features[sample_id] = row
+    if not features:
+        fail("No Android feature JSONL files found")
+    return features
+
+
+def analyse(results: Path, rules_source: Path):
+    scans = load_json_rows(results)
+    features = load_feature_rows(results)
+    if set(scans) != set(features):
+        fail("Scan JSON and Android feature JSONL sample inventories differ")
+
+    rules_text = rules_source.read_text(encoding="utf8")
+    rule_ids = sorted(set(re.findall(r"(?m)^\\s*rule\\s+([A-Za-z_][A-Za-z0-9_]*)", rules_text)))
+    if not rule_ids:
+        fail("No YARA rules were found in the supplied source")
+
+    counts = {
+        "benign": {"features": 0, "rule_match_samples": 0, "rule_miss_samples": 0,
+                   "unscannable": 0, "rule_ids": set()},
+        "malicious": {"features": 0, "rule_match_samples": 0, "rule_miss_samples": 0,
+                      "unscannable": 0, "rule_ids": set()}
+    }
+    per_rule = {
+        rule: {
+            "benign_hits": 0, "benign_misses": 0,
+            "malicious_hits": 0, "malicious_misses": 0,
+            "benign_sample_ids": [], "malicious_sample_ids": []
+        } for rule in rule_ids
+    }
+    unscannable_reasons = {}
+    for sample_id, scan in scans.items():
+        label = scan.get("label")
+        if label not in counts:
+            fail(f"{sample_id}: unrecognized source label")
+        feature = features[sample_id]
+        status = feature.get("android_status")
+        if status == "UNSCANNABLE":
+            counts[label]["unscannable"] += 1
+            reason = str(feature.get("android_reason") or "UNKNOWN")
+            unscannable_reasons[reason] = unscannable_reasons.get(reason, 0) + 1
+            continue
+        if status != "FEATURES":
+            fail(f"{sample_id}: unknown Android feature status")
+        vector = feature.get("android_vector")
+        if not isinstance(vector, list) or len(vector) != 215 or any(
+            isinstance(bit, bool) or not isinstance(bit, int) or bit not in (0, 1)
+            for bit in vector
+        ):
+            fail(f"{sample_id}: invalid 215-bit feature vector")
+        if feature.get("android_reason") is not None:
+            fail(f"{sample_id}: FEATURES row must have null android_reason")
+        yara_ids = scan["yara_rule_ids"]
+        unknown = set(yara_ids) - set(rule_ids)
+        if unknown:
+            fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
+        matched = set(yara_ids)
+        counts[label]["features"] += 1
+        if matched:
+            counts[label]["rule_match_samples"] += 1
+            counts[label]["rule_ids"].update(matched)
+        else:
+            counts[label]["rule_miss_samples"] += 1
+        for rule in rule_ids:
+            hit = rule in matched
+            key = f"{label}_{'hits' if hit else 'misses'}"
+            per_rule[rule][key] += 1
+            if hit:
+                per_rule[rule][f"{label}_sample_ids"].append(sample_id)
+
+    for label, values in counts.items():
+        values["rule_ids"] = sorted(values["rule_ids"])
+    benign_features = counts["benign"]["features"]
+    malicious_features = counts["malicious"]["features"]
+    output = {
+        "status": "MEASURED",
+        "total_scan_samples": len(scans),
+        "features_samples": benign_features + malicious_features,
+        "benign_features": benign_features,
+        "malicious_features": malicious_features,
+        "benign_rule_match_samples": counts["benign"]["rule_match_samples"],
+        "benign_rule_miss_samples": counts["benign"]["rule_miss_samples"],
+        "malicious_rule_match_samples": counts["malicious"]["rule_match_samples"],
+        "malicious_rule_miss_samples": counts["malicious"]["rule_miss_samples"],
+        "candidate_false_positive_count": counts["benign"]["rule_match_samples"],
+        "candidate_false_positive_sample_ids": sorted(
+            sample_id for rule in rule_ids for sample_id in per_rule[rule]["benign_sample_ids"]
+        ),
+        "benign_unscannable": counts["benign"]["unscannable"],
+        "malicious_unscannable": counts["malicious"]["unscannable"],
+        "unscannable_reasons": dict(sorted(unscannable_reasons.items())),
+        "observed_rule_ids": sorted({
+            rule for values in counts.values() for rule in values["rule_ids"]
+        }),
+        "per_rule": per_rule,
+        "rule_source_sha256": hashlib.sha256(rules_text.encode("utf8")).hexdigest(),
+        "label_caveat": (
+            "Benign/malicious groups use source-derived benchmark labels, not independently "
+            "adjudicated ground truth. Benign matches are candidate false positives and require review."
+        )
+    }
+    return output
+
+
+def write_report(output, json_path: Path, markdown_path: Path):
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf8")
+    lines = [
+        "# SafeMobile YARA-X feature coverage",
+        "",
+        f"- FEATURE groups: {output['features_samples']}",
+        f"- Benign FEATURES: {output['benign_features']}",
+        f"- Malicious FEATURES: {output['malicious_features']}",
+        f"- Benign candidate false positives: {output['candidate_false_positive_count']}",
+        f"- Benign rule misses: {output['benign_rule_miss_samples']}",
+        f"- Malicious rule misses: {output['malicious_rule_miss_samples']}",
+        "",
+        "| Rule | Malicious hits | Malicious misses | Benign hits (candidate FPs) | Benign misses |",
+        "|---|---:|---:|---:|---:|"
+    ]
+    for rule, values in sorted(output["per_rule"].items()):
+        lines.append(
+            f"| {rule} | {values['malicious_hits']} | {values['malicious_misses']} | "
+            f"{values['benign_hits']} | {values['benign_misses']} |"
+        )
+    lines.extend(["", "## Sample-level caveat", "", output["label_caveat"], ""])
+    markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    markdown_path.write_text("\n".join(lines), encoding="utf8")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--rules-source", type=Path, required=True)
+    parser.add_argument("--output-json", type=Path, required=True)
+    parser.add_argument("--output-markdown", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        result = analyse(args.results, args.rules_source)
+        write_report(result, args.output_json, args.output_markdown)
+        print(
+            f"YARA coverage measured: {result['malicious_features']} malicious FEATURES, "
+            f"{result['candidate_false_positive_count']} benign candidate false positives"
+        )
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+        sys.exit("YARA coverage report cannot be published: " + str(error))
+
+
+if __name__ == "__main__":
+    main()
