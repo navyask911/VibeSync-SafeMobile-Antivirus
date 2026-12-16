@@ -93,7 +93,7 @@ def prepare(a):
 
 
 def shard_samples(plan, shard, label):
-    """Fixed disjoint split: shard i gets b[10*i:10*i+10] or m[...]."""
+    """Partition each class evenly across ten deterministic, disjoint shards."""
     if not isinstance(shard,int) or not 0<=shard<10:
         bad("Shard index must be 0..9")
     if label not in ("benign","malicious"):
@@ -269,7 +269,7 @@ def summarize(a):
     report+="Read-only Android emulator APK scans (samples NEVER installed/executed). "
     report+="THREAT counts as a confirmed detection; SUSPICIOUS counts only for triage.\n\n"
     report+="## Benchmark result\n\n~~~json\n"+json.dumps(output,indent=2,sort_keys=True)+"\n~~~\n\n"
-    report+="Research ML scores are independent of production threat verdicts; ML-only rates are shown only if all 200 samples were scored. "
+    report+="Research ML scores are independent of production threat verdicts; ML-only rates are shown only if every benchmark sample was scored. "
     report+="Models/definitions not active in the scanned build cannot contribute to measured efficacy. "
     report+="Results apply only to this corpus, emulator and commit.\n"
     a.output_markdown.parent.mkdir(parents=True,exist_ok=True)
