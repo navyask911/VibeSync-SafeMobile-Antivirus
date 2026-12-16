@@ -115,7 +115,16 @@ jobs:
           name: industry-benchmark-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/industry
       - name: Build offline debug app and real instrumented APK
+        env:
+          # Benchmark runs on an x86_64 emulator; the native YARA-X library must
+          # match that runtime ABI or telemetry is correctly marked DISABLED.
+          ORG_GRADLE_PROJECT_yaraxAndroidAbis: x86_64
         run: ./gradlew --no-daemon --max-workers=2 assembleOfflineDebug assembleOfflineDebugAndroidTest
+      - name: Verify benchmark APK contains x86_64 YARA-X JNI
+        run: |
+          python3 scripts/check_yarax_packaging.py \
+            --abis x86_64 \
+            --artifacts app/build/outputs/apk/offline/debug/app-offline-debug.apk
       - name: Configure KVM access or enable emulator TCG fallback
         shell: bash
         run: |
@@ -227,8 +236,16 @@ jobs:
           assert coverage["status"]=="MEASURED"
           assert coverage["features_samples"]>=100, "Require at least 100 fully extracted FEATURES groups"
           assert coverage["benign_features"]>0 and coverage["malicious_features"]>0
+          assert coverage["features_fully_scanned_by_yara"]>=100, (
+              "Require at least 100 FEATURES groups fully scanned by YARA-X; "
+              f"only {coverage['features_fully_scanned_by_yara']} were complete "
+              f"({coverage['features_with_incomplete_yara']} incomplete)"
+          )
+          assert coverage["benign_yara_fully_scanned"]>0 and coverage["malicious_yara_fully_scanned"]>0
           print(f"Verified {data['total_apps']}-APK benchmark: {expected_benign} benign + {expected_malicious} malware candidates")
-          print(f"YARA coverage: {coverage['features_samples']} FEATURES; {coverage['candidate_false_positive_count']} benign candidate false positives")
+          print(f"YARA-X coverage: {coverage['features_fully_scanned_by_yara']} fully scanned FEATURES; "
+                f"{coverage['features_with_incomplete_yara']} incomplete; "
+                f"{coverage['candidate_false_positive_count']} benign candidate false positives")
           for k in ("tpr_percent","fpr_percent","mean_latency_ms",
                     "ml_samples_scored","research_ml_samples_scored"):
               print(f"{k}: {data.get(k)}")
