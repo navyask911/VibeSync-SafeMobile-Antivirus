@@ -18,10 +18,35 @@ def fetch(url,limit):
     if p.scheme!="https" or not p.hostname or p.username or p.password or p.hostname in ("localhost","127.0.0.1"):
         bad("Expected public HTTPS URL without credentials")
     req=urllib.request.Request(url,headers={"User-Agent":"SafeMobileIndustryBenchmark/1.0"})
-    with urllib.request.urlopen(req,timeout=120) as res:
-        if urllib.parse.urlsplit(res.url).scheme!="https": bad("Unsafe redirect")
-        if int(res.headers.get("Content-Length","0"))>limit: bad("File too large")
-        raw=res.read(limit+1)
+    retryable={408,425,429,500,502,503,504}
+    raw=None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req,timeout=120) as res:
+                if urllib.parse.urlsplit(res.url).scheme!="https": bad("Unsafe redirect")
+                if int(res.headers.get("Content-Length","0"))>limit: bad("File too large")
+                raw=res.read(limit+1)
+            break
+        except urllib.error.HTTPError as error:
+            if error.code not in retryable or attempt==3:
+                raise
+            retry_after=error.headers.get("Retry-After") if error.headers else None
+            try:
+                delay=min(30.0,max(0.0,float(retry_after))) if retry_after else float(2**attempt)
+            except (TypeError,ValueError):
+                delay=float(2**attempt)
+            print(f"Transient HTTP {error.code} downloading pinned APK; retry {attempt+1}/3 in {delay:g}s",
+                  file=sys.stderr,flush=True)
+            time.sleep(delay)
+        except (TimeoutError,ConnectionError) as error:
+            if attempt==3:
+                raise
+            delay=float(2**attempt)
+            print(f"Transient network error downloading pinned APK; retry {attempt+1}/3 in {delay:g}s",
+                  file=sys.stderr,flush=True)
+            time.sleep(delay)
+    if raw is None:
+        bad("Download failed without a response")
     if len(raw)>limit: bad("Download exceeded size limit")
     return raw
 
