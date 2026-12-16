@@ -114,8 +114,24 @@ jobs:
         with:
           name: industry-benchmark-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/industry
-      - name: Build offline debug app and real instrumented APK
-        run: ./gradlew --no-daemon --max-workers=2 assembleOfflineDebug assembleOfflineDebugAndroidTest
+      - name: Build offline debug app and real instrumented APK with x86_64 YARA-X
+        run: ./gradlew --no-daemon --max-workers=2 -PyaraxAndroidAbis=x86_64 assembleOfflineDebug assembleOfflineDebugAndroidTest
+      - name: Verify x86_64 YARA-X JNI is packaged in emulator APK
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk=Path("app/build/outputs/apk/offline/debug/app-offline-debug.apk")
+          if not apk.is_file():
+              raise SystemExit(f"Missing emulator APK: {apk}")
+          required="lib/x86_64/libyarax_android.so"
+          with zipfile.ZipFile(apk) as archive:
+              names=set(archive.namelist())
+          if required not in names:
+              raise SystemExit(f"YARA-X native library missing from emulator APK: {required}")
+          print(f"Verified {required} in {apk}")
+          PY
       - name: Configure KVM access or enable emulator TCG fallback
         shell: bash
         run: |
