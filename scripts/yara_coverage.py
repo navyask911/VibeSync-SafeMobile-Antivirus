@@ -68,7 +68,7 @@ def analyse(results: Path, rules_source: Path):
         fail("Scan JSON and Android feature JSONL sample inventories differ")
 
     rules_text = rules_source.read_text(encoding="utf8")
-    rule_ids = sorted(set(re.findall(r"(?m)^\\s*rule\\s+([A-Za-z_][A-Za-z0-9_]*)", rules_text)))
+    rule_ids = sorted(set(re.findall(r"(?m)^\s*rule\s+([A-Za-z_][A-Za-z0-9_]*)", rules_text)))
     if not rule_ids:
         fail("No YARA rules were found in the supplied source")
 
