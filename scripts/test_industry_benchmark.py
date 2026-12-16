@@ -14,6 +14,33 @@ class IndustryBenchmarkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No MalwareBazaar"):
                 bench.prepare(types.SimpleNamespace(plan=Path(tmp)/"plan.json", malware_manifest=Path(tmp)/"missing.json"))
 
+    def test_fetch_retries_transient_http_502_and_preserves_response_validation(self):
+        class Response:
+            url="https://f-droid.org/repo/example.apk"
+            headers={"Content-Length":"4"}
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self,limit): return b"APK!"
+
+        error=bench.urllib.error.HTTPError(
+            "https://f-droid.org/repo/example.apk",502,"Bad Gateway",
+            {"Retry-After":"0"},None)
+        with patch("industry_benchmark.urllib.request.urlopen",side_effect=[error,Response()]) as urlopen, \\
+             patch("industry_benchmark.time.sleep") as sleep:
+            self.assertEqual(bench.fetch("https://f-droid.org/repo/example.apk",16),b"APK!")
+            self.assertEqual(urlopen.call_count,2)
+            sleep.assert_called_once_with(0.0)
+
+    def test_fetch_does_not_retry_permanent_http_404(self):
+        error=bench.urllib.error.HTTPError(
+            "https://f-droid.org/repo/missing.apk",404,"Not Found",{},None)
+        with patch("industry_benchmark.urllib.request.urlopen",side_effect=error) as urlopen, \\
+             patch("industry_benchmark.time.sleep") as sleep:
+            with self.assertRaises(bench.urllib.error.HTTPError):
+                bench.fetch("https://f-droid.org/repo/missing.apk",16)
+            self.assertEqual(urlopen.call_count,1)
+            sleep.assert_not_called()
+
     def test_fdroid_selection_supports_100_and_200(self):
         index={}
         for i in range(220):
