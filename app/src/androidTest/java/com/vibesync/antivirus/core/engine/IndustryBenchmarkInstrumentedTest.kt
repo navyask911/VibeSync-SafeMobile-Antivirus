@@ -78,7 +78,7 @@ class IndustryBenchmarkInstrumentedTest {
             val yaraResult = result.riskReport?.yaraResult
             val yaraRuleIds = JSONArray()
             yaraResult?.matches.orEmpty().map { it.ruleIdentifier }.distinct().sorted()
-                .forEach(yaraRuleIds::put)
+                .forEach { yaraRuleIds.put(it) }
             outputs.put(JSONObject().put("sample_id", id)
                 .put("label", sample.getString("label"))
                 .put("sha256", sha256)
