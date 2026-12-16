@@ -30,6 +30,11 @@ def load_json_rows(results: Path):
                 fail(f"{sample_id}: missing or invalid yara_rule_ids telemetry")
             if len(rules) != len(set(rules)):
                 fail(f"{sample_id}: duplicate YARA rule identifier")
+            if "yara_reason" not in row:
+                fail(f"{sample_id}: missing yara_reason telemetry")
+            reason = row["yara_reason"]
+            if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+                fail(f"{sample_id}: invalid yara_reason telemetry")
             scans[sample_id] = row
     if not scans:
         fail("No scan batch JSON files found")
@@ -74,9 +79,11 @@ def analyse(results: Path, rules_source: Path):
 
     counts = {
         "benign": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
+                   "disabled": 0, "not_scanned": 0,
                    "rule_match_samples": 0, "rule_miss_samples": 0,
                    "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()},
         "malicious": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
+                      "disabled": 0, "not_scanned": 0,
                       "rule_match_samples": 0, "rule_miss_samples": 0,
                       "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()}
     }
@@ -88,6 +95,7 @@ def analyse(results: Path, rules_source: Path):
         } for rule in rule_ids
     }
     unscannable_reasons = {}
+    incomplete_yara_reasons = {}
     for sample_id, scan in scans.items():
         label = scan.get("label")
         if label not in counts:
@@ -111,10 +119,17 @@ def analyse(results: Path, rules_source: Path):
             fail(f"{sample_id}: FEATURES row must have null android_reason")
         yara_ids = scan["yara_rule_ids"]
         yara_state = scan.get("yara_state")
+        yara_reason = scan.get("yara_reason")
         if yara_state not in ("MATCHES", "NO_MATCH", "DISABLED", "NOT_SCANNED"):
             fail(f"{sample_id}: invalid YARA state")
-        if yara_state == "DISABLED":
-            fail(f"{sample_id}: YARA-X runtime is disabled; per-rule coverage cannot be measured")
+        if yara_state in ("MATCHES", "NO_MATCH") and yara_reason is not None:
+            fail(f"{sample_id}: complete YARA-X scans must have null yara_reason")
+        if yara_state in ("DISABLED", "NOT_SCANNED") and (
+            not isinstance(yara_reason, str) or not yara_reason.strip()
+        ):
+            fail(f"{sample_id}: incomplete YARA-X scans must include a non-empty yara_reason")
+        if yara_state == "DISABLED" and yara_ids:
+            fail(f"{sample_id}: disabled YARA-X cannot report matched rules")
         unknown = set(yara_ids) - set(rule_ids)
         if unknown:
             fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
@@ -129,6 +144,12 @@ def analyse(results: Path, rules_source: Path):
             counts[label]["fully_scanned"] += 1
         else:
             counts[label]["incomplete_yara"] += 1
+            if yara_state == "DISABLED":
+                counts[label]["disabled"] += 1
+            else:
+                counts[label]["not_scanned"] += 1
+            reason_key = f"{yara_state}: {yara_reason.strip()}"
+            incomplete_yara_reasons[reason_key] = incomplete_yara_reasons.get(reason_key, 0) + 1
         if matched:
             counts[label]["rule_match_samples"] += 1
             counts[label]["rule_ids"].update(matched)
@@ -156,6 +177,13 @@ def analyse(results: Path, rules_source: Path):
         "features_samples": benign_features + malicious_features,
         "features_fully_scanned_by_yara": counts["benign"]["fully_scanned"] + counts["malicious"]["fully_scanned"],
         "features_with_incomplete_yara": counts["benign"]["incomplete_yara"] + counts["malicious"]["incomplete_yara"],
+        "disabled_samples": counts["benign"]["disabled"] + counts["malicious"]["disabled"],
+        "not_scanned_samples": counts["benign"]["not_scanned"] + counts["malicious"]["not_scanned"],
+        "benign_yara_disabled": counts["benign"]["disabled"],
+        "malicious_yara_disabled": counts["malicious"]["disabled"],
+        "benign_yara_not_scanned": counts["benign"]["not_scanned"],
+        "malicious_yara_not_scanned": counts["malicious"]["not_scanned"],
+        "incomplete_yara_reasons": dict(sorted(incomplete_yara_reasons.items())),
         "benign_features": benign_features,
         "malicious_features": malicious_features,
         "benign_yara_fully_scanned": counts["benign"]["fully_scanned"],
@@ -188,6 +216,50 @@ def analyse(results: Path, rules_source: Path):
     return output
 
 
+def require_sufficient_yara_coverage(output, minimum_fraction: float = 0.95,
+                                   minimum_complete_samples: int = 100):
+    """Reject incomplete/disabled YARA-X results rather than counting them as misses."""
+    if not isinstance(minimum_fraction, (int, float)) or isinstance(minimum_fraction, bool) or not (
+        0.0 < minimum_fraction <= 1.0
+    ):
+        fail("Minimum complete YARA-X fraction must be in (0, 1].")
+    if isinstance(minimum_complete_samples, bool) or not isinstance(minimum_complete_samples, int) or minimum_complete_samples < 1:
+        fail("Minimum complete YARA-X sample count must be a positive integer.")
+    total = output.get("features_samples")
+    complete = output.get("features_fully_scanned_by_yara")
+    if isinstance(total, bool) or not isinstance(total, int) or total <= 0:
+        fail("No eligible FEATURES samples are available for YARA-X coverage.")
+    if isinstance(complete, bool) or not isinstance(complete, int) or not 0 <= complete <= total:
+        fail("Invalid complete YARA-X FEATURES count.")
+    disabled = output.get("disabled_samples")
+    if isinstance(disabled, bool) or not isinstance(disabled, int) or disabled < 0:
+        fail("Invalid YARA-X DISABLED sample count.")
+    if disabled:
+        fail(
+            f"YARA-X runtime is DISABLED for {disabled} FEATURES samples; "
+            f"reasons={output.get('incomplete_yara_reasons', {})}. "
+            "Check emulator ABI packaging and native initialization."
+        )
+    benign_complete = output.get("benign_yara_fully_scanned")
+    malicious_complete = output.get("malicious_yara_fully_scanned")
+    if isinstance(benign_complete, bool) or not isinstance(benign_complete, int) or benign_complete <= 0:
+        fail("No benign FEATURES sample completed YARA-X scanning.")
+    if isinstance(malicious_complete, bool) or not isinstance(malicious_complete, int) or malicious_complete <= 0:
+        fail("No malicious FEATURES sample completed YARA-X scanning.")
+    if complete < minimum_complete_samples:
+        fail(
+            f"YARA-X completed only {complete} FEATURES scans; "
+            f"minimum required is {minimum_complete_samples}."
+        )
+    fraction = complete / total
+    if fraction < minimum_fraction:
+        fail(
+            f"YARA-X coverage is incomplete: {complete}/{total} FEATURES samples "
+            f"({fraction:.1%}); minimum required is {minimum_fraction:.1%}."
+        )
+    return fraction
+
+
 def write_report(output, json_path: Path, markdown_path: Path):
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf8")
@@ -203,6 +275,17 @@ def write_report(output, json_path: Path, markdown_path: Path):
         "",
         f"- YARA fully scanned FEATURES: {output['features_fully_scanned_by_yara']}",
         f"- YARA-incomplete FEATURES: {output['features_with_incomplete_yara']}",
+        f"- YARA-X DISABLED samples: {output['disabled_samples']}",
+        f"- YARA-X NOT_SCANNED samples: {output['not_scanned_samples']}",
+        "",
+        "## Incomplete YARA-X reasons",
+        "",
+    ]
+    for reason, count in output["incomplete_yara_reasons"].items():
+        lines.append(f"- {count}: {reason}")
+    if not output["incomplete_yara_reasons"]:
+        lines.append("- None")
+    lines.extend([
         "",
         "| Rule | Malicious hits | Malicious misses | Malicious partial hits | Benign hits (candidate FPs) | Benign misses | Benign partial hits |",
         "|---|---:|---:|---:|---:|---:|---:|"
@@ -224,10 +307,17 @@ def main():
     parser.add_argument("--rules-source", type=Path, required=True)
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-markdown", type=Path, required=True)
+    parser.add_argument("--minimum-complete-yara-fraction", type=float, default=0.95)
+    parser.add_argument("--minimum-complete-yara-samples", type=int, default=100)
     args = parser.parse_args()
     try:
         result = analyse(args.results, args.rules_source)
+        # Preserve diagnostic output even if the publication gate rejects incomplete YARA-X runs.
         write_report(result, args.output_json, args.output_markdown)
+        completion = require_sufficient_yara_coverage(
+            result, args.minimum_complete_yara_fraction, args.minimum_complete_yara_samples
+        )
+        print(f"YARA-X completion: {result['features_fully_scanned_by_yara']}/{result['features_samples']} FEATURES ({completion:.1%})")
         print(
             f"YARA coverage measured: {result['malicious_features']} malicious FEATURES, "
             f"{result['candidate_false_positive_count']} benign candidate false positives"
