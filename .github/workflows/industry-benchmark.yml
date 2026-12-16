@@ -1,7 +1,16 @@
-name: Industry Benchmark (200 real APKs)
+name: Industry Benchmark (100-300 real APKs)
 
 on:
   workflow_dispatch:
+    inputs:
+      fdroid_target:
+        description: "F-Droid benign APK count (malware candidates remain 100)"
+        type: choice
+        options: ["100", "200"]
+        default: "200"
+        required: true
+  schedule:
+    - cron: "0 3 * * 1"
   push:
     branches: [main]
     paths: ['.github/workflows/industry-benchmark.yml']
@@ -17,9 +26,11 @@ concurrency:
 
 jobs:
   prepare:
-    name: Pin 100 benign + 100 malware-candidate APKs
+    name: Pin selected F-Droid benign + 100 malware-candidate APKs
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      FDROID_TARGET: ${{ github.event.inputs.fdroid_target || '200' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install manifest tooling
@@ -32,10 +43,11 @@ jobs:
           python3 scripts/generate_benchmark_manifest.py \
             --output "$RUNNER_TEMP/industry/malware-manifest.json"
           # Source contains only SHA-256 filenames; binaries stay in runner temporary storage.
-      - name: Pin one immutable, disjoint 200-APK plan
+      - name: Pin immutable F-Droid + malware candidate plan
         run: |
           python3 scripts/industry_benchmark.py prepare \
             --malware-manifest "$RUNNER_TEMP/industry/malware-manifest.json" \
+            --fdroid-target "$FDROID_TARGET" \
             --plan "$RUNNER_TEMP/industry/plan.json"
       - name: Upload byte-verified SHA-256-only plan, NEVER APK binaries
         uses: actions/upload-artifact@v4
@@ -49,7 +61,7 @@ jobs:
         run: rm -rf "$RUNNER_TEMP/industry/verified-malware"
 
   scan:
-    name: Android emulator shard ${{ matrix.shard }} (10 benign + 10 malicious)
+    name: Android emulator shard ${{ matrix.shard }} (plan-sized benign + 10 malicious)
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -97,7 +109,7 @@ jobs:
           cargo ndk --version
       - name: Install encrypted ZIP support
         run: python3 -m pip install --disable-pip-version-check pyzipper==0.3.6
-      - name: Retrieve pinned 200-sample manifest
+      - name: Retrieve pinned benchmark manifest
         uses: actions/download-artifact@v4
         with:
           name: industry-benchmark-plan-${{ github.run_id }}
@@ -122,7 +134,7 @@ jobs:
             echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
           fi
 
-      - name: Run 20 on-device APK scans (private app UID; no broad storage permission)
+      - name: Run plan-sized on-device APK scans (private app UID; no broad storage permission)
         uses: reactivecircus/android-emulator-runner@v2
         env:
           BENCHMARK_SHARD: ${{ matrix.shard }}
@@ -155,7 +167,7 @@ jobs:
         run: rm -rf "$RUNNER_TEMP/industry/corpus" "$RUNNER_TEMP/industry/verified-malware"
 
   aggregator:
-    name: Verify all 10 shards, calculate metrics and publish report
+    name: Verify 10 shards, calculate metrics and publish YARA coverage
     needs: [prepare, scan]
     if: ${{ success() }}
     runs-on: ubuntu-latest
@@ -178,7 +190,7 @@ jobs:
           pattern: industry-benchmark-shard-*-${{ github.run_id }}
           path: ${{ runner.temp }}/industry/shards
           merge-multiple: false
-      - name: Verify 10 artifacts, each with 10 benign + 10 malicious APK scans
+      - name: Verify all shard scan JSON and Android feature JSONL files
         run: |
           set -euo pipefail
           python3 scripts/industry_benchmark.py merge \
@@ -186,7 +198,7 @@ jobs:
             --shards "$RUNNER_TEMP/industry/shards" \
             --run-id "$GITHUB_RUN_ID" \
             --results "$RUNNER_TEMP/industry/verified-results"
-      - name: Calculate ACTUAL 200-APK TPR, FPR, triage rates and mean latency
+      - name: Calculate actual scanner metrics and YARA coverage
         run: |
           set -euo pipefail
           python3 scripts/industry_benchmark.py summarize \
@@ -194,27 +206,42 @@ jobs:
             --results "$RUNNER_TEMP/industry/verified-results" \
             --output-json "$RUNNER_TEMP/industry/industry-benchmark.json" \
             --output-markdown "$RUNNER_TEMP/industry/BENCHMARK_REPORT.md"
+          python3 scripts/yara_coverage.py \
+            --results "$RUNNER_TEMP/industry/verified-results" \
+            --rules-source app/src/main/raw_assets/yara/safemobile_android_dex.yar \
+            --output-json "$RUNNER_TEMP/industry/yara-coverage.json" \
+            --output-markdown "$RUNNER_TEMP/industry/YARA_COVERAGE_REPORT.md"
           python3 - <<'PY'
           import json,os,pathlib
-          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"industry/industry-benchmark.json"
-          data=json.loads(p.read_text())
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"industry"
+          plan=json.loads((root/"plan.json").read_text())
+          data=json.loads((root/"industry-benchmark.json").read_text())
+          expected_benign=sum(x.get("label")=="benign" for x in plan["samples"])
+          expected_malicious=sum(x.get("label")=="malicious" for x in plan["samples"])
           assert data["status"]=="MEASURED"
-          assert data["total_apps"]==200 and data["not_scanned"]==0
-          assert data["benign_apps"]==data["malicious_apps"]==100
+          assert data["total_apps"]==len(plan["samples"]) and data["not_scanned"]==0
+          assert data["benign_apps"]==expected_benign
+          assert data["malicious_apps"]==expected_malicious
           assert all(data[k] is not None for k in ("tpr_percent","fpr_percent","mean_latency_ms"))
-          print("Verified 200-APK benchmark:")
+          coverage=json.loads((root/"yara-coverage.json").read_text())
+          assert coverage["status"]=="MEASURED"
+          assert coverage["features_samples"]>=100, "Require at least 100 fully extracted FEATURES groups"
+          assert coverage["benign_features"]>0 and coverage["malicious_features"]>0
+          print(f"Verified {data['total_apps']}-APK benchmark: {expected_benign} benign + {expected_malicious} malware candidates")
+          print(f"YARA coverage: {coverage['features_samples']} FEATURES; {coverage['candidate_false_positive_count']} benign candidate false positives")
           for k in ("tpr_percent","fpr_percent","mean_latency_ms",
-                    "ml_samples_scored","research_ml_samples_scored",
-                    "research_ml_tpr_percent","research_ml_fpr_percent"):
+                    "ml_samples_scored","research_ml_samples_scored"):
               print(f"{k}: {data.get(k)}")
           PY
-      - name: Upload signed-off aggregate metrics and report
+      - name: Upload aggregate scanner metrics, YARA coverage and reports
         uses: actions/upload-artifact@v4
         with:
-          name: industry-benchmark-verified-200-${{ github.run_id }}
+          name: industry-benchmark-verified-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/industry/industry-benchmark.json
             ${{ runner.temp }}/industry/BENCHMARK_REPORT.md
+            ${{ runner.temp }}/industry/yara-coverage.json
+            ${{ runner.temp }}/industry/YARA_COVERAGE_REPORT.md
           if-no-files-found: error
           retention-days: 30
       - name: Publish verified aggregate report to main (no APK files)
@@ -225,10 +252,11 @@ jobs:
           git checkout main
           git pull --ff-only origin main
           cp "$RUNNER_TEMP/industry/BENCHMARK_REPORT.md" docs/BENCHMARK_REPORT.md
+          cp "$RUNNER_TEMP/industry/YARA_COVERAGE_REPORT.md" docs/YARA_COVERAGE_REPORT.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/BENCHMARK_REPORT.md
+          git add docs/BENCHMARK_REPORT.md docs/YARA_COVERAGE_REPORT.md
           if ! git diff --cached --quiet; then
-            git commit -m "docs(benchmark): publish verified 200-APK 10-shard results"
+            git commit -m "docs(benchmark): publish verified APK and YARA coverage results"
             git push origin HEAD:main
           fi

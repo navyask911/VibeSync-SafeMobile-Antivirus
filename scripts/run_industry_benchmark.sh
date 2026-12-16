@@ -88,14 +88,18 @@ for label in benign malicious; do
   # Keep the feature-only JSONL for reference parity; APKs remain private and are never uploaded.
   adb exec-out run-as "$app_id" cat "$private/android-groups.jsonl" > "$root/results/android-groups-$label.jsonl"
   test -s "$root/results/android-groups-$label.jsonl"
-  python3 - "$root/results/batch-$label.json" "$label" "$BENCHMARK_SHARD" <<'PY'
+  python3 - "$root/plan.json" "$root/results/batch-$label.json" "$label" "$BENCHMARK_SHARD" <<'PY'
 import json,sys
 from pathlib import Path
-rows=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")).get("samples")
-label,shard=sys.argv[2],int(sys.argv[3])
+plan=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+rows=json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")).get("samples")
+label,shard=sys.argv[3],int(sys.argv[4])
 prefix="fdroid-b" if label=="benign" else "malware-m"
-expected=[f"{prefix}{i:04d}" for i in range(shard*10,(shard+1)*10)]
-assert isinstance(rows,list) and len(rows)==10, "Incomplete on-device batch"
+ordered=[x for x in plan["samples"] if x.get("label")==label]
+assert len(ordered)>=10 and len(ordered)%10==0, "Invalid per-label plan size"
+per_shard=len(ordered)//10
+expected=[f"{prefix}{i:04d}" for i in range(shard*per_shard,(shard+1)*per_shard)]
+assert isinstance(rows,list) and len(rows)==per_shard, "Incomplete on-device batch"
 assert [r.get("sample_id") for r in rows]==expected, "Unexpected shard or APK order"
 assert all(isinstance(x,dict) and x.get("sha256") and
            x.get("verdict") in ("THREAT","SUSPICIOUS","NO_MATCH","NOT_SCANNED") and
@@ -108,4 +112,4 @@ PY
   adb shell run-as "$app_id" rm -rf "$private"
 done
 test "$(find "$root/results" -maxdepth 1 -name 'batch-*.json' -type f | wc -l)" -eq 2
-echo "Verified shard $BENCHMARK_SHARD: 10 benign + 10 malicious actual Android scans"
+echo "Verified shard $BENCHMARK_SHARD: plan-sized benign + malware batches"

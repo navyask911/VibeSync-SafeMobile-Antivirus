@@ -25,6 +25,29 @@ def fetch(url,limit):
     if len(raw)>limit: bad("Download exceeded size limit")
     return raw
 
+def select_fdroid_candidates(index, target):
+    if target not in (100,200):
+        bad("F-Droid benign target must be 100 or 200")
+    if not isinstance(index,dict):
+        bad("F-Droid index format unexpected")
+    benign=[]
+    for _package,versions in sorted(index.items()):
+        if not isinstance(versions,list): continue
+        valid=[v for v in versions if isinstance(v,dict) and
+               HEX.fullmatch(str(v.get("hash","")).lower()) and
+               isinstance(v.get("size"),int) and 0<v["size"]<=MAX_APK and
+               re.fullmatch(r"[A-Za-z0-9_.+-]+\.apk",str(v.get("apkName","")))]
+        if valid:
+            v=max(valid,key=lambda x:int(x.get("versionCode",0)))
+            benign.append({"label":"benign","sha256":v["hash"].lower(),
+                           "url":"https://f-droid.org/repo/"+v["apkName"]})
+    benign.sort(key=lambda x:hashlib.sha256(x["url"].encode()).hexdigest())
+    selected=benign[:target]
+    if len(selected)!=target:
+        bad(f"F-Droid index contains only {len(selected)} valid APKs; target is {target}")
+    return selected
+
+
 def prepare(a):
     if not a.malware_manifest.is_file():
         bad("No MalwareBazaar candidate manifest available; refusing a partial benchmark.")
@@ -48,26 +71,16 @@ def prepare(a):
                           "url":row["url"],"relative_path":"m%04d.apk"%i})
     index_raw=fetch(INDEX,125*1024*1024)
     index=json.loads(index_raw).get("packages")
-    if not isinstance(index,dict): bad("F-Droid index format unexpected")
-    benign=[]
-    for package,versions in sorted(index.items()):
-        if not isinstance(versions,list): continue
-        valid=[v for v in versions if isinstance(v,dict) and
-               HEX.fullmatch(str(v.get("hash","")).lower()) and
-               isinstance(v.get("size"),int) and 0<v["size"]<=MAX_APK and
-               re.fullmatch(r"[A-Za-z0-9_.+-]+\.apk",str(v.get("apkName","")))]
-        if valid:
-            v=max(valid,key=lambda x:int(x.get("versionCode",0)))
-            benign.append({"label":"benign","sha256":v["hash"].lower(),
-                           "url":"https://f-droid.org/repo/"+v["apkName"]})
-    benign.sort(key=lambda x:hashlib.sha256(x["url"].encode()).hexdigest())
-    benign=benign[:100]
+    fdroid_target=getattr(a,"fdroid_target",100)
+    benign=select_fdroid_candidates(index,fdroid_target)
     for i,row in enumerate(benign):
         row["sample_id"]="fdroid-b%04d"%i
         row["relative_path"]="b%04d.apk"%i
-    if len(benign)!=100 or len(set(x["sha256"] for x in benign+malicious))!=200:
-        bad("Exactly 100 distinct F-Droid APKs and 100 distinct malware candidate hashes required")
+    expected_total=fdroid_target+100
+    if len(benign)!=fdroid_target or len(set(x["sha256"] for x in benign+malicious))!=expected_total:
+        bad(f"Exactly {fdroid_target} distinct F-Droid APKs and 100 distinct malware candidate hashes required")
     save(a.plan,{"schema_version":1,"samples":benign+malicious,"provenance":{
+        "fdroid_benign_target":fdroid_target,
         "fdroid_index_sha256":digest(index_raw),"malware_manifest_sha256":digest(raw),
         "malware_name":manifest["name"],"malware_revision":manifest["revision"],
         "malware_license":manifest["license"],"malware_source":manifest["source"],
@@ -76,25 +89,27 @@ def prepare(a):
         "rejected_malware_candidates":manifest.get("rejected_candidate_count",0),
         "label_limitations":"GitHub malware corpus/F-Droid source labels are not independently validated ground truth",
         "commit":os.environ.get("GITHUB_SHA","unknown")}})
-    print("Prepared exactly 100 F-Droid + 100 MalwareBazaar-pinned candidate APK hashes")
+    print(f"Prepared exactly {fdroid_target} F-Droid + 100 MalwareBazaar-pinned candidate APK hashes")
 
 
 def shard_samples(plan, shard, label):
-    """Fixed disjoint split: shard i gets b[10*i:10*i+10] or m[...]."""
+    """Partition each class evenly across ten deterministic, disjoint shards."""
     if not isinstance(shard,int) or not 0<=shard<10:
         bad("Shard index must be 0..9")
     if label not in ("benign","malicious"):
         bad("Shard label must be benign or malicious")
     samples=plan.get("samples")
-    if not isinstance(samples,list) or len(samples)!=200:
-        bad("Shard plan must contain exactly 200 samples")
+    if not isinstance(samples,list):
+        bad("Shard plan samples must be a list")
     ordered=[s for s in samples if s.get("label")==label]
-    if len(ordered)!=100:
-        bad("Shard requires exactly 100 samples in each label class")
-    expected_ids=[f"fdroid-b{i:04d}" if label=="benign" else f"malware-m{i:04d}" for i in range(100)]
+    if len(ordered)<10 or len(ordered)%10:
+        bad(f"Shard requires at least ten {label} samples evenly divisible by ten")
+    prefix="fdroid-b" if label=="benign" else "malware-m"
+    expected_ids=[f"{prefix}{i:04d}" for i in range(len(ordered))]
     if [s.get("sample_id") for s in ordered]!=expected_ids:
         bad("Shard expected deterministic privacy-safe sample ID order")
-    return ordered[shard*10:(shard+1)*10]
+    per_shard=len(ordered)//10
+    return ordered[shard*per_shard:(shard+1)*per_shard]
 
 
 def stage(a):
@@ -109,7 +124,7 @@ def stage(a):
             bad("Require --offset or the paired --shard and --label arguments")
         selected=plan["samples"][a.offset:a.offset+10]
         description=f"offset {a.offset}"
-    if len(selected)!=10: bad("Incomplete 10-file batch")
+    if not selected or len(selected)>20: bad("Incomplete or oversized batch")
     shutil.rmtree(a.root,ignore_errors=True);a.root.mkdir(parents=True)
     for s in selected:
         if s.get("provider")=="github-malware-samples":
@@ -153,8 +168,8 @@ def merge(a):
             path=folder/f"batch-{label}.json"
             batch=json.loads(path.read_text(encoding="utf8"))
             actual=batch.get("samples") if isinstance(batch,dict) else None
-            if not isinstance(actual,list) or len(actual)!=10:
-                bad(f"Shard {shard} {label}: expected exactly ten scan records")
+            if not isinstance(actual,list) or len(actual)!=len(expected):
+                bad(f"Shard {shard} {label}: expected exactly {len(expected)} scan records")
             for recorded,planned in zip(actual,expected):
                 if not isinstance(recorded,dict) or any(recorded.get(k)!=planned.get(k)
                     for k in ("sample_id","label","sha256")):
@@ -165,9 +180,43 @@ def merge(a):
                 if isinstance(duration,bool) or not isinstance(duration,(int,float)) or (
                     not __import__("math").isfinite(duration)) or duration<0:
                     bad("Invalid real-device scan time")
+            group_path=folder/f"android-groups-{label}.jsonl"
+            try:
+                group_rows=[json.loads(line) for line in group_path.read_text(encoding="utf8").splitlines() if line.strip()]
+            except (json.JSONDecodeError,UnicodeError) as error:
+                bad(f"Shard {shard} {label}: invalid Android JSONL: {error}")
+            fields={"sample_id","apk_group_sha256","android_app_commit","android_api_level",
+                    "android_status","android_vector","android_reason"}
+            if len(group_rows)!=len(expected):
+                bad(f"Shard {shard} {label}: expected exactly {len(expected)} feature rows")
+            for row,planned in zip(group_rows,expected):
+                if not isinstance(row,dict) or set(row)!=fields or row.get("sample_id")!=planned["sample_id"]:
+                    bad(f"Shard {shard} {label}: unexpected Android feature record or field set")
+                if not HEX.fullmatch(str(row.get("apk_group_sha256",""))):
+                    bad("Android feature row has an invalid apk_group_sha256")
+                if not re.fullmatch(r"[a-f0-9]{40}",str(row.get("android_app_commit",""))):
+                    bad("Android feature row has an invalid android_app_commit")
+                api=row.get("android_api_level")
+                if isinstance(api,bool) or not isinstance(api,int) or api<26:
+                    bad("Android feature row has an invalid API level")
+                status=row.get("android_status")
+                vector=row.get("android_vector")
+                reason=row.get("android_reason")
+                if status=="FEATURES":
+                    if not isinstance(vector,list) or len(vector)!=215 or any(
+                        isinstance(bit,bool) or not isinstance(bit,int) or bit not in (0,1) for bit in vector
+                    ) or reason is not None:
+                        bad("Malformed FEATURES vector or reason")
+                elif status=="UNSCANNABLE":
+                    if vector is not None or not isinstance(reason,str) or not reason.strip():
+                        bad("Malformed UNSCANNABLE feature row")
+                else:
+                    bad("Unknown Android feature extraction status")
             shutil.copyfile(path,a.results/f"batch-{shard}-{label}.json")
-        print(f"Verified shard {shard}: 10 benign + 10 malicious Android scan records",flush=True)
-    print("Strict merge complete: 10 artifacts, 20 batches, 200 recorded APKs",flush=True)
+            shutil.copyfile(group_path,a.results/f"android-groups-{shard}-{label}.jsonl")
+        print(f"Verified shard {shard}: {len(shard_samples(plan,shard,'benign'))} benign + "
+              f"{len(shard_samples(plan,shard,'malicious'))} malicious Android scan records",flush=True)
+    print("Strict merge complete: 10 artifacts with scan JSON and feature JSONL",flush=True)
 
 def summarize(a):
     plan_bytes=a.plan.read_bytes();plan=json.loads(plan_bytes)
@@ -183,11 +232,13 @@ def summarize(a):
                 bad("Unknown verdict")
             if not isinstance(s.get("duration_ms"),(int,float)) or s["duration_ms"]<0:bad("Invalid elapsed time")
             results[sid]=s
-    if len(results)!=200 or len(refs)!=200 or set(results)!=set(refs):
-        bad("Benchmark incomplete: %d/200 actual scans"%len(results))
-    if sum(s.get("label")=="benign" for s in results.values())!=100 or sum(
-            s.get("label")=="malicious" for s in results.values())!=100:
-        bad("Unexpected counts: require exactly 100 benign and 100 malicious scans")
+    expected_benign=sum(s.get("label")=="benign" for s in refs.values())
+    expected_malicious=sum(s.get("label")=="malicious" for s in refs.values())
+    if len(results)!=len(refs) or set(results)!=set(refs):
+        bad("Benchmark incomplete: %d/%d actual scans"%(len(results),len(refs)))
+    if sum(s.get("label")=="benign" for s in results.values())!=expected_benign or sum(
+            s.get("label")=="malicious" for s in results.values())!=expected_malicious:
+        bad("Actual scan counts differ from the pinned plan")
     b=[x for x in results.values() if x["label"]=="benign"]
     m=[x for x in results.values() if x["label"]=="malicious"]
     unread=sum(x["verdict"]=="NOT_SCANNED" for x in results.values())
@@ -200,7 +251,7 @@ def summarize(a):
     research_detected=lambda subset:round(100*sum(x["research_ml_probability"]>=0.5 for x in subset)/len(subset),3)
     output=dict(status="MEASURED" if good else "INCOMPLETE",
         timestamp_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        total_apps=200,benign_apps=100,malicious_apps=100,not_scanned=unread,
+        total_apps=len(results),benign_apps=len(b),malicious_apps=len(m),not_scanned=unread,
         tpr_percent=pct(m,("THREAT",)) if good else None,
         fpr_percent=pct(b,("THREAT",)) if good else None,
         triage_tpr_percent=pct(m,("THREAT","SUSPICIOUS")) if good else None,
@@ -218,17 +269,17 @@ def summarize(a):
     report+="Read-only Android emulator APK scans (samples NEVER installed/executed). "
     report+="THREAT counts as a confirmed detection; SUSPICIOUS counts only for triage.\n\n"
     report+="## Benchmark result\n\n~~~json\n"+json.dumps(output,indent=2,sort_keys=True)+"\n~~~\n\n"
-    report+="Research ML scores are independent of production threat verdicts; ML-only rates are shown only if all 200 samples were scored. "
+    report+="Research ML scores are independent of production threat verdicts; ML-only rates are shown only if every benchmark sample was scored. "
     report+="Models/definitions not active in the scanned build cannot contribute to measured efficacy. "
     report+="Results apply only to this corpus, emulator and commit.\n"
     a.output_markdown.parent.mkdir(parents=True,exist_ok=True)
     a.output_markdown.write_text(report)
     if not good: bad("%d actual scans returned NOT_SCANNED; report marked INCOMPLETE"%unread)
-    print("Completed 200 verified read-only APK scans; aggregate metrics generated")
+    print(f"Completed {len(results)} verified read-only APK scans; aggregate metrics generated")
 
 def main():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest="mode",required=True)
-    q=sub.add_parser("prepare");q.add_argument("--plan",type=Path,required=True);q.add_argument("--malware-manifest",type=Path,required=True)
+    q=sub.add_parser("prepare");q.add_argument("--plan",type=Path,required=True);q.add_argument("--malware-manifest",type=Path,required=True);q.add_argument("--fdroid-target",type=int,choices=(100,200),default=100)
     q=sub.add_parser("stage");q.add_argument("--plan",type=Path,required=True);q.add_argument("--root",type=Path,required=True);q.add_argument("--offset",type=int);q.add_argument("--shard",type=int);q.add_argument("--label",choices=("benign","malicious"))
     q=sub.add_parser("merge");q.add_argument("--plan",type=Path,required=True);q.add_argument("--shards",type=Path,required=True);q.add_argument("--results",type=Path,required=True);q.add_argument("--run-id",required=True)
     q=sub.add_parser("summarize");q.add_argument("--plan",type=Path,required=True);q.add_argument("--results",type=Path,required=True)
