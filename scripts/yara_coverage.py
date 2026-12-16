@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed per-rule YARA-X coverage over on-device scan and Drebin JSONL results."""
+"""Fail-closed per-rule YARA-X coverage across all APK scans and Drebin feature groups."""
 import argparse
 import hashlib
 import json
@@ -78,14 +78,22 @@ def analyse(results: Path, rules_source: Path):
         fail("No YARA rules were found in the supplied source")
 
     counts = {
-        "benign": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
-                   "disabled": 0, "not_scanned": 0,
-                   "rule_match_samples": 0, "rule_miss_samples": 0,
-                   "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()},
-        "malicious": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
-                      "disabled": 0, "not_scanned": 0,
-                      "rule_match_samples": 0, "rule_miss_samples": 0,
-                      "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()}
+        "benign": {
+            "samples": 0, "fully_scanned": 0, "incomplete_yara": 0,
+            "disabled": 0, "not_scanned": 0, "rule_match_samples": 0,
+            "rule_miss_samples": 0, "partial_rule_hit_samples": 0,
+            "features": 0, "feature_fully_scanned": 0,
+            "feature_incomplete_yara": 0, "unscannable": 0,
+            "rule_ids": set()
+        },
+        "malicious": {
+            "samples": 0, "fully_scanned": 0, "incomplete_yara": 0,
+            "disabled": 0, "not_scanned": 0, "rule_match_samples": 0,
+            "rule_miss_samples": 0, "partial_rule_hit_samples": 0,
+            "features": 0, "feature_fully_scanned": 0,
+            "feature_incomplete_yara": 0, "unscannable": 0,
+            "rule_ids": set()
+        }
     }
     per_rule = {
         rule: {
@@ -96,14 +104,72 @@ def analyse(results: Path, rules_source: Path):
     }
     unscannable_reasons = {}
     incomplete_yara_reasons = {}
+    benign_complete_fp_ids = set()
+    benign_partial_fp_ids = set()
+
     for sample_id, scan in scans.items():
         label = scan.get("label")
         if label not in counts:
             fail(f"{sample_id}: unrecognized source label")
+        state = scan.get("yara_state")
+        yara_ids = scan["yara_rule_ids"]
+        yara_reason = scan["yara_reason"]
+        if state not in ("MATCHES", "NO_MATCH", "DISABLED", "NOT_SCANNED"):
+            fail(f"{sample_id}: invalid YARA state")
+        complete = state in ("MATCHES", "NO_MATCH")
+        if complete and yara_reason is not None:
+            fail(f"{sample_id}: complete YARA-X scans must have null yara_reason")
+        if not complete and (not isinstance(yara_reason, str) or not yara_reason.strip()):
+            fail(f"{sample_id}: incomplete YARA-X scans must include a non-empty yara_reason")
+        if state == "DISABLED" and yara_ids:
+            fail(f"{sample_id}: disabled YARA-X cannot report matched rules")
+        unknown = set(yara_ids) - set(rule_ids)
+        if unknown:
+            fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
+        matched = set(yara_ids)
+        if state == "MATCHES" and not matched:
+            fail(f"{sample_id}: MATCHES state has no matched rule identifiers")
+        if state == "NO_MATCH" and matched:
+            fail(f"{sample_id}: NO_MATCH state contains rule identifiers")
+
+        values = counts[label]
+        values["samples"] += 1
+        if complete:
+            values["fully_scanned"] += 1
+        else:
+            values["incomplete_yara"] += 1
+            if state == "DISABLED":
+                values["disabled"] += 1
+            else:
+                values["not_scanned"] += 1
+            reason_key = f"{state}: {yara_reason.strip()}"
+            incomplete_yara_reasons[reason_key] = incomplete_yara_reasons.get(reason_key, 0) + 1
+
+        if matched:
+            values["rule_match_samples"] += 1
+            values["rule_ids"].update(matched)
+            if not complete:
+                values["partial_rule_hit_samples"] += 1
+            if label == "benign":
+                (benign_complete_fp_ids if complete else benign_partial_fp_ids).add(sample_id)
+        elif complete:
+            values["rule_miss_samples"] += 1
+
+        # Rule-level counts cover all APKs scanned by YARA-X, including APKs
+        # whose independent Drebin feature extraction is UNSCANNABLE.
+        for rule in rule_ids:
+            hit = rule in matched
+            if complete:
+                per_rule[rule][f"{label}_{'hits' if hit else 'misses'}"] += 1
+            elif hit:
+                per_rule[rule][f"{label}_partial_hits"] += 1
+            if hit:
+                per_rule[rule][f"{label}_sample_ids"].append(sample_id)
+
         feature = features[sample_id]
         status = feature.get("android_status")
         if status == "UNSCANNABLE":
-            counts[label]["unscannable"] += 1
+            values["unscannable"] += 1
             reason = str(feature.get("android_reason") or "UNKNOWN")
             unscannable_reasons[reason] = unscannable_reasons.get(reason, 0) + 1
             continue
@@ -117,66 +183,41 @@ def analyse(results: Path, rules_source: Path):
             fail(f"{sample_id}: invalid 215-bit feature vector")
         if feature.get("android_reason") is not None:
             fail(f"{sample_id}: FEATURES row must have null android_reason")
-        yara_ids = scan["yara_rule_ids"]
-        yara_state = scan.get("yara_state")
-        yara_reason = scan.get("yara_reason")
-        if yara_state not in ("MATCHES", "NO_MATCH", "DISABLED", "NOT_SCANNED"):
-            fail(f"{sample_id}: invalid YARA state")
-        if yara_state in ("MATCHES", "NO_MATCH") and yara_reason is not None:
-            fail(f"{sample_id}: complete YARA-X scans must have null yara_reason")
-        if yara_state in ("DISABLED", "NOT_SCANNED") and (
-            not isinstance(yara_reason, str) or not yara_reason.strip()
-        ):
-            fail(f"{sample_id}: incomplete YARA-X scans must include a non-empty yara_reason")
-        if yara_state == "DISABLED" and yara_ids:
-            fail(f"{sample_id}: disabled YARA-X cannot report matched rules")
-        unknown = set(yara_ids) - set(rule_ids)
-        if unknown:
-            fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
-        matched = set(yara_ids)
-        complete = yara_state in ("MATCHES", "NO_MATCH")
-        if yara_state == "MATCHES" and not matched:
-            fail(f"{sample_id}: MATCHES state has no matched rule identifiers")
-        if yara_state == "NO_MATCH" and matched:
-            fail(f"{sample_id}: NO_MATCH state contains rule identifiers")
-        counts[label]["features"] += 1
+        values["features"] += 1
         if complete:
-            counts[label]["fully_scanned"] += 1
+            values["feature_fully_scanned"] += 1
         else:
-            counts[label]["incomplete_yara"] += 1
-            if yara_state == "DISABLED":
-                counts[label]["disabled"] += 1
-            else:
-                counts[label]["not_scanned"] += 1
-            reason_key = f"{yara_state}: {yara_reason.strip()}"
-            incomplete_yara_reasons[reason_key] = incomplete_yara_reasons.get(reason_key, 0) + 1
-        if matched:
-            counts[label]["rule_match_samples"] += 1
-            counts[label]["rule_ids"].update(matched)
-            if not complete:
-                counts[label]["partial_rule_hit_samples"] += 1
-        elif complete:
-            counts[label]["rule_miss_samples"] += 1
-        for rule in rule_ids:
-            hit = rule in matched
-            if complete:
-                key = f"{label}_{'hits' if hit else 'misses'}"
-                per_rule[rule][key] += 1
-            elif hit:
-                per_rule[rule][f"{label}_partial_hits"] += 1
-            if hit:
-                per_rule[rule][f"{label}_sample_ids"].append(sample_id)
+            values["feature_incomplete_yara"] += 1
 
-    for label, values in counts.items():
+    for values in counts.values():
         values["rule_ids"] = sorted(values["rule_ids"])
+
     benign_features = counts["benign"]["features"]
     malicious_features = counts["malicious"]["features"]
     output = {
         "status": "MEASURED",
         "total_scan_samples": len(scans),
+        "benign_scan_samples": counts["benign"]["samples"],
+        "malicious_scan_samples": counts["malicious"]["samples"],
+        "benign_yara_fully_scanned": counts["benign"]["fully_scanned"],
+        "malicious_yara_fully_scanned": counts["malicious"]["fully_scanned"],
+        "benign_rule_match_samples": counts["benign"]["rule_match_samples"],
+        "benign_rule_miss_samples": counts["benign"]["rule_miss_samples"],
+        "malicious_rule_match_samples": counts["malicious"]["rule_match_samples"],
+        "malicious_rule_miss_samples": counts["malicious"]["rule_miss_samples"],
+        "benign_partial_rule_hit_samples": counts["benign"]["partial_rule_hit_samples"],
+        "malicious_partial_rule_hit_samples": counts["malicious"]["partial_rule_hit_samples"],
         "features_samples": benign_features + malicious_features,
-        "features_fully_scanned_by_yara": counts["benign"]["fully_scanned"] + counts["malicious"]["fully_scanned"],
-        "features_with_incomplete_yara": counts["benign"]["incomplete_yara"] + counts["malicious"]["incomplete_yara"],
+        "features_fully_scanned_by_yara": (
+            counts["benign"]["feature_fully_scanned"] + counts["malicious"]["feature_fully_scanned"]
+        ),
+        "features_with_incomplete_yara": (
+            counts["benign"]["feature_incomplete_yara"] + counts["malicious"]["feature_incomplete_yara"]
+        ),
+        "benign_features": benign_features,
+        "malicious_features": malicious_features,
+        "benign_yara_feature_fully_scanned": counts["benign"]["feature_fully_scanned"],
+        "malicious_yara_feature_fully_scanned": counts["malicious"]["feature_fully_scanned"],
         "disabled_samples": counts["benign"]["disabled"] + counts["malicious"]["disabled"],
         "not_scanned_samples": counts["benign"]["not_scanned"] + counts["malicious"]["not_scanned"],
         "benign_yara_disabled": counts["benign"]["disabled"],
@@ -184,25 +225,13 @@ def analyse(results: Path, rules_source: Path):
         "benign_yara_not_scanned": counts["benign"]["not_scanned"],
         "malicious_yara_not_scanned": counts["malicious"]["not_scanned"],
         "incomplete_yara_reasons": dict(sorted(incomplete_yara_reasons.items())),
-        "benign_features": benign_features,
-        "malicious_features": malicious_features,
-        "benign_yara_fully_scanned": counts["benign"]["fully_scanned"],
-        "malicious_yara_fully_scanned": counts["malicious"]["fully_scanned"],
-        "benign_yara_incomplete": counts["benign"]["incomplete_yara"],
-        "malicious_yara_incomplete": counts["malicious"]["incomplete_yara"],
-        "benign_rule_match_samples": counts["benign"]["rule_match_samples"],
-        "benign_rule_miss_samples": counts["benign"]["rule_miss_samples"],
-        "malicious_rule_match_samples": counts["malicious"]["rule_match_samples"],
-        "malicious_rule_miss_samples": counts["malicious"]["rule_miss_samples"],
-        "benign_partial_rule_hit_samples": counts["benign"]["partial_rule_hit_samples"],
-        "malicious_partial_rule_hit_samples": counts["malicious"]["partial_rule_hit_samples"],
-        "candidate_false_positive_count": counts["benign"]["rule_match_samples"],
-        "candidate_false_positive_sample_ids": sorted({
-            sample_id for rule in rule_ids for sample_id in per_rule[rule]["benign_sample_ids"]
-        }),
         "benign_unscannable": counts["benign"]["unscannable"],
         "malicious_unscannable": counts["malicious"]["unscannable"],
         "unscannable_reasons": dict(sorted(unscannable_reasons.items())),
+        "candidate_false_positive_count": len(benign_complete_fp_ids),
+        "candidate_false_positive_sample_ids": sorted(benign_complete_fp_ids),
+        "candidate_partial_false_positive_count": len(benign_partial_fp_ids),
+        "candidate_partial_false_positive_sample_ids": sorted(benign_partial_fp_ids),
         "observed_rule_ids": sorted({
             rule for values in counts.values() for rule in values["rule_ids"]
         }),
@@ -210,14 +239,14 @@ def analyse(results: Path, rules_source: Path):
         "rule_source_sha256": hashlib.sha256(rules_text.encode("utf8")).hexdigest(),
         "label_caveat": (
             "Benign/malicious groups use source-derived benchmark labels, not independently "
-            "adjudicated ground truth. Benign matches are candidate false positives and require review."
+            "adjudicated ground truth. Benign YARA-X matches are candidate false positives and require review."
         )
     }
     return output
 
 
 def require_sufficient_yara_coverage(output, minimum_fraction: float = 0.95,
-                                   minimum_complete_samples: int = 100):
+                                     minimum_complete_samples: int = 100):
     """Reject incomplete/disabled YARA-X results rather than counting them as misses."""
     if not isinstance(minimum_fraction, (int, float)) or isinstance(minimum_fraction, bool) or not (
         0.0 < minimum_fraction <= 1.0
@@ -236,12 +265,12 @@ def require_sufficient_yara_coverage(output, minimum_fraction: float = 0.95,
         fail("Invalid YARA-X DISABLED sample count.")
     if disabled:
         fail(
-            f"YARA-X runtime is DISABLED for {disabled} FEATURES samples; "
+            f"YARA-X runtime is DISABLED for {disabled} APK samples; "
             f"reasons={output.get('incomplete_yara_reasons', {})}. "
             "Check emulator ABI packaging and native initialization."
         )
-    benign_complete = output.get("benign_yara_fully_scanned")
-    malicious_complete = output.get("malicious_yara_fully_scanned")
+    benign_complete = output.get("benign_yara_feature_fully_scanned")
+    malicious_complete = output.get("malicious_yara_feature_fully_scanned")
     if isinstance(benign_complete, bool) or not isinstance(benign_complete, int) or benign_complete <= 0:
         fail("No benign FEATURES sample completed YARA-X scanning.")
     if isinstance(malicious_complete, bool) or not isinstance(malicious_complete, int) or malicious_complete <= 0:
@@ -264,22 +293,23 @@ def write_report(output, json_path: Path, markdown_path: Path):
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf8")
     lines = [
-        "# SafeMobile YARA-X feature coverage",
+        "# SafeMobile YARA-X coverage",
         "",
-        f"- FEATURE groups: {output['features_samples']}",
+        f"- Total APK scans: {output['total_scan_samples']}",
+        f"- Benign APK scans: {output['benign_scan_samples']}",
+        f"- Malicious APK scans: {output['malicious_scan_samples']}",
+        f"- Benign complete YARA-X matches (candidate FPs): {output['candidate_false_positive_count']}",
+        f"- Benign incomplete/partial YARA-X matches: {output['candidate_partial_false_positive_count']}",
+        f"- FEATURES groups: {output['features_samples']}",
         f"- Benign FEATURES: {output['benign_features']}",
         f"- Malicious FEATURES: {output['malicious_features']}",
-        f"- Benign candidate false positives: {output['candidate_false_positive_count']}",
-        f"- Benign rule misses: {output['benign_rule_miss_samples']}",
-        f"- Malicious rule misses: {output['malicious_rule_miss_samples']}",
-        "",
-        f"- YARA fully scanned FEATURES: {output['features_fully_scanned_by_yara']}",
-        f"- YARA-incomplete FEATURES: {output['features_with_incomplete_yara']}",
-        f"- YARA-X DISABLED samples: {output['disabled_samples']}",
+        f"- YARA-X fully scanned FEATURES: {output['features_fully_scanned_by_yara']}",
+        f"- YARA-X incomplete FEATURES: {output['features_with_incomplete_yara']}",
+        f"- YARA-X DISABLED scan samples: {output['disabled_samples']}",
         f"- YARA-X NOT_SCANNED samples: {output['not_scanned_samples']}",
         "",
         "## Incomplete YARA-X reasons",
-        "",
+        ""
     ]
     for reason, count in output["incomplete_yara_reasons"].items():
         lines.append(f"- {count}: {reason}")
@@ -289,14 +319,14 @@ def write_report(output, json_path: Path, markdown_path: Path):
         "",
         "| Rule | Malicious hits | Malicious misses | Malicious partial hits | Benign hits (candidate FPs) | Benign misses | Benign partial hits |",
         "|---|---:|---:|---:|---:|---:|---:|"
-    ]
+    ])
     for rule, values in sorted(output["per_rule"].items()):
         lines.append(
             f"| {rule} | {values['malicious_hits']} | {values['malicious_misses']} | "
             f"{values['malicious_partial_hits']} | {values['benign_hits']} | "
             f"{values['benign_misses']} | {values['benign_partial_hits']} |"
         )
-    lines.extend(["", "## Sample-level caveat", "", output["label_caveat"], ""])
+    lines.extend(["", "## Label caveat", "", output["label_caveat"], ""])
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.write_text("\n".join(lines), encoding="utf8")
 
@@ -320,7 +350,7 @@ def main():
         print(f"YARA-X completion: {result['features_fully_scanned_by_yara']}/{result['features_samples']} FEATURES ({completion:.1%})")
         print(
             f"YARA coverage measured: {result['malicious_features']} malicious FEATURES, "
-            f"{result['candidate_false_positive_count']} benign candidate false positives"
+            f"{result['candidate_false_positive_count']} benign candidate false positives across all APK scans"
         )
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
         sys.exit("YARA coverage report cannot be published: " + str(error))
