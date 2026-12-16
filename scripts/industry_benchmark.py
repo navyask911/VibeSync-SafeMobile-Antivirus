@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Download pinned APKs in ephemeral CI, validate real scanner results, never invent metrics."""
-import argparse, datetime, hashlib, io, json, os, re, shutil, statistics, sys, time, urllib.parse, urllib.request, zipfile
+import argparse, datetime, hashlib, io, json, os, re, shutil, statistics, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 import generate_benchmark_manifest as malwarebazaar
 from benchmark_apk_validation import InvalidAndroidAPK, validate_apk_bytes
 from pathlib import Path
@@ -18,10 +18,26 @@ def fetch(url,limit):
     if p.scheme!="https" or not p.hostname or p.username or p.password or p.hostname in ("localhost","127.0.0.1"):
         bad("Expected public HTTPS URL without credentials")
     req=urllib.request.Request(url,headers={"User-Agent":"SafeMobileIndustryBenchmark/1.0"})
-    with urllib.request.urlopen(req,timeout=120) as res:
-        if urllib.parse.urlsplit(res.url).scheme!="https": bad("Unsafe redirect")
-        if int(res.headers.get("Content-Length","0"))>limit: bad("File too large")
-        raw=res.read(limit+1)
+    retryable_statuses={408,429,500,502,503,504}
+    raw=None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req,timeout=120) as res:
+                if urllib.parse.urlsplit(res.url).scheme!="https": bad("Unsafe redirect")
+                if int(res.headers.get("Content-Length","0"))>limit: bad("File too large")
+                raw=res.read(limit+1)
+            break
+        except urllib.error.HTTPError as error:
+            if error.code not in retryable_statuses or attempt==3:
+                raise
+            print(f"Transient HTTP {error.code} fetching {p.hostname}; retry {attempt+1}/3",file=sys.stderr)
+        except urllib.error.URLError as error:
+            if attempt==3:
+                raise
+            print(f"Transient URL error fetching {p.hostname}: {error.reason}; retry {attempt+1}/3",file=sys.stderr)
+        time.sleep(2**attempt)
+    if raw is None:
+        bad("Download failed after transient-error retries")
     if len(raw)>limit: bad("Download exceeded size limit")
     return raw
 
