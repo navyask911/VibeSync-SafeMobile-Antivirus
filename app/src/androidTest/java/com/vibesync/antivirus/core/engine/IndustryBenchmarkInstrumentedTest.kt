@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
+import com.vibesync.antivirus.core.engine.yara.YaraScanner as YaraXScanner
 import com.vibesync.antivirus.data.repository.ThreatIntelligenceRepository
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -34,6 +35,7 @@ class IndustryBenchmarkInstrumentedTest {
             hashDatabaseManager = app.hashDatabaseManager)
         val outputs = JSONArray()
         val researchScanner = MachineLearningScanner(app)
+        val yaraTelemetryScanner = YaraXScanner(app)
         val exportGroups = mutableListOf<DebugDrebinFeatureVectorExporter.SampleApkGroup>()
         for (i in 0 until inputs.length()) {
             val sample = inputs.getJSONObject(i)
@@ -69,6 +71,9 @@ class IndustryBenchmarkInstrumentedTest {
                 )
             )
             val result = scanner.scanFile(apk, persistAllAudit = false)
+            // Capture full rule identifiers for debug benchmark coverage reporting.
+            // This second invocation is instrumentation-only; production verdicts are unchanged.
+            val yaraTelemetry = yaraTelemetryScanner.scanApk(apk, allowManifestOnly = true)
             // Independently score the pinned 215-feature research model. This score
             // is never passed into PackageScanner's production verdict.
             val research = researchScanner.scanResearchCandidate(apk)
@@ -76,24 +81,14 @@ class IndustryBenchmarkInstrumentedTest {
             val actualVerdict = if (!result.trustedByUser && result.sha256 == sha256)
                 result.verdict.name else "NOT_SCANNED"
             val yaraRuleIds = JSONArray()
-            val yaraXIdentifiers = result.riskReport?.findings.orEmpty()
-                .mapNotNull { finding ->
-                    finding.ruleId.takeIf { it.startsWith("YARAX_") }?.removePrefix("YARAX_")
-                }
-                .distinct()
-                .sorted()
-            yaraXIdentifiers.forEach { yaraRuleIds.put(it) }
-            val yaraState = when {
-                "YARA_INCOMPLETE" in result.analysisStages -> "NOT_SCANNED"
-                yaraXIdentifiers.isNotEmpty() -> "MATCHES"
-                else -> "NO_MATCH"
-            }
+            yaraTelemetry.matches.map { it.ruleIdentifier }.distinct().sorted()
+                .forEach { yaraRuleIds.put(it) }
             outputs.put(JSONObject().put("sample_id", id)
                 .put("label", sample.getString("label"))
                 .put("sha256", sha256)
                 .put("verdict", actualVerdict)
                 .put("duration_ms", result.durationMs)
-                .put("yara_state", yaraState)
+                .put("yara_state", yaraTelemetry.state.name)
                 .put("yara_rule_ids", yaraRuleIds)
                 .put("ml_scored", result.mlProbability != null)
                 .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
