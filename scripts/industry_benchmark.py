@@ -36,7 +36,7 @@ def select_fdroid_candidates(index, target):
         valid=[v for v in versions if isinstance(v,dict) and
                HEX.fullmatch(str(v.get("hash","")).lower()) and
                isinstance(v.get("size"),int) and 0<v["size"]<=MAX_APK and
-               re.fullmatch(r"[A-Za-z0-9_.+-]+\\.apk",str(v.get("apkName","")))]
+               re.fullmatch(r"[A-Za-z0-9_.+-]+\.apk",str(v.get("apkName","")))]
         if valid:
             v=max(valid,key=lambda x:int(x.get("versionCode",0)))
             benign.append({"label":"benign","sha256":v["hash"].lower(),
