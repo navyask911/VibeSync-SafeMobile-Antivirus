@@ -115,7 +115,15 @@ jobs:
           name: industry-benchmark-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/industry
       - name: Build offline debug app and real instrumented APK
+        env:
+          # The emulator is x86_64; the Gradle default is ARM-only unless this property is set.
+          ORG_GRADLE_PROJECT_yaraxAndroidAbis: x86_64
         run: ./gradlew --no-daemon --max-workers=2 assembleOfflineDebug assembleOfflineDebugAndroidTest
+      - name: Verify x86_64 YARA-X JNI in the emulator APK
+        run: |
+          python3 scripts/check_yarax_packaging.py \
+            --abis x86_64 \
+            --artifacts app/build/outputs/apk/offline/debug/app-offline-debug.apk
       - name: Configure KVM access or enable emulator TCG fallback
         shell: bash
         run: |
@@ -227,8 +235,13 @@ jobs:
           assert coverage["status"]=="MEASURED"
           assert coverage["features_samples"]>=100, "Require at least 100 fully extracted FEATURES groups"
           assert coverage["benign_features"]>0 and coverage["malicious_features"]>0
+          assert coverage["disabled_samples"]==0, "YARA-X was DISABLED for one or more samples; do not publish coverage"
+          assert coverage["features_fully_scanned_by_yara"]>=100, "Require at least 100 completed YARA-X FEATURE scans"
           print(f"Verified {data['total_apps']}-APK benchmark: {expected_benign} benign + {expected_malicious} malware candidates")
-          print(f"YARA coverage: {coverage['features_samples']} FEATURES; {coverage['candidate_false_positive_count']} benign candidate false positives")
+          print(f"YARA coverage: {coverage['features_fully_scanned_by_yara']} fully scanned FEATURES; "
+                f"{coverage['candidate_false_positive_count']} benign candidate false positives")
+          if coverage["incomplete_yara_reasons"]:
+              print("YARA-X incomplete reasons:", coverage["incomplete_yara_reasons"])
           for k in ("tpr_percent","fpr_percent","mean_latency_ms",
                     "ml_samples_scored","research_ml_samples_scored"):
               print(f"{k}: {data.get(k)}")
