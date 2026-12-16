@@ -85,12 +85,15 @@ for label in benign malicious; do
     exit 1
   fi
   adb exec-out run-as "$app_id" cat "$private/batch-results.json" > "$root/results/batch-$label.json"
+  # Keep the feature-only JSONL for reference parity; APKs remain private and are never uploaded.
+  adb exec-out run-as "$app_id" cat "$private/android-groups.jsonl" > "$root/results/android-groups-$label.jsonl"
+  test -s "$root/results/android-groups-$label.jsonl"
   python3 - "$root/results/batch-$label.json" "$label" "$BENCHMARK_SHARD" <<'PY'
 import json,sys
 from pathlib import Path
 rows=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")).get("samples")
 label,shard=sys.argv[2],int(sys.argv[3])
-prefix="b" if label=="benign" else "m"
+prefix="fdroid-b" if label=="benign" else "malware-m"
 expected=[f"{prefix}{i:04d}" for i in range(shard*10,(shard+1)*10)]
 assert isinstance(rows,list) and len(rows)==10, "Incomplete on-device batch"
 assert [r.get("sample_id") for r in rows]==expected, "Unexpected shard or APK order"

@@ -313,7 +313,7 @@ class DrebinDeviceValidationHarnessTest {
                     }
                     val group = JSONObject(line)
                     val sampleId = group.getString("sample_id")
-                    require(sampleId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")))
+                    require(sampleId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{7,63}")))
                     require(seenGroupIds.add(sampleId)) { "Duplicate component-group sample_id" }
                     val declared = group.getJSONArray("components")
                     require(declared.length() in 1..129) { "Component group size outside 1..129" }
