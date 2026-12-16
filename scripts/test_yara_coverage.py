@@ -20,13 +20,13 @@ class YaraCoverageTests(unittest.TestCase):
                 encoding="utf8"
             )
             benign = [
-                {"sample_id": "fdroid-b0000", "label": "benign", "yara_rule_ids": ["RuleAlpha"]},
-                {"sample_id": "fdroid-b0001", "label": "benign", "yara_rule_ids": []}
+                {"sample_id": "fdroid-b0000", "label": "benign", "yara_state": "MATCHES", "yara_rule_ids": ["RuleAlpha"]},
+                {"sample_id": "fdroid-b0001", "label": "benign", "yara_state": "NO_MATCH", "yara_rule_ids": []}
             ]
             malicious = [
-                {"sample_id": "malware-m0000", "label": "malicious", "yara_rule_ids": ["RuleBeta"]},
-                {"sample_id": "malware-m0001", "label": "malicious", "yara_rule_ids": []},
-                {"sample_id": "malware-m0002", "label": "malicious", "yara_rule_ids": []}
+                {"sample_id": "malware-m0000", "label": "malicious", "yara_state": "MATCHES", "yara_rule_ids": ["RuleBeta"]},
+                {"sample_id": "malware-m0001", "label": "malicious", "yara_state": "NO_MATCH", "yara_rule_ids": []},
+                {"sample_id": "malware-m0002", "label": "malicious", "yara_state": "NOT_SCANNED", "yara_rule_ids": []}
             ]
             (results / "batch-0-benign.json").write_text(
                 json.dumps({"samples": benign}), encoding="utf8"
