@@ -186,6 +186,28 @@ def analyse(results: Path, rules_source: Path):
     return output
 
 
+def require_sufficient_yara_coverage(output, minimum_fraction: float = 0.95):
+    """Reject benchmark reports when YARA-X did not complete on most FEATURES samples."""
+    if not isinstance(minimum_fraction, (int, float)) or isinstance(minimum_fraction, bool) or not (
+        0.0 < minimum_fraction <= 1.0
+    ):
+        fail("Minimum complete YARA-X fraction must be in (0, 1].")
+    total = output.get("features_samples")
+    complete = output.get("features_fully_scanned_by_yara")
+    if isinstance(total, bool) or not isinstance(total, int) or total <= 0:
+        fail("No eligible FEATURES samples are available for YARA-X coverage.")
+    if isinstance(complete, bool) or not isinstance(complete, int) or not 0 <= complete <= total:
+        fail("Invalid complete YARA-X FEATURES count.")
+    fraction = complete / total
+    if fraction < minimum_fraction:
+        fail(
+            f"YARA-X coverage is incomplete: {complete}/{total} FEATURES samples "
+            f"({fraction:.1%}); minimum required is {minimum_fraction:.1%}. "
+            "Check native ABI packaging and YARA-X initialization before interpreting rule hits or false positives."
+        )
+    return fraction
+
+
 def write_report(output, json_path: Path, markdown_path: Path):
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf8")
@@ -222,10 +244,19 @@ def main():
     parser.add_argument("--rules-source", type=Path, required=True)
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-markdown", type=Path, required=True)
+    parser.add_argument(
+        "--minimum-complete-yara-fraction", type=float, default=0.95,
+        help="Minimum fraction of FEATURES samples with a complete YARA-X result (default: 0.95)"
+    )
     args = parser.parse_args()
     try:
         result = analyse(args.results, args.rules_source)
+        completion = require_sufficient_yara_coverage(result, args.minimum_complete_yara_fraction)
         write_report(result, args.output_json, args.output_markdown)
+        print(
+            f"YARA-X completion: {result['features_fully_scanned_by_yara']}/"
+            f"{result['features_samples']} FEATURES ({completion:.1%})"
+        )
         print(
             f"YARA coverage measured: {result['malicious_features']} malicious FEATURES, "
             f"{result['candidate_false_positive_count']} benign candidate false positives"
