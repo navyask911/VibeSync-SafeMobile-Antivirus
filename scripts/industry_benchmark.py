@@ -25,6 +25,29 @@ def fetch(url,limit):
     if len(raw)>limit: bad("Download exceeded size limit")
     return raw
 
+def select_fdroid_candidates(index, target):
+    if target not in (100,200):
+        bad("F-Droid benign target must be 100 or 200")
+    if not isinstance(index,dict):
+        bad("F-Droid index format unexpected")
+    benign=[]
+    for _package,versions in sorted(index.items()):
+        if not isinstance(versions,list): continue
+        valid=[v for v in versions if isinstance(v,dict) and
+               HEX.fullmatch(str(v.get("hash","")).lower()) and
+               isinstance(v.get("size"),int) and 0<v["size"]<=MAX_APK and
+               re.fullmatch(r"[A-Za-z0-9_.+-]+\\.apk",str(v.get("apkName","")))]
+        if valid:
+            v=max(valid,key=lambda x:int(x.get("versionCode",0)))
+            benign.append({"label":"benign","sha256":v["hash"].lower(),
+                           "url":"https://f-droid.org/repo/"+v["apkName"]})
+    benign.sort(key=lambda x:hashlib.sha256(x["url"].encode()).hexdigest())
+    selected=benign[:target]
+    if len(selected)!=target:
+        bad(f"F-Droid index contains only {len(selected)} valid APKs; target is {target}")
+    return selected
+
+
 def prepare(a):
     if not a.malware_manifest.is_file():
         bad("No MalwareBazaar candidate manifest available; refusing a partial benchmark.")
@@ -48,23 +71,8 @@ def prepare(a):
                           "url":row["url"],"relative_path":"m%04d.apk"%i})
     index_raw=fetch(INDEX,125*1024*1024)
     index=json.loads(index_raw).get("packages")
-    if not isinstance(index,dict): bad("F-Droid index format unexpected")
-    benign=[]
-    for package,versions in sorted(index.items()):
-        if not isinstance(versions,list): continue
-        valid=[v for v in versions if isinstance(v,dict) and
-               HEX.fullmatch(str(v.get("hash","")).lower()) and
-               isinstance(v.get("size"),int) and 0<v["size"]<=MAX_APK and
-               re.fullmatch(r"[A-Za-z0-9_.+-]+\.apk",str(v.get("apkName","")))]
-        if valid:
-            v=max(valid,key=lambda x:int(x.get("versionCode",0)))
-            benign.append({"label":"benign","sha256":v["hash"].lower(),
-                           "url":"https://f-droid.org/repo/"+v["apkName"]})
-    benign.sort(key=lambda x:hashlib.sha256(x["url"].encode()).hexdigest())
     fdroid_target=getattr(a,"fdroid_target",100)
-    if fdroid_target not in (100,200):
-        bad("F-Droid benign target must be 100 or 200")
-    benign=benign[:fdroid_target]
+    benign=select_fdroid_candidates(index,fdroid_target)
     for i,row in enumerate(benign):
         row["sample_id"]="fdroid-b%04d"%i
         row["relative_path"]="b%04d.apk"%i
