@@ -1,4 +1,5 @@
 """Harmless offline fixtures for the benchmark's fail-closed reporting rules."""
+import io
 import json
 import os
 import tempfile
