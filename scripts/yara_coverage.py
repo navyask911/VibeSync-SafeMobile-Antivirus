@@ -73,15 +73,17 @@ def analyse(results: Path, rules_source: Path):
         fail("No YARA rules were found in the supplied source")
 
     counts = {
-        "benign": {"features": 0, "rule_match_samples": 0, "rule_miss_samples": 0,
-                   "unscannable": 0, "rule_ids": set()},
-        "malicious": {"features": 0, "rule_match_samples": 0, "rule_miss_samples": 0,
-                      "unscannable": 0, "rule_ids": set()}
+        "benign": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
+                   "rule_match_samples": 0, "rule_miss_samples": 0,
+                   "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()},
+        "malicious": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
+                      "rule_match_samples": 0, "rule_miss_samples": 0,
+                      "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()}
     }
     per_rule = {
         rule: {
-            "benign_hits": 0, "benign_misses": 0,
-            "malicious_hits": 0, "malicious_misses": 0,
+            "benign_hits": 0, "benign_misses": 0, "benign_partial_hits": 0,
+            "malicious_hits": 0, "malicious_misses": 0, "malicious_partial_hits": 0,
             "benign_sample_ids": [], "malicious_sample_ids": []
         } for rule in rule_ids
     }
@@ -111,22 +113,34 @@ def analyse(results: Path, rules_source: Path):
         yara_state = scan.get("yara_state")
         if yara_state not in ("MATCHES", "NO_MATCH", "DISABLED", "NOT_SCANNED"):
             fail(f"{sample_id}: invalid YARA state")
-        if yara_ids and yara_state != "MATCHES":
-            fail(f"{sample_id}: rule identifiers exist without MATCHES state")
         unknown = set(yara_ids) - set(rule_ids)
         if unknown:
             fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
         matched = set(yara_ids)
+        complete = yara_state in ("MATCHES", "NO_MATCH")
+        if yara_state == "MATCHES" and not matched:
+            fail(f"{sample_id}: MATCHES state has no matched rule identifiers")
+        if yara_state == "NO_MATCH" and matched:
+            fail(f"{sample_id}: NO_MATCH state contains rule identifiers")
         counts[label]["features"] += 1
+        if complete:
+            counts[label]["fully_scanned"] += 1
+        else:
+            counts[label]["incomplete_yara"] += 1
         if matched:
             counts[label]["rule_match_samples"] += 1
             counts[label]["rule_ids"].update(matched)
-        else:
+            if not complete:
+                counts[label]["partial_rule_hit_samples"] += 1
+        elif complete:
             counts[label]["rule_miss_samples"] += 1
         for rule in rule_ids:
             hit = rule in matched
-            key = f"{label}_{'hits' if hit else 'misses'}"
-            per_rule[rule][key] += 1
+            if complete:
+                key = f"{label}_{'hits' if hit else 'misses'}"
+                per_rule[rule][key] += 1
+            elif hit:
+                per_rule[rule][f"{label}_partial_hits"] += 1
             if hit:
                 per_rule[rule][f"{label}_sample_ids"].append(sample_id)
 
@@ -138,12 +152,20 @@ def analyse(results: Path, rules_source: Path):
         "status": "MEASURED",
         "total_scan_samples": len(scans),
         "features_samples": benign_features + malicious_features,
+        "features_fully_scanned_by_yara": counts["benign"]["fully_scanned"] + counts["malicious"]["fully_scanned"],
+        "features_with_incomplete_yara": counts["benign"]["incomplete_yara"] + counts["malicious"]["incomplete_yara"],
         "benign_features": benign_features,
         "malicious_features": malicious_features,
+        "benign_yara_fully_scanned": counts["benign"]["fully_scanned"],
+        "malicious_yara_fully_scanned": counts["malicious"]["fully_scanned"],
+        "benign_yara_incomplete": counts["benign"]["incomplete_yara"],
+        "malicious_yara_incomplete": counts["malicious"]["incomplete_yara"],
         "benign_rule_match_samples": counts["benign"]["rule_match_samples"],
         "benign_rule_miss_samples": counts["benign"]["rule_miss_samples"],
         "malicious_rule_match_samples": counts["malicious"]["rule_match_samples"],
         "malicious_rule_miss_samples": counts["malicious"]["rule_miss_samples"],
+        "benign_partial_rule_hit_samples": counts["benign"]["partial_rule_hit_samples"],
+        "malicious_partial_rule_hit_samples": counts["malicious"]["partial_rule_hit_samples"],
         "candidate_false_positive_count": counts["benign"]["rule_match_samples"],
         "candidate_false_positive_sample_ids": sorted({
             sample_id for rule in rule_ids for sample_id in per_rule[rule]["benign_sample_ids"]
@@ -177,13 +199,17 @@ def write_report(output, json_path: Path, markdown_path: Path):
         f"- Benign rule misses: {output['benign_rule_miss_samples']}",
         f"- Malicious rule misses: {output['malicious_rule_miss_samples']}",
         "",
-        "| Rule | Malicious hits | Malicious misses | Benign hits (candidate FPs) | Benign misses |",
-        "|---|---:|---:|---:|---:|"
+        f"- YARA fully scanned FEATURES: {output['features_fully_scanned_by_yara']}",
+        f"- YARA-incomplete FEATURES: {output['features_with_incomplete_yara']}",
+        "",
+        "| Rule | Malicious hits | Malicious misses | Malicious partial hits | Benign hits (candidate FPs) | Benign misses | Benign partial hits |",
+        "|---|---:|---:|---:|---:|---:|---:|"
     ]
     for rule, values in sorted(output["per_rule"].items()):
         lines.append(
             f"| {rule} | {values['malicious_hits']} | {values['malicious_misses']} | "
-            f"{values['benign_hits']} | {values['benign_misses']} |"
+            f"{values['malicious_partial_hits']} | {values['benign_hits']} | "
+            f"{values['benign_misses']} | {values['benign_partial_hits']} |"
         )
     lines.extend(["", "## Sample-level caveat", "", output["label_caveat"], ""])
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
