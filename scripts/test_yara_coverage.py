@@ -20,13 +20,13 @@ class YaraCoverageTests(unittest.TestCase):
                 encoding="utf8"
             )
             benign = [
-                {"sample_id": "fdroid-b0000", "label": "benign", "yara_state": "MATCHES", "yara_rule_ids": ["RuleAlpha"]},
-                {"sample_id": "fdroid-b0001", "label": "benign", "yara_state": "NO_MATCH", "yara_rule_ids": []}
+                {"sample_id": "fdroid-b0000", "label": "benign", "yara_state": "MATCHES", "yara_rule_ids": ["RuleAlpha"], "yara_reason": None},
+                {"sample_id": "fdroid-b0001", "label": "benign", "yara_state": "NO_MATCH", "yara_rule_ids": [], "yara_reason": None}
             ]
             malicious = [
-                {"sample_id": "malware-m0000", "label": "malicious", "yara_state": "MATCHES", "yara_rule_ids": ["RuleBeta"]},
-                {"sample_id": "malware-m0001", "label": "malicious", "yara_state": "NO_MATCH", "yara_rule_ids": []},
-                {"sample_id": "malware-m0002", "label": "malicious", "yara_state": "NOT_SCANNED", "yara_rule_ids": []}
+                {"sample_id": "malware-m0000", "label": "malicious", "yara_state": "MATCHES", "yara_rule_ids": ["RuleBeta"], "yara_reason": None},
+                {"sample_id": "malware-m0001", "label": "malicious", "yara_state": "NO_MATCH", "yara_rule_ids": [], "yara_reason": None},
+                {"sample_id": "malware-m0002", "label": "malicious", "yara_state": "NOT_SCANNED", "yara_rule_ids": [], "yara_reason": "APK extraction did not complete."}
             ]
             (results / "batch-0-benign.json").write_text(
                 json.dumps({"samples": benign}), encoding="utf8"
@@ -74,8 +74,12 @@ class YaraCoverageTests(unittest.TestCase):
             self.assertEqual(report["per_rule"]["RuleAlpha"]["malicious_misses"], 2)
             self.assertEqual(report["per_rule"]["RuleBeta"]["malicious_hits"], 1)
             self.assertEqual(report["per_rule"]["RuleBeta"]["benign_misses"], 2)
+            self.assertEqual(report["not_scanned_samples"], 0)
+            self.assertEqual(
+                report["incomplete_yara_reasons"]["NOT_SCANNED: APK extraction did not complete."], 1
+            )
 
-    def test_disabled_yarax_runtime_cannot_be_reported_as_zero_matches(self):
+    def test_disabled_yarax_runtime_is_reported_and_blocks_coverage_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             results=root/"results"
@@ -84,7 +88,8 @@ class YaraCoverageTests(unittest.TestCase):
             rules.write_text("rule RuleAlpha { condition: true }\n",encoding="utf8")
             scan={"samples":[{
                 "sample_id":"fdroid-b0000","label":"benign",
-                "yara_state":"DISABLED","yara_rule_ids":[]
+                "yara_state":"DISABLED","yara_rule_ids":[],
+                "yara_reason":"YARA-X native library is unavailable: UnsatisfiedLinkError."
             }]}
             (results/"batch-0-benign.json").write_text(json.dumps(scan),encoding="utf8")
             feature={
@@ -95,8 +100,36 @@ class YaraCoverageTests(unittest.TestCase):
             }
             (results/"android-groups-0-benign.jsonl").write_text(
                 json.dumps(feature)+"\n",encoding="utf8")
-            with self.assertRaisesRegex(ValueError,"YARA-X runtime is disabled"):
-                yara_coverage.analyse(results,rules)
+            report = yara_coverage.analyse(results,rules)
+            self.assertEqual(report["disabled_samples"], 1)
+            self.assertEqual(report["features_fully_scanned_by_yara"], 0)
+            self.assertEqual(
+                report["incomplete_yara_reasons"][
+                    "DISABLED: YARA-X native library is unavailable: UnsatisfiedLinkError."
+                ], 1
+            )
+            with self.assertRaisesRegex(ValueError,"YARA-X runtime is DISABLED"):
+                yara_coverage.require_sufficient_yara_coverage(report, 0.95, 100)
+
+    def test_yara_completion_gate_requires_95_percent_and_100_samples_per_class(self):
+        report = {
+            "features_samples": 200,
+            "features_fully_scanned_by_yara": 190,
+            "disabled_samples": 0,
+            "benign_yara_fully_scanned": 100,
+            "malicious_yara_fully_scanned": 90
+        }
+        self.assertEqual(yara_coverage.require_sufficient_yara_coverage(report, 0.95, 100), 0.95)
+        report["features_fully_scanned_by_yara"] = 189
+        with self.assertRaisesRegex(ValueError, "minimum required is 95.0%"):
+            yara_coverage.require_sufficient_yara_coverage(report, 0.95, 100)
+        report["features_fully_scanned_by_yara"] = 100
+        with self.assertRaisesRegex(ValueError, "minimum required is 150"):
+            yara_coverage.require_sufficient_yara_coverage(report, 0.95, 150)
+        report["features_fully_scanned_by_yara"] = 190
+        report["malicious_yara_fully_scanned"] = 0
+        with self.assertRaisesRegex(ValueError, "No malicious FEATURES"):
+            yara_coverage.require_sufficient_yara_coverage(report, 0.95, 100)
 
     def test_missing_rule_id_telemetry_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -108,7 +141,8 @@ class YaraCoverageTests(unittest.TestCase):
             (results / "batch-0.json").write_text(
                 json.dumps({"samples": [{
                     "sample_id": "fdroid-b0000",
-                    "label": "benign"
+                    "label": "benign",
+                    "yara_reason": None
                 }]}),
                 encoding="utf8"
             )
