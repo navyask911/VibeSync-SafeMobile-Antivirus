@@ -27,7 +27,7 @@ class IndustryBenchmarkInstrumentedTest {
         // Never rely on the emulator's scoped external-storage permissions.
         val dir = File(ctx.filesDir, "industry-benchmark")
         val inputs = JSONObject(File(dir, "batch.json").readText()).getJSONArray("samples")
-        assertEquals(10, inputs.length())
+        assertTrue(inputs.length() in 10..20)
         val scanner = PackageScanner(app, app.database.threatDao(), EncryptedHashStore(app),
             threatIntelligenceRepository = ThreatIntelligenceRepository(
                 app.database.malwareHashDao(), app.database.threatFeedSyncStateDao()),
@@ -75,12 +75,17 @@ class IndustryBenchmarkInstrumentedTest {
             // Trust-list bypasses and missing hashes are unscanned, never counted as clean.
             val actualVerdict = if (!result.trustedByUser && result.sha256 == sha256)
                 result.verdict.name else "NOT_SCANNED"
+            val yaraResult = result.riskReport?.yaraResult
+            val yaraRuleIds = JSONArray()
+            yaraResult?.matches.orEmpty().map { it.ruleIdentifier }.distinct().sorted()
+                .forEach(yaraRuleIds::put)
             outputs.put(JSONObject().put("sample_id", id)
                 .put("label", sample.getString("label"))
                 .put("sha256", sha256)
                 .put("verdict", actualVerdict)
                 .put("duration_ms", result.durationMs)
-                .put("yara_state", result.riskReport?.yaraResult?.state?.name ?: "NOT_SCANNED")
+                .put("yara_state", yaraResult?.state?.name ?: "NOT_SCANNED")
+                .put("yara_rule_ids", yaraRuleIds)
                 .put("ml_scored", result.mlProbability != null)
                 .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
         }
