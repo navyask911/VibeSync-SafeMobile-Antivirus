@@ -20,13 +20,16 @@ class YaraCoverageTests(unittest.TestCase):
                 encoding="utf8"
             )
             benign = [
-                {"sample_id": "fdroid-b0000", "label": "benign", "yara_state": "MATCHES", "yara_rule_ids": ["RuleAlpha"]},
-                {"sample_id": "fdroid-b0001", "label": "benign", "yara_state": "NO_MATCH", "yara_rule_ids": []}
+                {"sample_id": "fdroid-b0000", "label": "benign", "yara_state": "MATCHES", "yara_rule_ids": ["RuleAlpha"], "yara_reason": None},
+                {"sample_id": "fdroid-b0001", "label": "benign", "yara_state": "NO_MATCH", "yara_rule_ids": [], "yara_reason": None},
+                {"sample_id": "fdroid-b0002", "label": "benign", "yara_state": "DISABLED", "yara_rule_ids": [],
+                 "yara_reason": "YARA-X native library is unavailable: UnsatisfiedLinkError."}
             ]
             malicious = [
-                {"sample_id": "malware-m0000", "label": "malicious", "yara_state": "MATCHES", "yara_rule_ids": ["RuleBeta"]},
-                {"sample_id": "malware-m0001", "label": "malicious", "yara_state": "NO_MATCH", "yara_rule_ids": []},
-                {"sample_id": "malware-m0002", "label": "malicious", "yara_state": "NOT_SCANNED", "yara_rule_ids": []}
+                {"sample_id": "malware-m0000", "label": "malicious", "yara_state": "MATCHES", "yara_rule_ids": ["RuleBeta"], "yara_reason": None},
+                {"sample_id": "malware-m0001", "label": "malicious", "yara_state": "NO_MATCH", "yara_rule_ids": [], "yara_reason": None},
+                {"sample_id": "malware-m0002", "label": "malicious", "yara_state": "NOT_SCANNED", "yara_rule_ids": [],
+                 "yara_reason": "APK extraction did not complete."}
             ]
             (results / "batch-0-benign.json").write_text(
                 json.dumps({"samples": benign}), encoding="utf8"
@@ -64,10 +67,13 @@ class YaraCoverageTests(unittest.TestCase):
             )
 
             report = yara_coverage.analyse(results, rules)
-            self.assertEqual(report["benign_features"], 2)
+            self.assertEqual(report["benign_features"], 3)
             self.assertEqual(report["malicious_features"], 2)
             self.assertEqual(report["malicious_unscannable"], 1)
             self.assertEqual(report["candidate_false_positive_count"], 1)
+            self.assertEqual(report["disabled_samples"], 1)
+            self.assertEqual(report["not_scanned_samples"], 0)
+            self.assertEqual(report["incomplete_yara_reasons"]["DISABLED: YARA-X native library is unavailable: UnsatisfiedLinkError."], 1)
             self.assertEqual(report["malicious_rule_match_samples"], 1)
             self.assertEqual(report["malicious_rule_miss_samples"], 1)
             self.assertEqual(report["per_rule"]["RuleAlpha"]["benign_hits"], 1)
@@ -85,7 +91,8 @@ class YaraCoverageTests(unittest.TestCase):
             (results / "batch-0.json").write_text(
                 json.dumps({"samples": [{
                     "sample_id": "fdroid-b0000",
-                    "label": "benign"
+                    "label": "benign",
+                    "yara_reason": None
                 }]}),
                 encoding="utf8"
             )
