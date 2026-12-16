@@ -108,6 +108,11 @@ def analyse(results: Path, rules_source: Path):
         if feature.get("android_reason") is not None:
             fail(f"{sample_id}: FEATURES row must have null android_reason")
         yara_ids = scan["yara_rule_ids"]
+        yara_state = scan.get("yara_state")
+        if yara_state not in ("MATCHES", "NO_MATCH", "DISABLED", "NOT_SCANNED"):
+            fail(f"{sample_id}: invalid YARA state")
+        if yara_ids and yara_state != "MATCHES":
+            fail(f"{sample_id}: rule identifiers exist without MATCHES state")
         unknown = set(yara_ids) - set(rule_ids)
         if unknown:
             fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
@@ -140,9 +145,9 @@ def analyse(results: Path, rules_source: Path):
         "malicious_rule_match_samples": counts["malicious"]["rule_match_samples"],
         "malicious_rule_miss_samples": counts["malicious"]["rule_miss_samples"],
         "candidate_false_positive_count": counts["benign"]["rule_match_samples"],
-        "candidate_false_positive_sample_ids": sorted(
+        "candidate_false_positive_sample_ids": sorted({
             sample_id for rule in rule_ids for sample_id in per_rule[rule]["benign_sample_ids"]
-        ),
+        }),
         "benign_unscannable": counts["benign"]["unscannable"],
         "malicious_unscannable": counts["malicious"]["unscannable"],
         "unscannable_reasons": dict(sorted(unscannable_reasons.items())),
