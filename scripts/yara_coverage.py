@@ -30,6 +30,9 @@ def load_json_rows(results: Path):
                 fail(f"{sample_id}: missing or invalid yara_rule_ids telemetry")
             if len(rules) != len(set(rules)):
                 fail(f"{sample_id}: duplicate YARA rule identifier")
+            reason = row.get("yara_reason")
+            if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+                fail(f"{sample_id}: invalid yara_reason telemetry")
             scans[sample_id] = row
     if not scans:
         fail("No scan batch JSON files found")
@@ -74,9 +77,11 @@ def analyse(results: Path, rules_source: Path):
 
     counts = {
         "benign": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
+                   "disabled": 0, "not_scanned": 0,
                    "rule_match_samples": 0, "rule_miss_samples": 0,
                    "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()},
         "malicious": {"features": 0, "fully_scanned": 0, "incomplete_yara": 0,
+                      "disabled": 0, "not_scanned": 0,
                       "rule_match_samples": 0, "rule_miss_samples": 0,
                       "partial_rule_hit_samples": 0, "unscannable": 0, "rule_ids": set()}
     }
@@ -88,6 +93,7 @@ def analyse(results: Path, rules_source: Path):
         } for rule in rule_ids
     }
     unscannable_reasons = {}
+    incomplete_yara_reasons = {}
     for sample_id, scan in scans.items():
         label = scan.get("label")
         if label not in counts:
@@ -111,8 +117,15 @@ def analyse(results: Path, rules_source: Path):
             fail(f"{sample_id}: FEATURES row must have null android_reason")
         yara_ids = scan["yara_rule_ids"]
         yara_state = scan.get("yara_state")
+        yara_reason = scan.get("yara_reason")
         if yara_state not in ("MATCHES", "NO_MATCH", "DISABLED", "NOT_SCANNED"):
             fail(f"{sample_id}: invalid YARA state")
+        if yara_state in ("MATCHES", "NO_MATCH") and yara_reason is not None:
+            fail(f"{sample_id}: complete YARA scans must have null yara_reason")
+        if yara_state in ("DISABLED", "NOT_SCANNED") and (
+            not isinstance(yara_reason, str) or not yara_reason.strip()
+        ):
+            fail(f"{sample_id}: incomplete YARA scans must include a non-empty yara_reason")
         unknown = set(yara_ids) - set(rule_ids)
         if unknown:
             fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
@@ -127,6 +140,12 @@ def analyse(results: Path, rules_source: Path):
             counts[label]["fully_scanned"] += 1
         else:
             counts[label]["incomplete_yara"] += 1
+            if yara_state == "DISABLED":
+                counts[label]["disabled"] += 1
+            else:
+                counts[label]["not_scanned"] += 1
+            reason_key = f"{yara_state}: {yara_reason.strip()}"
+            incomplete_yara_reasons[reason_key] = incomplete_yara_reasons.get(reason_key, 0) + 1
         if matched:
             counts[label]["rule_match_samples"] += 1
             counts[label]["rule_ids"].update(matched)
@@ -154,6 +173,13 @@ def analyse(results: Path, rules_source: Path):
         "features_samples": benign_features + malicious_features,
         "features_fully_scanned_by_yara": counts["benign"]["fully_scanned"] + counts["malicious"]["fully_scanned"],
         "features_with_incomplete_yara": counts["benign"]["incomplete_yara"] + counts["malicious"]["incomplete_yara"],
+        "disabled_samples": counts["benign"]["disabled"] + counts["malicious"]["disabled"],
+        "not_scanned_samples": counts["benign"]["not_scanned"] + counts["malicious"]["not_scanned"],
+        "benign_yara_disabled": counts["benign"]["disabled"],
+        "malicious_yara_disabled": counts["malicious"]["disabled"],
+        "benign_yara_not_scanned": counts["benign"]["not_scanned"],
+        "malicious_yara_not_scanned": counts["malicious"]["not_scanned"],
+        "incomplete_yara_reasons": dict(sorted(incomplete_yara_reasons.items())),
         "benign_features": benign_features,
         "malicious_features": malicious_features,
         "benign_yara_fully_scanned": counts["benign"]["fully_scanned"],
@@ -201,10 +227,24 @@ def write_report(output, json_path: Path, markdown_path: Path):
         "",
         f"- YARA fully scanned FEATURES: {output['features_fully_scanned_by_yara']}",
         f"- YARA-incomplete FEATURES: {output['features_with_incomplete_yara']}",
+        f"- YARA-X DISABLED samples: {output['disabled_samples']}",
+        f"- YARA-X NOT_SCANNED samples: {output['not_scanned_samples']}",
         "",
+        "## Incomplete YARA-X reasons",
+        "",
+    ]
         "| Rule | Malicious hits | Malicious misses | Malicious partial hits | Benign hits (candidate FPs) | Benign misses | Benign partial hits |",
         "|---|---:|---:|---:|---:|---:|---:|"
     ]
+    for reason, count in output["incomplete_yara_reasons"].items():
+        lines.append(f"- {count}: {reason}")
+    if not output["incomplete_yara_reasons"]:
+        lines.append("- None")
+    lines.extend([
+        "",
+        "| Rule | Malicious hits | Malicious misses | Malicious partial hits | Benign hits (candidate FPs) | Benign misses | Benign partial hits |",
+        "|---|---:|---:|---:|---:|---:|---:|"
+    ])
     for rule, values in sorted(output["per_rule"].items()):
         lines.append(
             f"| {rule} | {values['malicious_hits']} | {values['malicious_misses']} | "
