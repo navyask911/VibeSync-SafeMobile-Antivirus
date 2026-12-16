@@ -75,6 +75,32 @@ class YaraCoverageTests(unittest.TestCase):
             self.assertEqual(report["per_rule"]["RuleBeta"]["malicious_hits"], 1)
             self.assertEqual(report["per_rule"]["RuleBeta"]["benign_misses"], 2)
 
+    def test_yara_completion_gate_rejects_disabled_native_engine(self):
+        report = {
+            "features_samples": 100,
+            "features_fully_scanned_by_yara": 0
+        }
+        with self.assertRaisesRegex(ValueError, "Check native ABI packaging"):
+            yara_coverage.require_sufficient_yara_coverage(report, 0.95)
+
+    def test_yara_completion_gate_accepts_ninety_five_percent(self):
+        report = {
+            "features_samples": 100,
+            "features_fully_scanned_by_yara": 95
+        }
+        self.assertEqual(
+            yara_coverage.require_sufficient_yara_coverage(report, 0.95),
+            0.95
+        )
+
+    def test_yara_completion_gate_rejects_invalid_threshold(self):
+        report = {
+            "features_samples": 100,
+            "features_fully_scanned_by_yara": 100
+        }
+        with self.assertRaisesRegex(ValueError, "must be in"):
+            yara_coverage.require_sufficient_yara_coverage(report, 0.0)
+
     def test_missing_rule_id_telemetry_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
