@@ -198,7 +198,7 @@ jobs:
             --shards "$RUNNER_TEMP/industry/shards" \
             --run-id "$GITHUB_RUN_ID" \
             --results "$RUNNER_TEMP/industry/verified-results"
-      - name: Calculate ACTUAL 200-APK TPR, FPR, triage rates and mean latency
+      - name: Calculate actual scanner metrics and YARA coverage
         run: |
           set -euo pipefail
           python3 scripts/industry_benchmark.py summarize \
@@ -225,7 +225,8 @@ jobs:
           assert all(data[k] is not None for k in ("tpr_percent","fpr_percent","mean_latency_ms"))
           coverage=json.loads((root/"yara-coverage.json").read_text())
           assert coverage["status"]=="MEASURED"
-          assert coverage["features_samples"]>0
+          assert coverage["features_samples"]>=100, "Require at least 100 fully extracted FEATURES groups"
+          assert coverage["benign_features"]>0 and coverage["malicious_features"]>0
           print(f"Verified {data['total_apps']}-APK benchmark: {expected_benign} benign + {expected_malicious} malware candidates")
           print(f"YARA coverage: {coverage['features_samples']} FEATURES; {coverage['candidate_false_positive_count']} benign candidate false positives")
           for k in ("tpr_percent","fpr_percent","mean_latency_ms",
