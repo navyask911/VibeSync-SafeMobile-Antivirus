@@ -113,6 +113,8 @@ def analyse(results: Path, rules_source: Path):
         yara_state = scan.get("yara_state")
         if yara_state not in ("MATCHES", "NO_MATCH", "DISABLED", "NOT_SCANNED"):
             fail(f"{sample_id}: invalid YARA state")
+        if yara_state == "DISABLED":
+            fail(f"{sample_id}: YARA-X runtime is disabled; per-rule coverage cannot be measured")
         unknown = set(yara_ids) - set(rule_ids)
         if unknown:
             fail(f"{sample_id}: unknown YARA rule identifiers {sorted(unknown)}")
