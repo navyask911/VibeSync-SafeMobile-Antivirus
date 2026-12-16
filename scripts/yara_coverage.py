@@ -12,6 +12,30 @@ def fail(message):
     raise ValueError(message)
 
 
+def parse_rule_patterns(rules_text: str):
+    """Parse shipped ASCII literals without evaluating or modifying YARA rules."""
+    rule_blocks = re.compile(r"(?s)\brule\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{(.*?)\}")
+    pattern_line = re.compile(r'(?m)^\s*(\$\w+)\s*=\s*"([^"\r\n]+)"\s+ascii\s*$')
+    parsed = {}
+    for match in rule_blocks.finditer(rules_text):
+        rule_id, body = match.group(1), match.group(2)
+        if "strings:" not in body or "condition:" not in body:
+            fail(f"{rule_id}: expected strings and condition sections")
+        section = body.split("strings:", 1)[1].split("condition:", 1)[0]
+        patterns = {}
+        for pattern in pattern_line.finditer(section):
+            pattern_id, literal = pattern.group(1), pattern.group(2)
+            if pattern_id in patterns:
+                fail(f"{rule_id}: duplicate pattern identifier {pattern_id}")
+            patterns[pattern_id] = literal
+        if not patterns:
+            fail(f"{rule_id}: no supported ASCII string declarations found")
+        parsed[rule_id] = dict(sorted(patterns.items()))
+    if not parsed:
+        fail("No YARA rules were found in the supplied source")
+    return dict(sorted(parsed.items()))
+
+
 def load_json_rows(results: Path):
     scans = {}
     for path in sorted(results.glob("batch-*.json")):
@@ -66,6 +90,128 @@ def load_feature_rows(results: Path):
     return features
 
 
+def validate_pattern_telemetry(sample_id, scan, rule_patterns):
+    """Validate debug telemetry without accepting package/path/content data."""
+    if "yara_rule_matches" not in scan or "yara_string_presence" not in scan:
+        fail(f"{sample_id}: missing pattern/component telemetry")
+    matches = scan["yara_rule_matches"]
+    if not isinstance(matches, list):
+        fail(f"{sample_id}: yara_rule_matches must be a list")
+    observed, seen = set(), set()
+    for item in matches:
+        if not isinstance(item, dict) or set(item) != {
+            "rule_id", "component_name", "matched_pattern_ids"
+        }:
+            fail(f"{sample_id}: malformed or privacy-unsafe YARA component match")
+        rule_id, component, patterns = (
+            item["rule_id"], item["component_name"], item["matched_pattern_ids"]
+        )
+        if rule_id not in rule_patterns:
+            fail(f"{sample_id}: unknown matched rule identifier")
+        if not isinstance(component, str) or not re.fullmatch(
+            r"(?:AndroidManifest\.xml|classes(?:[0-9]+)?\.dex)", component
+        ):
+            fail(f"{sample_id}: unsafe or unsupported YARA component name")
+        if not isinstance(patterns, list) or not patterns or any(
+            not isinstance(value, str) or value not in rule_patterns[rule_id]
+            for value in patterns
+        ) or len(patterns) != len(set(patterns)):
+            fail(f"{sample_id}: invalid matched pattern identifiers")
+        key = (rule_id, component)
+        if key in seen:
+            fail(f"{sample_id}: duplicate rule/component telemetry")
+        seen.add(key)
+        observed.add(rule_id)
+    if observed != set(scan.get("yara_rule_ids", [])):
+        fail(f"{sample_id}: rule IDs do not match component-level telemetry")
+
+    presence = scan["yara_string_presence"]
+    if not isinstance(presence, dict):
+        fail(f"{sample_id}: yara_string_presence must be an object")
+    if scan.get("yara_state") == "NO_MATCH":
+        if matches or set(presence) != set(rule_patterns):
+            fail(f"{sample_id}: incomplete NO_MATCH pattern telemetry")
+        for rule_id, patterns in rule_patterns.items():
+            values = presence.get(rule_id)
+            if not isinstance(values, dict) or set(values) != set(patterns):
+                fail(f"{sample_id}: incomplete string-presence data for {rule_id}")
+            if any(type(value) is not bool for value in values.values()):
+                fail(f"{sample_id}: string-presence values must be booleans")
+    elif presence:
+        fail(f"{sample_id}: string probes are only valid for NO_MATCH samples")
+
+
+def summarize_pattern_presence(scans, features, rule_patterns):
+    """Summarize literal presence in complete NO_MATCH APK scans."""
+    no_match_rows = [(sid, scan) for sid, scan in scans.items()
+                     if scan.get("yara_state") == "NO_MATCH"]
+    by_label_status = {
+        label: {"FEATURES": 0, "UNSCANNABLE": 0}
+        for label in ("benign", "malicious")
+    }
+    per_rule = {}
+    for rule_id, patterns in rule_patterns.items():
+        details = {
+            "no_match_samples": 0,
+            "benign_samples_with_indicators": [],
+            "malicious_samples_with_indicators": [],
+            "malicious_partial_indicator_samples": [],
+            "malicious_all_indicators_present_but_rule_no_match": [],
+            "strings": {}
+        }
+        for pattern_id in patterns:
+            details["strings"][pattern_id] = {
+                "benign_present_count": 0, "malicious_present_count": 0,
+                "benign_absent_count": 0, "malicious_absent_count": 0,
+                "benign_present_sample_ids": [], "malicious_present_sample_ids": [],
+                "present_by_android_status": {
+                    "FEATURES": {"benign": 0, "malicious": 0},
+                    "UNSCANNABLE": {"benign": 0, "malicious": 0}
+                }
+            }
+        per_rule[rule_id] = details
+
+    for sample_id, scan in no_match_rows:
+        label = scan["label"]
+        status = features[sample_id]["android_status"]
+        by_label_status[label][status] += 1
+        for rule_id, patterns in rule_patterns.items():
+            presence = scan["yara_string_presence"][rule_id]
+            present = sorted(key for key, found in presence.items() if found)
+            missing = sorted(key for key, found in presence.items() if not found)
+            details = per_rule[rule_id]
+            details["no_match_samples"] += 1
+            for pattern_id in patterns:
+                stats = details["strings"][pattern_id]
+                if presence[pattern_id]:
+                    stats[label + "_present_count"] += 1
+                    stats[label + "_present_sample_ids"].append(sample_id)
+                    stats["present_by_android_status"][status][label] += 1
+                else:
+                    stats[label + "_absent_count"] += 1
+            if present:
+                item = {"sample_id": sample_id, "android_status": status,
+                        "present_pattern_ids": present, "missing_pattern_ids": missing}
+                details[label + "_samples_with_indicators"].append(item)
+                if label == "malicious" and missing:
+                    details["malicious_partial_indicator_samples"].append(item)
+                if label == "malicious" and not missing:
+                    details["malicious_all_indicators_present_but_rule_no_match"].append(item)
+    for details in per_rule.values():
+        for stats in details["strings"].values():
+            stats["benign_present_sample_ids"].sort()
+            stats["malicious_present_sample_ids"].sort()
+    return {
+        "scope": (
+            "Literal presence is measured only for complete NO_MATCH samples. MATCHES samples "
+            "report YARA-X matched pattern identifiers and component names instead."
+        ),
+        "no_match_sample_count": len(no_match_rows),
+        "no_match_samples_by_label_and_android_status": by_label_status,
+        "per_rule": per_rule
+    }
+
+
 def analyse(results: Path, rules_source: Path):
     scans = load_json_rows(results)
     features = load_feature_rows(results)
@@ -73,9 +219,8 @@ def analyse(results: Path, rules_source: Path):
         fail("Scan JSON and Android feature JSONL sample inventories differ")
 
     rules_text = rules_source.read_text(encoding="utf8")
-    rule_ids = sorted(set(re.findall(r"(?m)^\s*rule\s+([A-Za-z_][A-Za-z0-9_]*)", rules_text)))
-    if not rule_ids:
-        fail("No YARA rules were found in the supplied source")
+    rule_patterns = parse_rule_patterns(rules_text)
+    rule_ids = sorted(rule_patterns)
 
     counts = {
         "benign": {
@@ -131,6 +276,7 @@ def analyse(results: Path, rules_source: Path):
             fail(f"{sample_id}: MATCHES state has no matched rule identifiers")
         if state == "NO_MATCH" and matched:
             fail(f"{sample_id}: NO_MATCH state contains rule identifiers")
+        validate_pattern_telemetry(sample_id, scan, rule_patterns)
 
         values = counts[label]
         values["samples"] += 1
@@ -194,6 +340,7 @@ def analyse(results: Path, rules_source: Path):
 
     benign_features = counts["benign"]["features"]
     malicious_features = counts["malicious"]["features"]
+    pattern_diagnostics = summarize_pattern_presence(scans, features, rule_patterns)
     output = {
         "status": "MEASURED",
         "total_scan_samples": len(scans),
@@ -236,6 +383,7 @@ def analyse(results: Path, rules_source: Path):
             rule for values in counts.values() for rule in values["rule_ids"]
         }),
         "per_rule": per_rule,
+        "pattern_diagnostics": pattern_diagnostics,
         "rule_source_sha256": hashlib.sha256(rules_text.encode("utf8")).hexdigest(),
         "label_caveat": (
             "Benign/malicious groups use source-derived benchmark labels, not independently "
@@ -326,6 +474,34 @@ def write_report(output, json_path: Path, markdown_path: Path):
             f"{values['malicious_partial_hits']} | {values['benign_hits']} | "
             f"{values['benign_misses']} | {values['benign_partial_hits']} |"
         )
+    diagnostics = output["pattern_diagnostics"]
+    lines.extend(["", "## Individual string presence in complete NO_MATCH samples", "",
+                  diagnostics["scope"], "",
+                  f"- NO_MATCH samples with string probes: {diagnostics['no_match_sample_count']}", ""])
+    for label, statuses in diagnostics["no_match_samples_by_label_and_android_status"].items():
+        lines.append(f"- {label}: FEATURES={statuses['FEATURES']}, UNSCANNABLE={statuses['UNSCANNABLE']}")
+    for rule, details in sorted(diagnostics["per_rule"].items()):
+        lines.extend(["", f"### {rule}", "",
+                      "| Pattern | Benign present | Benign absent | Malicious present | Malicious absent |",
+                      "|---|---:|---:|---:|---:|"])
+        for pattern_id, stats in sorted(details["strings"].items()):
+            lines.append(f"| {pattern_id} | {stats['benign_present_count']} | {stats['benign_absent_count']} | "
+                         f"{stats['malicious_present_count']} | {stats['malicious_absent_count']} |")
+        for heading, key in (
+            ("Benign samples with individual indicators", "benign_samples_with_indicators"),
+            ("Malicious samples with individual indicators but NO_MATCH", "malicious_samples_with_indicators"),
+            ("Malicious partial-indicator samples", "malicious_partial_indicator_samples"),
+            ("All indicators present but rule still NO_MATCH (review anomalies)",
+             "malicious_all_indicators_present_but_rule_no_match")
+        ):
+            lines.extend(["", f"**{heading}:**"])
+            if details[key]:
+                for item in details[key]:
+                    lines.append(f"- {item['sample_id']} ({item['android_status']}): "
+                                 f"present={','.join(item['present_pattern_ids'])}; "
+                                 f"missing={','.join(item['missing_pattern_ids'])}")
+            else:
+                lines.append("- None")
     lines.extend(["", "## Label caveat", "", output["label_caveat"], ""])
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.write_text("\n".join(lines), encoding="utf8")
