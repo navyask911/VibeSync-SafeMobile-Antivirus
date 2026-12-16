@@ -84,8 +84,8 @@ class IndustryBenchmarkInstrumentedTest {
                 .sorted()
             yaraXIdentifiers.forEach { yaraRuleIds.put(it) }
             val yaraState = when {
-                yaraXIdentifiers.isNotEmpty() -> "MATCHES"
                 "YARA_INCOMPLETE" in result.analysisStages -> "NOT_SCANNED"
+                yaraXIdentifiers.isNotEmpty() -> "MATCHES"
                 else -> "NO_MATCH"
             }
             outputs.put(JSONObject().put("sample_id", id)
