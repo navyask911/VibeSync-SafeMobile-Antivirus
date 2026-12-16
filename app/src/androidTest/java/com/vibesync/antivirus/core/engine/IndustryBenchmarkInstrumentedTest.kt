@@ -75,16 +75,25 @@ class IndustryBenchmarkInstrumentedTest {
             // Trust-list bypasses and missing hashes are unscanned, never counted as clean.
             val actualVerdict = if (!result.trustedByUser && result.sha256 == sha256)
                 result.verdict.name else "NOT_SCANNED"
-            val yaraResult = result.riskReport?.yaraResult
             val yaraRuleIds = JSONArray()
-            yaraResult?.matches.orEmpty().map { it.ruleIdentifier }.distinct().sorted()
-                .forEach { yaraRuleIds.put(it) }
+            val yaraXIdentifiers = result.riskReport?.findings.orEmpty()
+                .mapNotNull { finding ->
+                    finding.ruleId.takeIf { it.startsWith("YARAX_") }?.removePrefix("YARAX_")
+                }
+                .distinct()
+                .sorted()
+            yaraXIdentifiers.forEach { yaraRuleIds.put(it) }
+            val yaraState = when {
+                yaraXIdentifiers.isNotEmpty() -> "MATCHES"
+                "YARA_INCOMPLETE" in result.analysisStages -> "NOT_SCANNED"
+                else -> "NO_MATCH"
+            }
             outputs.put(JSONObject().put("sample_id", id)
                 .put("label", sample.getString("label"))
                 .put("sha256", sha256)
                 .put("verdict", actualVerdict)
                 .put("duration_ms", result.durationMs)
-                .put("yara_state", yaraResult?.state?.name ?: "NOT_SCANNED")
+                .put("yara_state", yaraState)
                 .put("yara_rule_ids", yaraRuleIds)
                 .put("ml_scored", result.mlProbability != null)
                 .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
