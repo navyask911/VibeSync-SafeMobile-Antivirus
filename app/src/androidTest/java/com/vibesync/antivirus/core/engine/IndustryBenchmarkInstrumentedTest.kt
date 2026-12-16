@@ -90,6 +90,7 @@ class IndustryBenchmarkInstrumentedTest {
                 .put("duration_ms", result.durationMs)
                 .put("yara_state", yaraTelemetry.state.name)
                 .put("yara_rule_ids", yaraRuleIds)
+                .put("yara_reason", yaraTelemetry.reason ?: JSONObject.NULL)
                 .put("ml_scored", result.mlProbability != null)
                 .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
         }
