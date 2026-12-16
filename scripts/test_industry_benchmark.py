@@ -4,11 +4,41 @@ import os
 import tempfile
 import types
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 import industry_benchmark as bench
 
 class IndustryBenchmarkTests(unittest.TestCase):
+    def test_fetch_retries_transient_http_502_but_not_permanent_404(self):
+        class Response:
+            url = "https://f-droid.org/repo/example.apk"
+            headers = {"Content-Length": "2"}
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self, _limit):
+                return b"ok"
+
+        gateway_error = urllib.error.HTTPError(
+            "https://f-droid.org/repo/example.apk", 502, "Bad Gateway", {}, io.BytesIO(b""))
+        with patch.object(bench.urllib.request, "urlopen",
+                          side_effect=[gateway_error, Response()]) as open_url, \
+             patch.object(bench.time, "sleep") as sleep:
+            self.assertEqual(bench.fetch("https://f-droid.org/repo/example.apk", 1024), b"ok")
+            self.assertEqual(open_url.call_count, 2)
+            sleep.assert_called_once_with(1)
+
+        permanent_error = urllib.error.HTTPError(
+            "https://f-droid.org/repo/example.apk", 404, "Not Found", {}, io.BytesIO(b""))
+        with patch.object(bench.urllib.request, "urlopen", side_effect=permanent_error) as open_url, \
+             patch.object(bench.time, "sleep") as sleep:
+            with self.assertRaises(urllib.error.HTTPError):
+                bench.fetch("https://f-droid.org/repo/example.apk", 1024)
+            open_url.assert_called_once()
+            sleep.assert_not_called()
+
     def test_unapproved_malware_manifest_fails_without_network(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(ValueError, "No MalwareBazaar"):
