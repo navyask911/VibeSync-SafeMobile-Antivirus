@@ -246,7 +246,7 @@ jobs:
           assert coverage["features_samples"]>=100, "Require at least 100 fully extracted FEATURES groups"
           assert coverage["disabled_samples"]==0, "YARA-X was DISABLED for one or more FEATURES groups"
           assert coverage["features_fully_scanned_by_yara"]>=100, "Require at least 100 completed YARA-X FEATURE scans"
-          assert coverage["benign_yara_fully_scanned"]>0 and coverage["malicious_yara_fully_scanned"]>0
+          assert coverage["benign_yara_feature_fully_scanned"]>0 and coverage["malicious_yara_feature_fully_scanned"]>0
           print(f"Verified {data['total_apps']}-APK benchmark: {expected_benign} benign + {expected_malicious} malware candidates")
           print(f"YARA-X coverage: {coverage['features_fully_scanned_by_yara']} complete / {coverage['features_samples']} FEATURES; "
                 f"{coverage['candidate_false_positive_count']} benign candidate false positives")
