@@ -88,6 +88,8 @@ class IndustryBenchmarkTests(unittest.TestCase):
                     selected=bench.shard_samples({"samples":plan},shard,label)
                     rows=[dict(**s,verdict="NO_MATCH",duration_ms=3) for s in selected]
                     bench.save(part/f"batch-{label}.json",{"samples":rows})
+                    (part/f"android-groups-{label}.jsonl").write_text(
+                        '{"test_fixture":true}\n', encoding="utf8")
             bench.merge(params)
             self.assertEqual(len(list(params.results.glob("batch-*.json"))),20)
             a=types.SimpleNamespace(plan=params.plan,results=params.results,
@@ -97,12 +99,27 @@ class IndustryBenchmarkTests(unittest.TestCase):
             self.assertEqual(metrics["status"],"MEASURED")
             self.assertEqual(metrics["total_apps"],200)
             self.assertEqual(metrics["mean_latency_ms"],3.0)
-            # Duplicate/missing artifacts must never publish a report.
-            (shards/"industry-benchmark-shard-9-12345"/"batch-malicious.json").unlink()
-            empty=root/"results2"
+            # The new four-file layout is accepted, but unknown files remain fatal.
+            extra=shards/"industry-benchmark-shard-9-12345"/"unexpected.txt"
+            extra.write_text("not part of the shard contract",encoding="utf8")
             with self.assertRaisesRegex(ValueError,"missing/extra"):
                 bench.merge(types.SimpleNamespace(shards=shards,plan=params.plan,
-                    results=empty,run_id="12345"))
+                    results=root/"results-extra",run_id="12345"))
+            extra.unlink()
+
+            # Every one of the four contracted files is mandatory.
+            (shards/"industry-benchmark-shard-9-12345"/"android-groups-malicious.jsonl").unlink()
+            with self.assertRaisesRegex(ValueError,"missing/extra"):
+                bench.merge(types.SimpleNamespace(shards=shards,plan=params.plan,
+                    results=root/"results-missing-jsonl",run_id="12345"))
+            (shards/"industry-benchmark-shard-9-12345"/"android-groups-malicious.jsonl").write_text(
+                '{"test_fixture":true}\n',encoding="utf8")
+
+            # Missing scan batch records must also remain fatal.
+            (shards/"industry-benchmark-shard-9-12345"/"batch-malicious.json").unlink()
+            with self.assertRaisesRegex(ValueError,"missing/extra"):
+                bench.merge(types.SimpleNamespace(shards=shards,plan=params.plan,
+                    results=root/"results-missing-batch",run_id="12345"))
 
 if __name__=="__main__":
     unittest.main()

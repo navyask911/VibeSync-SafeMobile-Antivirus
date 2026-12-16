@@ -139,7 +139,12 @@ def merge(a):
         bad("Aggregator destination must start empty (never merge with stale output)")
     for shard in range(10):
         folder=a.shards/f"industry-benchmark-shard-{shard}-{a.run_id}"
-        expected_files={"batch-benign.json","batch-malicious.json"}
+        expected_files={
+            "batch-benign.json",
+            "batch-malicious.json",
+            "android-groups-benign.jsonl",
+            "android-groups-malicious.jsonl",
+        }
         actual_files={p.name for p in folder.iterdir() if p.is_file()}
         if actual_files!=expected_files:
             bad(f"Shard {shard} missing/extra results: {sorted(actual_files)}")
