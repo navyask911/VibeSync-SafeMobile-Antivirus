@@ -233,9 +233,6 @@ def write_report(output, json_path: Path, markdown_path: Path):
         "## Incomplete YARA-X reasons",
         "",
     ]
-        "| Rule | Malicious hits | Malicious misses | Malicious partial hits | Benign hits (candidate FPs) | Benign misses | Benign partial hits |",
-        "|---|---:|---:|---:|---:|---:|---:|"
-    ]
     for reason, count in output["incomplete_yara_reasons"].items():
         lines.append(f"- {count}: {reason}")
     if not output["incomplete_yara_reasons"]:
