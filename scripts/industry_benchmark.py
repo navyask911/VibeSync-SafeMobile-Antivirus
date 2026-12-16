@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Download pinned APKs in ephemeral CI, validate real scanner results, never invent metrics."""
-import argparse, datetime, hashlib, io, json, os, re, shutil, statistics, sys, time, urllib.parse, urllib.request, zipfile
+import argparse, datetime, hashlib, io, json, os, re, shutil, statistics, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 import generate_benchmark_manifest as malwarebazaar
 from benchmark_apk_validation import InvalidAndroidAPK, validate_apk_bytes
 from pathlib import Path
@@ -36,6 +36,13 @@ def fetch(url,limit):
             except (TypeError,ValueError):
                 delay=float(2**attempt)
             print(f"Transient HTTP {error.code} downloading pinned APK; retry {attempt+1}/3 in {delay:g}s",
+                  file=sys.stderr,flush=True)
+            time.sleep(delay)
+        except urllib.error.URLError as error:
+            if attempt==3:
+                raise
+            delay=float(2**attempt)
+            print(f"Transient URL error downloading pinned APK; retry {attempt+1}/3 in {delay:g}s",
                   file=sys.stderr,flush=True)
             time.sleep(delay)
         except (TimeoutError,ConnectionError) as error:
