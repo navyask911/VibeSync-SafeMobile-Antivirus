@@ -180,9 +180,40 @@ def merge(a):
                 if isinstance(duration,bool) or not isinstance(duration,(int,float)) or (
                     not __import__("math").isfinite(duration)) or duration<0:
                     bad("Invalid real-device scan time")
+            group_path=folder/f"android-groups-{label}.jsonl"
+            try:
+                group_rows=[json.loads(line) for line in group_path.read_text(encoding="utf8").splitlines() if line.strip()]
+            except (json.JSONDecodeError,UnicodeError) as error:
+                bad(f"Shard {shard} {label}: invalid Android JSONL: {error}")
+            fields={"sample_id","apk_group_sha256","android_app_commit","android_api_level",
+                    "android_status","android_vector","android_reason"}
+            if len(group_rows)!=len(expected):
+                bad(f"Shard {shard} {label}: expected exactly {len(expected)} feature rows")
+            for row,planned in zip(group_rows,expected):
+                if not isinstance(row,dict) or set(row)!=fields or row.get("sample_id")!=planned["sample_id"]:
+                    bad(f"Shard {shard} {label}: unexpected Android feature record or field set")
+                if not HEX.fullmatch(str(row.get("apk_group_sha256",""))):
+                    bad("Android feature row has an invalid apk_group_sha256")
+                if not re.fullmatch(r"[a-f0-9]{40}",str(row.get("android_app_commit",""))):
+                    bad("Android feature row has an invalid android_app_commit")
+                api=row.get("android_api_level")
+                if isinstance(api,bool) or not isinstance(api,int) or api<26:
+                    bad("Android feature row has an invalid API level")
+                status=row.get("android_status")
+                vector=row.get("android_vector")
+                reason=row.get("android_reason")
+                if status=="FEATURES":
+                    if not isinstance(vector,list) or len(vector)!=215 or any(
+                        isinstance(bit,bool) or not isinstance(bit,int) or bit not in (0,1) for bit in vector
+                    ) or reason is not None:
+                        bad("Malformed FEATURES vector or reason")
+                elif status=="UNSCANNABLE":
+                    if vector is not None or not isinstance(reason,str) or not reason.strip():
+                        bad("Malformed UNSCANNABLE feature row")
+                else:
+                    bad("Unknown Android feature extraction status")
             shutil.copyfile(path,a.results/f"batch-{shard}-{label}.json")
-            shutil.copyfile(folder/f"android-groups-{label}.jsonl",
-                            a.results/f"android-groups-{shard}-{label}.jsonl")
+            shutil.copyfile(group_path,a.results/f"android-groups-{shard}-{label}.jsonl")
         print(f"Verified shard {shard}: {len(shard_samples(plan,shard,'benign'))} benign + "
               f"{len(shard_samples(plan,shard,'malicious'))} malicious Android scan records",flush=True)
     print("Strict merge complete: 10 artifacts with scan JSON and feature JSONL",flush=True)
