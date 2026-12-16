@@ -89,7 +89,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
                     rows=[dict(**s,verdict="NO_MATCH",duration_ms=3) for s in selected]
                     bench.save(part/f"batch-{label}.json",{"samples":rows})
                     (part/f"android-groups-{label}.jsonl").write_text(
-                        '{"test_fixture":true}\\n', encoding="utf8")
+                        '{"test_fixture":true}\n', encoding="utf8")
             bench.merge(params)
             self.assertEqual(len(list(params.results.glob("batch-*.json"))),20)
             a=types.SimpleNamespace(plan=params.plan,results=params.results,
@@ -113,7 +113,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
                 bench.merge(types.SimpleNamespace(shards=shards,plan=params.plan,
                     results=root/"results-missing-jsonl",run_id="12345"))
             (shards/"industry-benchmark-shard-9-12345"/"android-groups-malicious.jsonl").write_text(
-                '{"test_fixture":true}\\n',encoding="utf8")
+                '{"test_fixture":true}\n',encoding="utf8")
 
             # Missing scan batch records must also remain fatal.
             (shards/"industry-benchmark-shard-9-12345"/"batch-malicious.json").unlink()
