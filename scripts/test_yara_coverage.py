@@ -75,6 +75,29 @@ class YaraCoverageTests(unittest.TestCase):
             self.assertEqual(report["per_rule"]["RuleBeta"]["malicious_hits"], 1)
             self.assertEqual(report["per_rule"]["RuleBeta"]["benign_misses"], 2)
 
+    def test_disabled_yarax_runtime_cannot_be_reported_as_zero_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            results=root/"results"
+            results.mkdir()
+            rules=root/"rules.yar"
+            rules.write_text("rule RuleAlpha { condition: true }\\n",encoding="utf8")
+            scan={"samples":[{
+                "sample_id":"fdroid-b0000","label":"benign",
+                "yara_state":"DISABLED","yara_rule_ids":[]
+            }]}
+            (results/"batch-0-benign.json").write_text(json.dumps(scan),encoding="utf8")
+            feature={
+                "sample_id":"fdroid-b0000","apk_group_sha256":"a"*64,
+                "android_app_commit":"1"*40,"android_api_level":33,
+                "android_status":"FEATURES","android_vector":[0]*215,
+                "android_reason":None
+            }
+            (results/"android-groups-0-benign.jsonl").write_text(
+                json.dumps(feature)+"\\n",encoding="utf8")
+            with self.assertRaisesRegex(ValueError,"YARA-X runtime is disabled"):
+                yara_coverage.analyse(results,rules)
+
     def test_missing_rule_id_telemetry_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
