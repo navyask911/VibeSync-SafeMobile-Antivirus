@@ -41,6 +41,21 @@ class IndustryBenchmarkTests(unittest.TestCase):
                 self.assertEqual(urlopen.call_count,1)
                 sleep.assert_not_called()
 
+    def test_fetch_retries_transient_url_error(self):
+        class Response:
+            url="https://f-droid.org/repo/example.apk"
+            headers={"Content-Length":"4"}
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self,limit): return b"APK!"
+
+        error=bench.urllib.error.URLError("temporary DNS resolution failure")
+        with patch("industry_benchmark.urllib.request.urlopen",side_effect=[error,Response()]) as urlopen:
+            with patch("industry_benchmark.time.sleep") as sleep:
+                self.assertEqual(bench.fetch("https://f-droid.org/repo/example.apk",16),b"APK!")
+                self.assertEqual(urlopen.call_count,2)
+                sleep.assert_called_once_with(1.0)
+
     def test_fdroid_selection_supports_100_and_200(self):
         index={}
         for i in range(220):
