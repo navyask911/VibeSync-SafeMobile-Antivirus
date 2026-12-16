@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
 import com.vibesync.antivirus.core.engine.yara.YaraScanner as YaraXScanner
+import com.vibesync.antivirus.core.engine.yara.YaraXScanState
 import com.vibesync.antivirus.data.repository.ThreatIntelligenceRepository
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -74,6 +75,10 @@ class IndustryBenchmarkInstrumentedTest {
             // Capture full rule identifiers for debug benchmark coverage reporting.
             // This second invocation is instrumentation-only; production verdicts are unchanged.
             val yaraTelemetry = yaraTelemetryScanner.scanApk(apk, allowManifestOnly = true)
+            assertTrue(
+                "YARA-X must be available in the benchmark emulator: ${yaraTelemetry.reason}",
+                yaraTelemetry.state != YaraXScanState.DISABLED
+            )
             // Independently score the pinned 215-feature research model. This score
             // is never passed into PackageScanner's production verdict.
             val research = researchScanner.scanResearchCandidate(apk)
@@ -89,6 +94,7 @@ class IndustryBenchmarkInstrumentedTest {
                 .put("verdict", actualVerdict)
                 .put("duration_ms", result.durationMs)
                 .put("yara_state", yaraTelemetry.state.name)
+                .put("yara_reason", yaraTelemetry.reason ?: JSONObject.NULL)
                 .put("yara_rule_ids", yaraRuleIds)
                 .put("ml_scored", result.mlProbability != null)
                 .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
