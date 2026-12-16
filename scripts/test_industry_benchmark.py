@@ -108,8 +108,19 @@ class IndustryBenchmarkTests(unittest.TestCase):
                     selected=bench.shard_samples({"samples":plan},shard,label)
                     rows=[dict(**s,verdict="NO_MATCH",duration_ms=3) for s in selected]
                     bench.save(part/f"batch-{label}.json",{"samples":rows})
+                    group_rows=[]
+                    for sample in selected:
+                        group_rows.append({
+                            "sample_id":sample["sample_id"],
+                            "apk_group_sha256":"a"*64,
+                            "android_app_commit":"1"*40,
+                            "android_api_level":33,
+                            "android_status":"UNSCANNABLE",
+                            "android_vector":None,
+                            "android_reason":"LIMIT_EXCEEDED"
+                        })
                     (part/f"android-groups-{label}.jsonl").write_text(
-                        '{"test_fixture":true}\n', encoding="utf8")
+                        "".join(json.dumps(row)+"\n" for row in group_rows),encoding="utf8")
             bench.merge(params)
             self.assertEqual(len(list(params.results.glob("batch-*.json"))),20)
             a=types.SimpleNamespace(plan=params.plan,results=params.results,
