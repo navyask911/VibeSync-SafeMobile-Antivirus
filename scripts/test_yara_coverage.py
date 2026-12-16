@@ -81,7 +81,7 @@ class YaraCoverageTests(unittest.TestCase):
             results=root/"results"
             results.mkdir()
             rules=root/"rules.yar"
-            rules.write_text("rule RuleAlpha { condition: true }\\n",encoding="utf8")
+            rules.write_text("rule RuleAlpha { condition: true }\n",encoding="utf8")
             scan={"samples":[{
                 "sample_id":"fdroid-b0000","label":"benign",
                 "yara_state":"DISABLED","yara_rule_ids":[]
@@ -94,7 +94,7 @@ class YaraCoverageTests(unittest.TestCase):
                 "android_reason":None
             }
             (results/"android-groups-0-benign.jsonl").write_text(
-                json.dumps(feature)+"\\n",encoding="utf8")
+                json.dumps(feature)+"\n",encoding="utf8")
             with self.assertRaisesRegex(ValueError,"YARA-X runtime is disabled"):
                 yara_coverage.analyse(results,rules)
 
