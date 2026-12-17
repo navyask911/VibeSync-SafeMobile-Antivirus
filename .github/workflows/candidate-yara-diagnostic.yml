@@ -263,6 +263,7 @@ jobs:
             --plan build/candidate-yara-plan/plan.json \
             --shards build/candidate-yara-shards \
             --run-id "$GITHUB_RUN_ID" \
+            --source-plan-run-id "$BASELINE_RUN_ID" \
             --rules-source app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar \
             --output-json build/candidate-yara-coverage.json \
             --output-markdown build/CANDIDATE_YARA_DIAGNOSTIC.md
