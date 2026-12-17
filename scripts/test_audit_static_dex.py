@@ -46,7 +46,7 @@ class StaticDexAuditRunnerTests(unittest.TestCase):
             selected.append({"sample_id": sid, "label": label, "apk_url": url,
                              "apk_sha256": expected, "apk_group_sha256": actual,
                              "shard": str(index // 6), "android_status": "FEATURES"})
-            recovery.append({"sample_id": sid, "source_url": url, "expected_sha256": expected,
+            recovery.append({"sample_id": sid, "label": label, "source_url": url, "expected_sha256": expected,
                              "observed_sha256": expected, "byte_size": str(len(raw)),
                              "retrieved_at_utc": "2026-12-17T00:00:00Z", "http_status": "200",
                              "verification_result": "VERIFIED",
