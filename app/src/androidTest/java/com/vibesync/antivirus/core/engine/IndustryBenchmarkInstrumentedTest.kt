@@ -5,12 +5,18 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
+import com.vibesync.antivirus.core.engine.yara.ApkContentExtractor
+import com.vibesync.antivirus.core.engine.yara.ApkExtractionOutcome
 import com.vibesync.antivirus.core.engine.yara.YaraScanner as YaraXScanner
+import com.vibesync.antivirus.core.engine.yara.YaraXRuleMatch
+import com.vibesync.antivirus.core.engine.yara.YaraXScanResult
 import com.vibesync.antivirus.core.engine.yara.YaraXScanState
 import com.vibesync.antivirus.data.repository.ThreatIntelligenceRepository
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,6 +36,9 @@ class IndustryBenchmarkInstrumentedTest {
         val dir = File(ctx.filesDir, "industry-benchmark")
         val inputs = JSONObject(File(dir, "batch.json").readText()).getJSONArray("samples")
         assertTrue(inputs.length() in 10..20)
+        val ruleStrings = readPackagedRuleStrings(ctx)
+        assertTrue(ruleStrings.isNotEmpty())
+
         val scanner = PackageScanner(app, app.database.threatDao(), EncryptedHashStore(app),
             threatIntelligenceRepository = ThreatIntelligenceRepository(
                 app.database.malwareHashDao(), app.database.threatFeedSyncStateDao()),
@@ -72,11 +81,11 @@ class IndustryBenchmarkInstrumentedTest {
                 )
             )
             val result = scanner.scanFile(apk, persistAllAudit = false)
-            // Capture full rule identifiers for debug benchmark coverage reporting.
-            // This second invocation is instrumentation-only; production verdicts are unchanged.
+            // This independent YARA-X pass is instrumentation-only; its diagnostics never
+            // enter PackageScanner verdicts or production scan result objects.
             val yaraTelemetry = yaraTelemetryScanner.scanApk(apk, allowManifestOnly = true)
             assertTrue(
-                "YARA-X must be available in the benchmark emulator: ${yaraTelemetry.reason}",
+                "YARA-X must be available in the benchmark emulator: " + yaraTelemetry.reason,
                 yaraTelemetry.state != YaraXScanState.DISABLED
             )
             // Independently score the pinned 215-feature research model. This score
@@ -85,19 +94,34 @@ class IndustryBenchmarkInstrumentedTest {
             // Trust-list bypasses and missing hashes are unscanned, never counted as clean.
             val actualVerdict = if (!result.trustedByUser && result.sha256 == sha256)
                 result.verdict.name else "NOT_SCANNED"
+
             val yaraRuleIds = JSONArray()
             yaraTelemetry.matches.map { it.ruleIdentifier }.distinct().sorted()
                 .forEach { yaraRuleIds.put(it) }
-            outputs.put(JSONObject().put("sample_id", id)
-                .put("label", sample.getString("label"))
+            val yaraRuleMatches = encodeRuleMatches(yaraTelemetry, ruleStrings)
+            // Individual string probes are intentionally emitted only when the complete
+            // YARA-X pass returned NO_MATCH. They use the same bounded root manifest/DEX
+            // extraction scope as YaraScanner and never preserve component bytes.
+            val yaraStringPresence = if (yaraTelemetry.state == YaraXScanState.NO_MATCH) {
+                inspectStringPresence(apk, ruleStrings)
+            } else {
+                JSONObject()
+            }
+            val scanRecord = JSONObject()
+                .put("sample_id", id)
+                .put("label", label)
                 .put("sha256", sha256)
                 .put("verdict", actualVerdict)
                 .put("duration_ms", result.durationMs)
                 .put("yara_state", yaraTelemetry.state.name)
                 .put("yara_reason", yaraTelemetry.reason ?: JSONObject.NULL)
                 .put("yara_rule_ids", yaraRuleIds)
+                .put("yara_rule_matches", yaraRuleMatches)
+                .put("yara_string_presence", yaraStringPresence)
                 .put("ml_scored", result.mlProbability != null)
-                .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL))
+                .put("research_ml_probability", research?.probability?.toDouble() ?: JSONObject.NULL)
+            assertTelemetryPrivacy(scanRecord, apk, dir, ruleStrings)
+            outputs.put(scanRecord)
         }
         // Export the exact staged APK bytes before the runner's cleanup trap removes them.
         // This is debug-only static feature extraction; no APK is installed, executed or uploaded.
@@ -123,7 +147,7 @@ class IndustryBenchmarkInstrumentedTest {
                 assertTrue(record.isNull("android_vector"))
                 assertTrue(!record.isNull("android_reason"))
             }
-            val canonical = "base\t${sample.getString("sha256")}\n"
+            val canonical = "base\t" + sample.getString("sha256") + "\n"
             val expectedGroupHash = MessageDigest.getInstance("SHA-256")
                 .digest(canonical.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -141,5 +165,184 @@ class IndustryBenchmarkInstrumentedTest {
         File(dir, "android-groups.jsonl").writeBytes(androidOutput.toByteArray())
 
         File(dir, "batch-results.json").writeText(JSONObject().put("samples", outputs).toString())
+    }
+
+    /** Read the exact GZIP-packaged production source; no duplicated hard-coded rule list. */
+    private fun readPackagedRuleStrings(context: Context): Map<String, Map<String, String>> {
+        val source = GZIPInputStream(
+            context.assets.open("yara/safemobile_android_dex.yar.dat")
+        ).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val ruleRegex = Regex("""(?s)\brule\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{(.*?)\}""")
+        val patternRegex = Regex("""(?m)^\s*(\$\w+)\s*=\s*"([^"]+)"\s+ascii\s*$""")
+        val parsed = linkedMapOf<String, Map<String, String>>()
+        for (match in ruleRegex.findAll(source)) {
+            val ruleId = match.groupValues[1]
+            val body = match.groupValues[2]
+            check(body.contains("strings:") && body.contains("condition:")) {
+                "Rule source is missing a strings or condition section."
+            }
+            val stringsSection = body.substringAfter("strings:").substringBefore("condition:")
+            val patterns = linkedMapOf<String, String>()
+            for (pattern in patternRegex.findAll(stringsSection)) {
+                val patternId = pattern.groupValues[1]
+                check(patterns.put(patternId, pattern.groupValues[2]) == null) {
+                    "Duplicate YARA pattern identifier."
+                }
+            }
+            check(patterns.isNotEmpty()) { "A shipped YARA rule has no parsed ASCII indicators." }
+            check(parsed.put(ruleId, patterns.toSortedMap()) == null) {
+                "Duplicate YARA rule identifier."
+            }
+        }
+        check(parsed.isNotEmpty()) { "No shipped YARA rule strings could be read." }
+        return parsed.toSortedMap()
+    }
+
+    private fun encodeRuleMatches(
+        result: YaraXScanResult,
+        rules: Map<String, Map<String, String>>
+    ): JSONArray {
+        val output = JSONArray()
+        val ordered = result.matches.sortedWith(
+            compareBy<YaraXRuleMatch> { it.ruleIdentifier }.thenBy { it.componentName }
+        )
+        for (match in ordered) {
+            check(rules.containsKey(match.ruleIdentifier)) { "YARA returned an unknown rule identifier." }
+            check(isAllowedComponentName(match.componentName)) {
+                "YARA returned a component name outside the root manifest/DEX scan scope."
+            }
+            val patternIds = match.matchedPatterns.map { canonicalPatternId(it) }.distinct().sorted()
+            check(patternIds.isNotEmpty()) { "YARA match did not expose any matched pattern identifiers." }
+            check(patternIds.all { rules[match.ruleIdentifier]!!.containsKey(it) }) {
+                "YARA returned a pattern identifier not present in the shipped rule."
+            }
+            val encodedPatterns = JSONArray()
+            patternIds.forEach { encodedPatterns.put(it) }
+            output.put(JSONObject()
+                .put("rule_id", match.ruleIdentifier)
+                .put("component_name", match.componentName)
+                .put("matched_pattern_ids", encodedPatterns))
+        }
+        return output
+    }
+
+    private suspend fun inspectStringPresence(
+        apk: File,
+        rules: Map<String, Map<String, String>>
+    ): JSONObject {
+        val found = linkedMapOf<String, MutableMap<String, Boolean>>()
+        for ((ruleId, patterns) in rules) {
+            found[ruleId] = patterns.keys.associateWithTo(linkedMapOf()) { false }
+        }
+        val extraction = ApkContentExtractor().forEachComponent(
+            apk, allowManifestOnly = true
+        ) { component ->
+            check(isAllowedComponentName(component.entryName)) {
+                "The bounded APK extractor returned an unexpected component name."
+            }
+            for ((ruleId, patterns) in rules) {
+                val values = found[ruleId]!!
+                for ((patternId, literal) in patterns) {
+                    if (!values[patternId]!! && containsAscii(component.bytes, literal)) {
+                        values[patternId] = true
+                    }
+                }
+            }
+            true
+        }
+        check(extraction is ApkExtractionOutcome.Complete) {
+            "The diagnostic string-presence pass did not complete."
+        }
+        val result = JSONObject()
+        for ((ruleId, values) in found.toSortedMap()) {
+            val encoded = JSONObject()
+            for ((patternId, present) in values.toSortedMap()) {
+                encoded.put(patternId, present)
+            }
+            result.put(ruleId, encoded)
+        }
+        return result
+    }
+
+    /** Bounded exact ASCII search; component bytes are discarded after the callback. */
+    private fun containsAscii(haystack: ByteArray, value: String): Boolean {
+        val needle = value.toByteArray(StandardCharsets.US_ASCII)
+        if (needle.isEmpty() || needle.size > haystack.size) return false
+        outer@ for (start in 0..(haystack.size - needle.size)) {
+            if (haystack[start] != needle[0]) continue
+            for (offset in 1 until needle.size) {
+                if (haystack[start + offset] != needle[offset]) continue@outer
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun canonicalPatternId(identifier: String): String =
+        if (identifier.startsWith("$")) identifier else "\$" + identifier
+
+    private fun isAllowedComponentName(value: String): Boolean =
+        value == "AndroidManifest.xml" ||
+            Regex("""classes(?:[0-9]+)?\.dex""").matches(value)
+
+    private fun jsonKeys(value: JSONObject): Set<String> {
+        val result = mutableSetOf<String>()
+        val iterator = value.keys()
+        while (iterator.hasNext()) result += iterator.next()
+        return result
+    }
+
+    /** The debug export contains identifiers/counts only, never package or file/user data. */
+    private fun assertTelemetryPrivacy(
+        record: JSONObject,
+        apk: File,
+        directory: File,
+        rules: Map<String, Map<String, String>>
+    ) {
+        val forbiddenKeyFragments = listOf(
+            "package", "path", "bytes", "signer", "certificate", "user_data", "userdata"
+        )
+        for (key in jsonKeys(record)) {
+            assertTrue(
+                "Diagnostic output contains a forbidden data field.",
+                forbiddenKeyFragments.none { key.contains(it, ignoreCase = true) }
+            )
+        }
+        val ruleIds = record.getJSONArray("yara_rule_ids")
+        val matches = record.getJSONArray("yara_rule_matches")
+        val observedRuleIds = mutableSetOf<String>()
+        for (index in 0 until matches.length()) {
+            val item = matches.getJSONObject(index)
+            assertEquals(setOf("rule_id", "component_name", "matched_pattern_ids"), jsonKeys(item))
+            val ruleId = item.getString("rule_id")
+            assertTrue(rules.containsKey(ruleId))
+            observedRuleIds += ruleId
+            assertTrue(isAllowedComponentName(item.getString("component_name")))
+            val patterns = item.getJSONArray("matched_pattern_ids")
+            assertTrue(patterns.length() > 0)
+            for (patternIndex in 0 until patterns.length()) {
+                assertTrue(rules[ruleId]!!.containsKey(patterns.getString(patternIndex)))
+            }
+        }
+        val recordedRuleIds = (0 until ruleIds.length()).map { ruleIds.getString(it) }.toSet()
+        assertEquals(recordedRuleIds, observedRuleIds)
+
+        val presence = record.getJSONObject("yara_string_presence")
+        if (record.getString("yara_state") == YaraXScanState.NO_MATCH.name) {
+            assertEquals(rules.keys, jsonKeys(presence))
+            for ((ruleId, patterns) in rules) {
+                val values = presence.getJSONObject(ruleId)
+                assertEquals(patterns.keys, jsonKeys(values))
+                for (patternId in patterns.keys) {
+                    assertTrue(values.opt(patternId) is Boolean)
+                }
+            }
+        } else {
+            assertEquals(0, presence.length())
+        }
+        val encoded = record.toString()
+        assertTrue(!encoded.contains(apk.canonicalPath))
+        assertTrue(!encoded.contains(directory.canonicalPath))
+        assertTrue(!encoded.contains(apk.name))
     }
 }
