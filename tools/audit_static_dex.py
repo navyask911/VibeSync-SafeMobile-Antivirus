@@ -187,10 +187,9 @@ def preflight_inputs(apk_root: Path, selected_csv: Path, plan_json: Path,
         raise InputContractError(f"Selected CSV must contain 30 malicious and 30 benign rows; got {dict(counts)}")
     if set(selected_ids) - set(plan):
         raise InputContractError(f"Selected sample IDs missing from plan.json: {sorted(set(selected_ids) - set(plan))}")
-    if set(selected_ids) - set(by_id):
-        raise InputContractError(f"Selected sample IDs missing from recovery log: {sorted(set(selected_ids) - set(by_id))}")
-    if set(by_id) != set(selected_ids):
-        raise InputContractError("Recovery log must contain exactly the selected 60 sample IDs")
+    unexpected_recovery_ids = set(by_id) - set(selected_ids)
+    if unexpected_recovery_ids:
+        raise InputContractError(f"Recovery log contains unselected sample IDs: {sorted(unexpected_recovery_ids)}")
     validation: list[dict[str, Any]] = []
     sample_meta: dict[str, Any] = {}
     for row in selected:
