@@ -239,6 +239,8 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
         const val RULE_NAMESPACE = "safemobile_android_dex_candidate"
         const val SCAN_TIMEOUT_SECONDS = 30
         const val MAX_MATCHES_PER_PATTERN = 32
+        const val MAX_REPORTED_MATCH_LOCATIONS_PER_PATTERN = 8
+        const val MAX_MATCH_LENGTH_BYTES = 4096
         val EXPECTED_RULE_IDS = setOf(
             "Takopii_Overlay_Banker_DEX",
             "Takopii_RAT_Composite_DEX",
