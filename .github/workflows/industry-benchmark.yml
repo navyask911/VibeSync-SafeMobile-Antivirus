@@ -1,4 +1,4 @@
-name: Industry Benchmark (100-300 real APKs)
+name: Industry Benchmark (200-400 real APKs)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       fdroid_target:
         description: "F-Droid benign APK count (malware candidates remain 100)"
         type: choice
-        options: ["100", "200"]
+        options: ["100", "200", "300"]
         default: "200"
         required: true
   schedule:
