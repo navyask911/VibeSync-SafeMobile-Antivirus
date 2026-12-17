@@ -127,18 +127,28 @@ class YaraCoverageTests(unittest.TestCase):
 
             diagnostics = report["pattern_diagnostics"]
             self.assertEqual(diagnostics["no_match_sample_count"], 2)
+            self.assertEqual(diagnostics["complete_scan_sample_count"], 5)
             alpha = diagnostics["per_rule"]["RuleAlpha"]
-            self.assertEqual(alpha["strings"]["$alpha"]["benign_present_count"], 1)
+            self.assertEqual(alpha["complete_scan_samples"], 3)
+            self.assertEqual(alpha["unknown_due_to_other_rule_match_samples"], 2)
+            self.assertEqual(alpha["strings"]["$alpha"]["benign_present_count"], 2)
             self.assertEqual(alpha["strings"]["$alpha"]["malicious_absent_count"], 1)
+            self.assertEqual(alpha["strings"]["$alpha"]["benign_present_sample_ids"],
+                             ["fdroid-b0000", "fdroid-b0001"])
             self.assertEqual(alpha["strings"]["$beta"]["malicious_present_sample_ids"],
                              ["malware-m0001"])
             self.assertEqual(
                 alpha["malicious_partial_indicator_samples"][0]["sample_id"],
                 "malware-m0001"
             )
+            beta = diagnostics["per_rule"]["RuleBeta"]
+            self.assertEqual(beta["complete_scan_samples"], 4)
+            self.assertEqual(beta["unknown_due_to_other_rule_match_samples"], 1)
+            self.assertEqual(beta["strings"]["$gamma"]["benign_present_sample_ids"],
+                             ["fdroid-b0002"])
             self.assertEqual(
-                diagnostics["no_match_samples_by_label_and_android_status"]["benign"]["FEATURES"],
-                1
+                diagnostics["complete_samples_by_label_and_android_status"]["benign"]["FEATURES"],
+                2
             )
 
             json_path = root / "coverage.json"
