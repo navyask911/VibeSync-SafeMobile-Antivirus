@@ -110,5 +110,44 @@ class StaticDexAuditRunnerTests(unittest.TestCase):
             self.assertEqual(len(failure_rows), 1)
             self.assertEqual(failure_rows[0]["status"], "INPUT_HASH_MISMATCH")
 
+    def test_limit_exceeded_is_written_as_incomplete_and_excluded(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            apk_root, selected_path, plan_path, recovery_path = self._make_inputs(root, mismatch=False)
+            selected = list(csv.DictReader(selected_path.open(encoding="utf-8")))
+            recovery = list(csv.DictReader(recovery_path.open(encoding="utf-8")))
+            plan_payload = json.loads(plan_path.read_text(encoding="utf-8"))
+            plan_by_id = {row["sample_id"]: row for row in plan_payload["samples"]}
+            recovery_by_id = {row["sample_id"]: row for row in recovery}
+            for row in selected:
+                sid, label = row["sample_id"], row["label"]
+                target = apk_root / "apks" / label / f"{sid}.apk"
+                with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_STORED) as archive:
+                    archive.writestr("classes.dex", b"0123456789")
+                actual = digest(target.read_bytes())
+                row["apk_sha256"] = actual
+                plan_by_id[sid]["sha256"] = actual
+                recovery_by_id[sid]["expected_sha256"] = actual
+                recovery_by_id[sid]["observed_sha256"] = actual
+                recovery_by_id[sid]["byte_size"] = str(target.stat().st_size)
+            for path, rows in ((selected_path, selected), (recovery_path, recovery)):
+                with path.open("w", newline="", encoding="utf-8") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+                    writer.writeheader()
+                    writer.writerows(rows)
+            plan_path.write_text(json.dumps(plan_payload), encoding="utf-8")
+            limits = audit.AuditLimits(max_dex_entry_bytes=5)
+            with patch.object(audit, "_installed_version", return_value="4.1.4"):
+                code, output = audit.run_audit(apk_root, selected_path, plan_path,
+                                               recovery_path, root / "output", limits)
+            self.assertEqual(code, 1)
+            samples = [json.loads(x) for x in (output / "per_sample_audit.jsonl").read_text().splitlines()]
+            self.assertEqual(len(samples), 60)
+            self.assertTrue(all(item["status"] == "AUDIT_LIMIT_EXCEEDED" for item in samples))
+            failures = list(csv.DictReader((output / "audit_failures.csv").open(encoding="utf-8")))
+            self.assertEqual(len(failures), 60)
+            self.assertEqual(failures[0]["error_code"], "max_dex_entry_bytes")
+
 if __name__ == "__main__":
     unittest.main()
