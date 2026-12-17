@@ -159,9 +159,15 @@ def preflight_inputs(apk_root: Path, selected_csv: Path, plan_json: Path,
                      recovery_log: Path, limits: AuditLimits = DEFAULT_LIMITS
                      ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Validate the full 30+30 cohort before starting any parser process."""
-    apk_root = apk_root.resolve()
-    if not apk_root.is_dir() or apk_root.is_symlink():
-        raise InputContractError("apk-root must be an existing, non-symlink directory")
+    raw_root = Path(apk_root)
+    if raw_root.is_symlink():
+        raise InputContractError("apk-root must not be a symlink")
+    apk_root = raw_root.resolve()
+    if not apk_root.is_dir():
+        raise InputContractError("apk-root must be an existing directory")
+    samples_root = apk_root if apk_root.name.lower() == "apks" else apk_root / "apks"
+    if not samples_root.is_dir():
+        raise InputContractError("apk-root must contain apks/malicious and apks/benign, or be the apks directory itself")
     selected = _load_csv(selected_csv)
     recovery = _load_csv(recovery_log, RECOVERY_FIELDS)
     plan = _load_plan(plan_json)
@@ -244,7 +250,7 @@ def preflight_inputs(apk_root: Path, selected_csv: Path, plan_json: Path,
             if rel.as_posix() not in (canonical.as_posix(), f"{label}/{sid}.apk"):
                 errors.append("FILENAME_OR_CLASS_DIRECTORY_MISMATCH")
                 status = "INPUT_UNAVAILABLE"
-            path = apk_root / canonical
+            path = samples_root / label / f"{sid}.apk"
         if not path.is_file() or path.is_symlink():
             errors.append("APK_FILE_MISSING_OR_SYMLINK")
             status = "INPUT_UNAVAILABLE"
