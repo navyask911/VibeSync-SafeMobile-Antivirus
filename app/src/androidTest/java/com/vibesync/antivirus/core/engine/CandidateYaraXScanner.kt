@@ -135,7 +135,7 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
 
     private fun parseRulePatterns(source: String): Map<String, Set<String>> {
         val ruleRegex = Regex("""(?s)\brule\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{(.*?)\}""")
-        val patternRegex = Regex("""(?m)^\s*(${'$'}\w+)\s*=\s*"([^"\r\n]+)"\s+ascii(?:\s+nocase)?\s*$""")
+        val patternRegex = Regex("""(?m)^\\s*(\\$\\w+)\\s*=\\s*\"([^\"\\r\\n]+)\"\\s+ascii(?:\\s+nocase)?\\s*$""")
         val parsed = linkedMapOf<String, Set<String>>()
         for (match in ruleRegex.findAll(source)) {
             val ruleId = match.groupValues[1]
