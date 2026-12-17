@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 200 real APK files are staged by ADB in /data/local/tmp. The runner then
+# Up to 400 real APK files are staged by ADB in /data/local/tmp. The runner then
 # copies SHA-256-verified bytes into debug-app-private files via adb run-as,
 # keeping production permissions and application assets unchanged.
 set -euo pipefail
@@ -25,7 +25,7 @@ adb shell mkdir -p "$handoff"
 adb shell run-as "$app_id" mkdir -p "$private"
 # App-private write/read preflight with exact bytes.
 probe="$(mktemp)"
-printf 'SafeMobile 200-APK private-app handoff\n' > "$probe"
+printf 'SafeMobile bounded APK private-app handoff\n' > "$probe"
 adb shell -T "run-as $app_id sh -c 'cat > $private/permission-probe.txt'" < "$probe"
 adb exec-out run-as "$app_id" cat "$private/permission-probe.txt" | cmp - "$probe"
 rm -f "$probe"
@@ -58,7 +58,7 @@ stage_as_app_uid() {
 adb shell svc wifi disable || true
 adb shell svc data disable || true
 
-# Each matrix job evaluates exactly 20 APKs across two disjoint 10-APK
+# Each matrix job evaluates up to 40 APKs across two class-specific
 # batches, and never processes any other matrix shard's APKs.
 : "${BENCHMARK_SHARD:?BENCHMARK_SHARD must be set from the GitHub Actions matrix}"
 [[ "$BENCHMARK_SHARD" =~ ^([0-9])$ ]] || {

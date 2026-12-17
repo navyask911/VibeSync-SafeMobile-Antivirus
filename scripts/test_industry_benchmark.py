@@ -56,9 +56,9 @@ class IndustryBenchmarkTests(unittest.TestCase):
                 self.assertEqual(urlopen.call_count,2)
                 sleep.assert_called_once_with(1.0)
 
-    def test_fdroid_selection_supports_100_and_200(self):
+    def test_fdroid_selection_supports_100_200_and_300(self):
         index={}
-        for i in range(220):
+        for i in range(320):
             package=f"org.example.app{i:03d}"
             index[package]=[{
                 "hash":f"{i+1:064x}",
@@ -68,11 +68,14 @@ class IndustryBenchmarkTests(unittest.TestCase):
             }]
         hundred=bench.select_fdroid_candidates(index,100)
         two_hundred=bench.select_fdroid_candidates(index,200)
+        three_hundred=bench.select_fdroid_candidates(index,300)
         self.assertEqual(len(hundred),100)
         self.assertEqual(len(two_hundred),200)
+        self.assertEqual(len(three_hundred),300)
+        self.assertEqual(three_hundred[:200],two_hundred)
         self.assertEqual(two_hundred[:100],hundred)
-        self.assertTrue(all(x["url"].startswith("https://f-droid.org/repo/") for x in two_hundred))
-        with self.assertRaisesRegex(ValueError,"100 or 200"):
+        self.assertTrue(all(x["url"].startswith("https://f-droid.org/repo/") for x in three_hundred))
+        with self.assertRaisesRegex(ValueError,"100, 200 or 300"):
             bench.select_fdroid_candidates(index,150)
 
     def test_missing_device_scans_cannot_generate_metrics(self):
@@ -110,21 +113,21 @@ class IndustryBenchmarkTests(unittest.TestCase):
             self.assertIn("MEASURED",a.output_markdown.read_text())
 
 
-    def test_ten_matrix_shards_partition_200_benign_and_100_malicious(self):
+    def test_ten_matrix_shards_partition_300_benign_and_100_malicious(self):
         samples=[]
         samples.extend(dict(sample_id=f"fdroid-b{i:04d}",label="benign",sha256=f"{i+1:064x}")
-            for i in range(200))
+            for i in range(300))
         samples.extend(dict(sample_id=f"malware-m{i:04d}",label="malicious",sha256=f"{i+1001:064x}")
             for i in range(100))
         plan={"samples":samples}
         self.assertEqual("fdroid-b0000", samples[0]["sample_id"])
-        self.assertEqual("malware-m0000", samples[200]["sample_id"])
+        self.assertEqual("malware-m0000", samples[300]["sample_id"])
         self.assertGreaterEqual(len(samples[0]["sample_id"]), 8)
         seen=set()
         for shard in range(10):
             benign=bench.shard_samples(plan,shard,"benign")
             malicious=bench.shard_samples(plan,shard,"malicious")
-            self.assertEqual(len(benign),20)
+            self.assertEqual(len(benign),30)
             self.assertEqual(len(malicious),10)
             self.assertFalse(set(x["sample_id"] for x in benign+malicious)&seen)
             seen.update(x["sample_id"] for x in benign+malicious)
@@ -137,7 +140,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
             root=Path(tmp);shards=root/"shards";shards.mkdir()
             plan=[]
             plan.extend(dict(sample_id=f"fdroid-b{i:04d}",label="benign",sha256=f"{i+1:064x}")
-                for i in range(200))
+                for i in range(300))
             plan.extend(dict(sample_id=f"malware-m{i:04d}",label="malicious",sha256=f"{i+1001:064x}")
                 for i in range(100))
             bench.save(root/"plan.json",{"samples":plan,"provenance":{"commit":"synthetic-tests"}})
@@ -170,7 +173,7 @@ class IndustryBenchmarkTests(unittest.TestCase):
             bench.summarize(a)
             metrics=json.loads(a.output_json.read_text())
             self.assertEqual(metrics["status"],"MEASURED")
-            self.assertEqual(metrics["total_apps"],300)
+            self.assertEqual(metrics["total_apps"],400)
             self.assertEqual(metrics["mean_latency_ms"],3.0)
             # The new four-file layout is accepted, but unknown files remain fatal.
             extra=shards/"industry-benchmark-shard-9-12345"/"unexpected.txt"

@@ -35,7 +35,7 @@ class IndustryBenchmarkInstrumentedTest {
         // Never rely on the emulator's scoped external-storage permissions.
         val dir = File(ctx.filesDir, "industry-benchmark")
         val inputs = JSONObject(File(dir, "batch.json").readText()).getJSONArray("samples")
-        assertTrue(inputs.length() in 10..20)
+        assertTrue(inputs.length() in 10..30)
         val ruleStrings = readPackagedRuleStrings(ctx)
         assertTrue(ruleStrings.isNotEmpty())
 
