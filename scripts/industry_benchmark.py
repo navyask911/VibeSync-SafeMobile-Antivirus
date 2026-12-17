@@ -58,8 +58,8 @@ def fetch(url,limit):
     return raw
 
 def select_fdroid_candidates(index, target):
-    if target not in (100,200):
-        bad("F-Droid benign target must be 100 or 200")
+    if target not in (100,200,300):
+        bad("F-Droid benign target must be 100, 200 or 300")
     if not isinstance(index,dict):
         bad("F-Droid index format unexpected")
     benign=[]
@@ -156,7 +156,7 @@ def stage(a):
             bad("Require --offset or the paired --shard and --label arguments")
         selected=plan["samples"][a.offset:a.offset+10]
         description=f"offset {a.offset}"
-    if not selected or len(selected)>20: bad("Incomplete or oversized batch")
+    if not selected or len(selected)>30: bad("Incomplete or oversized batch (maximum 30 samples)")
     shutil.rmtree(a.root,ignore_errors=True);a.root.mkdir(parents=True)
     for s in selected:
         if s.get("provider")=="github-malware-samples":
@@ -311,7 +311,7 @@ def summarize(a):
 
 def main():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest="mode",required=True)
-    q=sub.add_parser("prepare");q.add_argument("--plan",type=Path,required=True);q.add_argument("--malware-manifest",type=Path,required=True);q.add_argument("--fdroid-target",type=int,choices=(100,200),default=100)
+    q=sub.add_parser("prepare");q.add_argument("--plan",type=Path,required=True);q.add_argument("--malware-manifest",type=Path,required=True);q.add_argument("--fdroid-target",type=int,choices=(100,200,300),default=100)
     q=sub.add_parser("stage");q.add_argument("--plan",type=Path,required=True);q.add_argument("--root",type=Path,required=True);q.add_argument("--offset",type=int);q.add_argument("--shard",type=int);q.add_argument("--label",choices=("benign","malicious"))
     q=sub.add_parser("merge");q.add_argument("--plan",type=Path,required=True);q.add_argument("--shards",type=Path,required=True);q.add_argument("--results",type=Path,required=True);q.add_argument("--run-id",required=True)
     q=sub.add_parser("summarize");q.add_argument("--plan",type=Path,required=True);q.add_argument("--results",type=Path,required=True)
