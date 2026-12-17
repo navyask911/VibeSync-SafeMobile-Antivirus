@@ -85,15 +85,19 @@ for label in benign malicious; do
     exit 1
   fi
   adb exec-out run-as "$app_id" cat "$private/batch-results.json" > "$root/results/batch-$label.json"
+  # Candidate telemetry is sample-ID/component/rule/pattern-ID metadata only.
+  adb exec-out run-as "$app_id" cat "$private/candidate-yara-results.json" > "$root/results/candidate-yara-$label.json"
   # Keep the feature-only JSONL for reference parity; APKs remain private and are never uploaded.
   adb exec-out run-as "$app_id" cat "$private/android-groups.jsonl" > "$root/results/android-groups-$label.jsonl"
   test -s "$root/results/android-groups-$label.jsonl"
-  python3 - "$root/plan.json" "$root/results/batch-$label.json" "$label" "$BENCHMARK_SHARD" <<'PY'
+  test -s "$root/results/candidate-yara-$label.json"
+  python3 - "$root/plan.json" "$root/results/batch-$label.json" "$root/results/candidate-yara-$label.json" "$label" "$BENCHMARK_SHARD" <<'PY'
 import json,sys
 from pathlib import Path
 plan=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 rows=json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")).get("samples")
-label,shard=sys.argv[3],int(sys.argv[4])
+candidate=json.loads(Path(sys.argv[3]).read_text(encoding="utf-8")).get("samples")
+label,shard=sys.argv[4],int(sys.argv[5])
 prefix="fdroid-b" if label=="benign" else "malware-m"
 ordered=[x for x in plan["samples"] if x.get("label")==label]
 assert len(ordered)>=10 and len(ordered)%10==0, "Invalid per-label plan size"
@@ -105,7 +109,26 @@ assert all(isinstance(x,dict) and x.get("sha256") and
            x.get("verdict") in ("THREAT","SUSPICIOUS","NO_MATCH","NOT_SCANNED") and
            isinstance(x.get("duration_ms"),(int,float)) and x["duration_ms"]>=0
            for x in rows), "Invalid on-device scan records"
-print(f"Verified 10 on-device {label} scans in shard {shard}",flush=True)
+assert isinstance(candidate,list) and len(candidate)==per_shard, "Incomplete candidate YARA telemetry"
+assert [r.get("sample_id") for r in candidate]==expected, "Candidate telemetry sample order mismatch"
+allowed_rules={"Takopii_Overlay_Banker_DEX","Takopii_RAT_Composite_DEX",
+               "Takopii_DCL_Reflection_Indicator","Takopii_Dropper_Config_DEX"}
+for row in candidate:
+    assert set(row)=={"sample_id","label","android_status","candidate_yara_state","candidate_yara_rule_matches"}
+    assert row["label"]==label and row["android_status"] in ("FEATURES","UNSCANNABLE")
+    assert row["candidate_yara_state"] in ("MATCHES","NO_MATCH")
+    matches=row["candidate_yara_rule_matches"]
+    assert isinstance(matches,list)
+    assert (row["candidate_yara_state"]=="MATCHES")==bool(matches)
+    for match in matches:
+        assert set(match)=={"rule_id","component_name","matched_pattern_ids"}
+        assert match["rule_id"] in allowed_rules
+        assert match["component_name"]=="AndroidManifest.xml" or (
+            isinstance(match["component_name"],str) and
+            __import__("re").fullmatch(r"classes(?:[0-9]+)?\\.dex",match["component_name"]))
+        assert isinstance(match["matched_pattern_ids"],list) and match["matched_pattern_ids"]
+        assert all(isinstance(x,str) and x.startswith("$") for x in match["matched_pattern_ids"])
+print(f"Verified 10 on-device {label} scans and candidate YARA telemetry in shard {shard}",flush=True)
 PY
   rm -rf "$root/corpus"
   adb shell rm -rf "$handoff"
