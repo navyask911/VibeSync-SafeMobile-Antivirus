@@ -219,20 +219,43 @@ class IndustryBenchmarkInstrumentedTest {
         for (match in result.matches) {
             assertTrue(rules.containsKey(match.ruleId))
             assertTrue(isAllowedComponentName(match.componentName))
-            assertTrue(match.matchedPatternIds.isNotEmpty())
-            assertTrue(match.matchedPatternIds.all { it in rules[match.ruleId].orEmpty() })
+            assertTrue(match.matchedPatterns.isNotEmpty())
+            val encodedPatterns = JSONArray()
+            for (pattern in match.matchedPatterns) {
+                assertTrue(pattern.patternId in rules[match.ruleId].orEmpty())
+                assertTrue(pattern.matchCount in 1..32)
+                assertTrue(pattern.locations.isNotEmpty())
+                assertTrue(pattern.locations.size <= 8)
+                assertTrue(pattern.locations.size <= pattern.matchCount)
+                val locations = JSONArray()
+                for (location in pattern.locations) {
+                    assertTrue(location.offset >= 0)
+                    assertTrue(location.length in 1..4096)
+                    locations.put(
+                        JSONObject()
+                            .put("offset", location.offset)
+                            .put("length", location.length)
+                    )
+                }
+                encodedPatterns.put(
+                    JSONObject()
+                        .put("pattern_id", pattern.patternId)
+                        .put("match_count", pattern.matchCount)
+                        .put("locations", locations)
+                )
+            }
             encoded.put(
                 JSONObject()
                     .put("rule_id", match.ruleId)
                     .put("component_name", match.componentName)
-                    .put("matched_pattern_ids", JSONArray(match.matchedPatternIds))
+                    .put("matched_patterns", encodedPatterns)
             )
         }
         assertEquals(result.state == "MATCHES", encoded.length() > 0)
         return encoded
     }
 
-    /** Candidate output is restricted to sample IDs, label/status, rule IDs, component names and pattern IDs. */
+    /** Candidate output is restricted to sample IDs, rule/component IDs and bounded matched-pattern locations. */
     private fun assertCandidateTelemetryPrivacy(
         record: JSONObject,
         expectedSha256: String,
@@ -255,15 +278,32 @@ class IndustryBenchmarkInstrumentedTest {
         val observedRules = mutableSetOf<String>()
         for (index in 0 until matches.length()) {
             val match = matches.getJSONObject(index)
-            assertEquals(setOf("rule_id", "component_name", "matched_pattern_ids"), jsonKeys(match))
+            assertEquals(setOf("rule_id", "component_name", "matched_patterns"), jsonKeys(match))
             val ruleId = match.getString("rule_id")
             assertTrue(rules.containsKey(ruleId))
             observedRules += ruleId
             assertTrue(isAllowedComponentName(match.getString("component_name")))
-            val patterns = match.getJSONArray("matched_pattern_ids")
+            val patterns = match.getJSONArray("matched_patterns")
             assertTrue(patterns.length() > 0)
             for (patternIndex in 0 until patterns.length()) {
-                assertTrue(rules[ruleId]!!.contains(patterns.getString(patternIndex)))
+                val pattern = patterns.getJSONObject(patternIndex)
+                assertEquals(setOf("pattern_id", "match_count", "locations"), jsonKeys(pattern))
+                val patternId = pattern.getString("pattern_id")
+                assertTrue(rules[ruleId]!!.contains(patternId))
+                val matchCount = pattern.getInt("match_count")
+                assertTrue(matchCount in 1..32)
+                val locations = pattern.getJSONArray("locations")
+                assertTrue(locations.length() in 1..8)
+                assertTrue(locations.length() <= matchCount)
+                for (locationIndex in 0 until locations.length()) {
+                    val location = locations.getJSONObject(locationIndex)
+                    assertEquals(setOf("offset", "length"), jsonKeys(location))
+                    val offset = location.getInt("offset")
+                    val length = location.getInt("length")
+                    assertTrue(offset in 0 until (64 * 1024 * 1024))
+                    assertTrue(length in 1..4096)
+                    assertTrue(offset <= (64 * 1024 * 1024) - length)
+                }
             }
         }
         assertEquals(record.getString("candidate_yara_state") == "MATCHES", matches.length() > 0)
