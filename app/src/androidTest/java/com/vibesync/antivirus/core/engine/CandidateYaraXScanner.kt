@@ -168,23 +168,27 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
                             for (matchIndex in 0 until rawMatches.length()) {
                                 val occurrence = rawMatches.optJSONObject(matchIndex)
                                     ?: error("Candidate YARA-X returned a malformed pattern occurrence.")
-                                val range = occurrence.optJSONObject("range")
-                                    ?: error("Candidate YARA-X occurrence omitted its range.")
-                                val start = range.optLong("start", -1L)
-                                val end = range.optLong("end", -1L)
-                                check(start >= 0L && end > start && end <= componentSize.toLong()) {
-                                    "Candidate YARA-X returned an out-of-bounds match range."
+                                // yarax_android emits offset/length directly and also
+                                // serializes matched bytes as data/data_str. Never read or
+                                // propagate those byte fields into candidate telemetry.
+                                val offset = occurrence.optLong("offset", -1L)
+                                val length = occurrence.optLong("length", -1L)
+                                check(
+                                    offset >= 0L &&
+                                        length > 0L &&
+                                        offset <= componentSize.toLong() - length
+                                ) {
+                                    "Candidate YARA-X returned an out-of-bounds match location."
                                 }
-                                val length = end - start
                                 check(length <= MAX_MATCH_LENGTH_BYTES.toLong()) {
-                                    "Candidate YARA-X returned an oversized match range."
+                                    "Candidate YARA-X returned an oversized match length."
                                 }
                                 // Validate every occurrence but emit at most eight
                                 // offset/length pairs per matched pattern.
                                 if (matchIndex < MAX_REPORTED_MATCH_LOCATIONS_PER_PATTERN) {
                                     add(
                                         CandidateYaraMatchLocation(
-                                            offset = start.toInt(),
+                                            offset = offset.toInt(),
                                             length = length.toInt()
                                         )
                                     )
