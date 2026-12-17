@@ -206,6 +206,24 @@ def preflight_inputs(apk_root: Path, selected_csv: Path, plan_json: Path,
             status = "INPUT_UNAVAILABLE"
         plan_row = plan[sid]
         log_row = by_id[sid]
+        plan_label = _field(plan_row, "label").lower()
+        if plan_label != label:
+            errors.append("SELECTED_PLAN_LABEL_MISMATCH")
+            status = "INPUT_UNAVAILABLE"
+        if _field(row, "android_status").upper() != "FEATURES":
+            errors.append("SELECTED_SAMPLE_NOT_FEATURES")
+            status = "INPUT_UNAVAILABLE"
+        group_sha = _field(row, "apk_group_sha256").lower()
+        if not SHA256_RE.fullmatch(group_sha):
+            errors.append("INVALID_APK_GROUP_SHA256")
+            status = "INPUT_UNAVAILABLE"
+        try:
+            shard_number = int(_field(row, "shard"))
+            if shard_number not in range(10):
+                raise ValueError
+        except ValueError:
+            errors.append("INVALID_SHARD_NUMBER")
+            status = "INPUT_UNAVAILABLE"
         expected = _field(plan_row, "sha256", "apk_sha256").lower()
         selected_expected = _field(row, "apk_sha256", "expected_sha256", "sha256").lower()
         url = _field(plan_row, "url", "apk_url", "download_url")
