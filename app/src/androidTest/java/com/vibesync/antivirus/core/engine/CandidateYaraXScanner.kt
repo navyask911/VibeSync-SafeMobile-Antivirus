@@ -150,7 +150,7 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
                         val rawId = pattern.optString("identifier")
                             .takeIf(String::isNotBlank)
                             ?: error("Candidate YARA-X returned an unnamed pattern.")
-                        val patternId = if (rawId.startsWith("$")) rawId else "\\$" + rawId
+                        val patternId = if (rawId.startsWith("$")) rawId else "\$" + rawId
                         check(patternId in declaredPatterns) {
                             "Candidate YARA-X returned a pattern outside the candidate rule source."
                         }
