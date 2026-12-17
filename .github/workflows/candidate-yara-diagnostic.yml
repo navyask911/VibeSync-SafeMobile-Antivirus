@@ -1,0 +1,265 @@
+name: Candidate YARA-X Diagnostic Replay
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_run_id:
+        description: "Completed benchmark run containing the immutable APK plan"
+        type: string
+        required: true
+        default: "50075222629"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/candidate-yara-diagnostic.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: candidate-yara-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Retrieve pinned plan and build instrumentation APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BASELINE_RUN_ID: ${{ github.event.inputs.baseline_run_id || '50075222629' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Rust and cargo-ndk for x86_64 YARA-X
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-linux-android
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          NDK_VERSION="28.2.13676358"
+          NDK_DIR="$SDK_ROOT/ndk/$NDK_VERSION"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          if [[ ! -d "$NDK_DIR" ]]; then
+            "$SDKMANAGER" --install "ndk;$NDK_VERSION"
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
+          cargo ndk --version
+
+      - name: Download immutable 300-APK plan from the source benchmark run
+        uses: actions/download-artifact@v4
+        with:
+          name: industry-benchmark-plan-${{ env.BASELINE_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.BASELINE_RUN_ID }}
+          path: ${{ runner.temp }}/candidate-yara
+
+      - name: Verify exact pinned corpus and plan provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/candidate-yara/plan.json" "$BASELINE_RUN_ID" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          plan=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          rows=plan.get("samples")
+          assert isinstance(rows,list) and len(rows)==300, "Expected the original 300-sample plan"
+          benign=[x for x in rows if x.get("label")=="benign"]
+          malicious=[x for x in rows if x.get("label")=="malicious"]
+          assert len(benign)==200 and len(malicious)==100, "Pinned plan must be 200 + 100"
+          assert len({x.get("sample_id") for x in rows})==300, "Duplicate sample IDs in plan"
+          assert all(re.fullmatch(r"(?:fdroid-b|malware-m)[0-9]{4}",str(x.get("sample_id",""))) for x in rows)
+          assert all(re.fullmatch(r"[a-f0-9]{64}",str(x.get("sha256",""))) for x in rows)
+          assert all(str(x.get("url","")).startswith("https://") for x in rows)
+          assert plan.get("provenance",{}).get("fdroid_benign_target")==200
+          print(f"Verified immutable benchmark plan from run {sys.argv[2]}: 200 benign + 100 malicious.")
+          print("Only plan metadata is retained; APK files are re-downloaded, SHA-256 verified and deleted in each emulator job.")
+          PY
+
+      - name: Build offline Debug app and instrumentation APK with x86_64 YARA-X
+        run: ./gradlew --no-daemon --max-workers=2 -PyaraxAndroidAbis=x86_64 assembleOfflineDebug assembleOfflineDebugAndroidTest
+
+      - name: Verify x86_64 YARA-X JNI is packaged in the Debug APK
+        run: |
+          python3 scripts/check_yarax_packaging.py \
+            --abis x86_64 \
+            --artifacts app/build/outputs/apk/offline/debug/app-offline-debug.apk
+
+      - name: Stage immutable plan and APKs for matrix jobs
+        run: |
+          set -euo pipefail
+          root="build/candidate-yara-inputs"
+          mkdir -p "$root"
+          cp "$RUNNER_TEMP/candidate-yara/plan.json" "$root/plan.json"
+          cp app/build/outputs/apk/offline/debug/app-offline-debug.apk "$root/app-offline-debug.apk"
+          test_apk="$(find app/build/outputs/apk/androidTest -name '*androidTest.apk' -print -quit)"
+          test -s "$test_apk"
+          cp "$test_apk" "$root/app-offline-debug-androidTest.apk"
+          test -s "$root/plan.json"
+
+      - name: Upload only immutable plan metadata and test APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-yara-inputs-${{ github.run_id }}
+          path: build/candidate-yara-inputs/
+          if-no-files-found: error
+          retention-days: 1
+
+  scan:
+    name: Candidate YARA diagnostic shard ${{ matrix.shard }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - name: Checkout scanner harness
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Download immutable plan and built test APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-yara-inputs-${{ github.run_id }}
+          path: build/candidate-yara-inputs
+
+      - name: Restore benchmark inputs into ephemeral runner paths
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/industry"
+          cp build/candidate-yara-inputs/plan.json "$RUNNER_TEMP/industry/plan.json"
+          mkdir -p app/build/outputs/apk/offline/debug app/build/outputs/apk/androidTest
+          cp build/candidate-yara-inputs/app-offline-debug.apk app/build/outputs/apk/offline/debug/app-offline-debug.apk
+          cp build/candidate-yara-inputs/app-offline-debug-androidTest.apk app/build/outputs/apk/androidTest/app-offline-debug-androidTest.apk
+
+      - name: Configure KVM access or enable emulator TCG fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=0666", OPTIONS+="static_node=kvm"' |
+              sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm ||
+              echo "::warning::Could not refresh KVM udev permissions."
+          fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is accessible."
+          else
+            echo "::warning::KVM unavailable; enabling supported TCG fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run exact-plan candidate scans on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          BENCHMARK_SHARD: ${{ matrix.shard }}
+        with:
+          api-level: 33
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: true
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          disable-spellchecker: true
+          disable-linux-hw-accel: auto
+          ram-size: 3072M
+          heap-size: 384M
+          cores: 2
+          script: bash scripts/run_industry_benchmark.sh
+
+      - name: Upload candidate telemetry only (no APKs, hashes or feature vectors)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-yara-shard-${{ matrix.shard }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/industry/results/candidate-yara-benign.json
+            ${{ runner.temp }}/industry/results/candidate-yara-malicious.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove temporary APKs and private handoff files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/industry/corpus" "$RUNNER_TEMP/industry/verified-malware"
+          adb shell rm -rf /data/local/tmp/industry-benchmark || true
+          adb shell run-as com.vibesync.antivirus.debug rm -rf /data/user/0/com.vibesync.antivirus.debug/files/industry-benchmark || true
+
+  aggregate:
+    name: Verify ten candidate shards and publish diagnostic artifact
+    needs: [prepare, scan]
+    if: ${{ success() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout diagnostic aggregator
+        uses: actions/checkout@v4
+
+      - name: Download the exact pinned plan
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-yara-inputs-${{ github.run_id }}
+          path: build/candidate-yara-inputs
+
+      - name: Download all ten candidate result artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: candidate-yara-shard-*-${{ github.run_id }}
+          path: build/candidate-yara-shards
+          merge-multiple: false
+
+      - name: Verify candidate hits, misses, regression samples and privacy
+        run: |
+          set -euo pipefail
+          python3 scripts/candidate_yara_coverage.py \
+            --plan build/candidate-yara-inputs/plan.json \
+            --shards build/candidate-yara-shards \
+            --run-id "$GITHUB_RUN_ID" \
+            --rules-source app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar \
+            --output-json build/candidate-yara-coverage.json \
+            --output-markdown build/CANDIDATE_YARA_DIAGNOSTIC.md
+
+      - name: Upload verified candidate diagnostic report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-yara-diagnostic-${{ github.run_id }}
+          path: |
+            build/candidate-yara-coverage.json
+            build/CANDIDATE_YARA_DIAGNOSTIC.md
+          if-no-files-found: error
+          retention-days: 30
