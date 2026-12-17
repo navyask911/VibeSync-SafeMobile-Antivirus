@@ -3,6 +3,7 @@ package com.vibesync.antivirus.core.engine
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.vibesync.antivirus.SafeMobileApp
 import com.vibesync.antivirus.core.crypto.EncryptedHashStore
 import com.vibesync.antivirus.core.engine.yara.ApkContentExtractor
@@ -21,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,11 +41,28 @@ class IndustryBenchmarkInstrumentedTest {
         val ruleStrings = readPackagedRuleStrings(ctx)
         assertTrue(ruleStrings.isNotEmpty())
 
+        // Candidate rules are packaged only in the Android test APK.
+        val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
+        val candidateAssetName = "safemobile_android_dex_candidate.yar"
+        assertTrue(instrumentationContext.assets.list("yara")?.contains(candidateAssetName) == true)
+        assertFalse(ctx.assets.list("yara")?.contains(candidateAssetName) == true)
+        val candidateScanner = CandidateYaraXScanner(instrumentationContext.assets)
+        assertEquals(
+            setOf(
+                "Takopii_Overlay_Banker_DEX",
+                "Takopii_RAT_Composite_DEX",
+                "Takopii_DCL_Reflection_Indicator",
+                "Takopii_Dropper_Config_DEX"
+            ),
+            candidateScanner.rulePatterns.keys
+        )
+
         val scanner = PackageScanner(app, app.database.threatDao(), EncryptedHashStore(app),
             threatIntelligenceRepository = ThreatIntelligenceRepository(
                 app.database.malwareHashDao(), app.database.threatFeedSyncStateDao()),
             hashDatabaseManager = app.hashDatabaseManager)
         val outputs = JSONArray()
+        val candidateOutputs = JSONArray()
         val researchScanner = MachineLearningScanner(app)
         val yaraTelemetryScanner = YaraXScanner(app)
         val exportGroups = mutableListOf<DebugDrebinFeatureVectorExporter.SampleApkGroup>()
@@ -87,6 +106,21 @@ class IndustryBenchmarkInstrumentedTest {
             assertTrue(
                 "YARA-X must be available in the benchmark emulator: " + yaraTelemetry.reason,
                 yaraTelemetry.state != YaraXScanState.DISABLED
+            )
+            // Compile and execute the separate candidate pack inside androidTest only.
+            // Candidate telemetry contains IDs and bounded component names, never raw DEX bytes.
+            val candidateYara = candidateScanner.scanApk(apk)
+            assertTrue(
+                "Candidate YARA-X scan must complete for a verified APK.",
+                candidateYara.state == "MATCHES" || candidateYara.state == "NO_MATCH"
+            )
+            val candidateMatches = encodeCandidateMatches(candidateYara, candidateScanner.rulePatterns)
+            candidateOutputs.put(
+                JSONObject()
+                    .put("sample_id", id)
+                    .put("label", label)
+                    .put("candidate_yara_state", candidateYara.state)
+                    .put("candidate_yara_rule_matches", candidateMatches)
             )
             // Independently score the pinned 215-feature research model. This score
             // is never passed into PackageScanner's production verdict.
@@ -140,6 +174,10 @@ class IndustryBenchmarkInstrumentedTest {
             assertEquals(sample.getString("sample_id"), record.getString("sample_id"))
             val status = record.getString("android_status")
             assertTrue(status == "FEATURES" || status == "UNSCANNABLE")
+            val candidateRecord = candidateOutputs.getJSONObject(index)
+            candidateRecord.put("android_status", status)
+            assertCandidateTelemetryPrivacy(candidateRecord, sample.getString("sha256"),
+                File(dir, sample.getString("apk_filename")), dir, candidateScanner.rulePatterns)
             if (status == "FEATURES") {
                 assertEquals(215, record.getJSONArray("android_vector").length())
                 assertTrue(record.isNull("android_reason"))
@@ -164,7 +202,75 @@ class IndustryBenchmarkInstrumentedTest {
         }
         File(dir, "android-groups.jsonl").writeBytes(androidOutput.toByteArray())
 
+        assertEquals(inputs.length(), candidateOutputs.length())
+        File(dir, "candidate-yara-results.json").writeText(
+            JSONObject().put("samples", candidateOutputs).toString()
+        )
+        candidateScanner.close()
+
         File(dir, "batch-results.json").writeText(JSONObject().put("samples", outputs).toString())
+    }
+
+    private fun encodeCandidateMatches(
+        result: CandidateYaraScanResult,
+        rules: Map<String, Set<String>>
+    ): JSONArray {
+        val encoded = JSONArray()
+        for (match in result.matches) {
+            assertTrue(rules.containsKey(match.ruleId))
+            assertTrue(isAllowedComponentName(match.componentName))
+            assertTrue(match.matchedPatternIds.isNotEmpty())
+            assertTrue(match.matchedPatternIds.all { it in rules[match.ruleId].orEmpty() })
+            encoded.put(
+                JSONObject()
+                    .put("rule_id", match.ruleId)
+                    .put("component_name", match.componentName)
+                    .put("matched_pattern_ids", JSONArray(match.matchedPatternIds))
+            )
+        }
+        assertEquals(result.state == "MATCHES", encoded.length() > 0)
+        return encoded
+    }
+
+    /** Candidate output is restricted to sample IDs, label/status, rule IDs, component names and pattern IDs. */
+    private fun assertCandidateTelemetryPrivacy(
+        record: JSONObject,
+        expectedSha256: String,
+        apk: File,
+        directory: File,
+        rules: Map<String, Set<String>>
+    ) {
+        assertEquals(
+            setOf("sample_id", "label", "candidate_yara_state",
+                "candidate_yara_rule_matches", "android_status"),
+            jsonKeys(record)
+        )
+        assertTrue(record.getString("sample_id").matches(Regex("(fdroid-b|malware-m)[0-9]{4}")))
+        assertTrue(record.getString("label") == "benign" || record.getString("label") == "malicious")
+        assertTrue(record.getString("android_status") == "FEATURES" ||
+            record.getString("android_status") == "UNSCANNABLE")
+        assertTrue(record.getString("candidate_yara_state") == "MATCHES" ||
+            record.getString("candidate_yara_state") == "NO_MATCH")
+        val matches = record.getJSONArray("candidate_yara_rule_matches")
+        val observedRules = mutableSetOf<String>()
+        for (index in 0 until matches.length()) {
+            val match = matches.getJSONObject(index)
+            assertEquals(setOf("rule_id", "component_name", "matched_pattern_ids"), jsonKeys(match))
+            val ruleId = match.getString("rule_id")
+            assertTrue(rules.containsKey(ruleId))
+            observedRules += ruleId
+            assertTrue(isAllowedComponentName(match.getString("component_name")))
+            val patterns = match.getJSONArray("matched_pattern_ids")
+            assertTrue(patterns.length() > 0)
+            for (patternIndex in 0 until patterns.length()) {
+                assertTrue(rules[ruleId]!!.contains(patterns.getString(patternIndex)))
+            }
+        }
+        assertEquals(record.getString("candidate_yara_state") == "MATCHES", matches.length() > 0)
+        assertTrue(!record.toString().contains(expectedSha256))
+        assertTrue(!record.toString().contains(apk.canonicalPath))
+        assertTrue(!record.toString().contains(directory.canonicalPath))
+        assertTrue(!record.toString().contains(apk.name))
     }
 
     /** Read the exact GZIP-packaged production source; no duplicated hard-coded rule list. */

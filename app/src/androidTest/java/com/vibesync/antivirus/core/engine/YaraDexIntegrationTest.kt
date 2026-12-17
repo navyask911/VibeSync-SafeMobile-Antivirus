@@ -62,7 +62,29 @@ class YaraDexIntegrationTest {
     }
 
     @Test fun extractedDexProducesAdvisoryRuleFindingWithoutExternalNetwork() {
+        val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        // Candidate rules exist only in the instrumentation APK, never the installed app.
+        assertTrue(
+            instrumentationContext.assets.list("yara")!!.contains("safemobile_android_dex_candidate.yar")
+        )
+        assertFalse(
+            context.assets.list("yara")!!.contains("safemobile_android_dex_candidate.yar")
+        )
+        // Compile the separate candidate pack during the normal emulator CI suite.
+        CandidateYaraXScanner(instrumentationContext.assets).use { candidate ->
+            assertEquals(
+                setOf(
+                    "Takopii_Overlay_Banker_DEX",
+                    "Takopii_RAT_Composite_DEX",
+                    "Takopii_DCL_Reflection_Indicator",
+                    "Takopii_Dropper_Config_DEX"
+                ),
+                candidate.rulePatterns.keys
+            )
+        }
+
         val packagedRules = String(
             readGzipAsset(context.assets, "yara/safemobile_android_dex.yar.dat"),
             StandardCharsets.UTF_8

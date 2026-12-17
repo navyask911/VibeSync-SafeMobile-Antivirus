@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Offline unit tests for candidate YARA diagnostic aggregation."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import candidate_yara_coverage as candidate
+
+
+ROOT = Path(__file__).resolve().parent.parent
+RULE_SOURCE = ROOT / "app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar"
+
+
+class CandidateYaraCoverageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.patterns = candidate.parse_patterns(RULE_SOURCE)
+
+    def test_candidate_rule_inventory_and_deprecated_rules(self):
+        self.assertEqual(candidate.RULE_IDS, set(self.patterns))
+        self.assertNotIn("Takopii_TOTP_Scraping_DEX", self.patterns)
+        self.assertNotIn("Takopii_DCL_AntiForensics_DEX", self.patterns)
+        all_literals = {
+            rule_id: ids for rule_id, ids in self.patterns.items()
+        }
+        self.assertIn("$credential_password_type", all_literals["Takopii_Overlay_Banker_DEX"])
+        self.assertIn("$phishing_system_alert", all_literals["Takopii_Overlay_Banker_DEX"])
+        self.assertIn("$remote_endpoint_socket", all_literals["Takopii_RAT_Composite_DEX"])
+        self.assertIn("$http_upload_output", all_literals["Takopii_RAT_Composite_DEX"])
+
+    def test_candidate_record_rejects_raw_strings_hashes_and_unbounded_fields(self):
+        expected = {"sample_id": "fdroid-b0000", "label": "benign"}
+        row = {
+            "sample_id": "fdroid-b0000",
+            "label": "benign",
+            "android_status": "FEATURES",
+            "candidate_yara_state": "NO_MATCH",
+            "candidate_yara_rule_matches": [],
+        }
+        accepted = candidate.validate_record(row, expected, self.patterns)
+        self.assertEqual(accepted["sample_id"], "fdroid-b0000")
+        unsafe = dict(row, raw_dex_string="password")
+        with self.assertRaises(ValueError):
+            candidate.validate_record(unsafe, expected, self.patterns)
+        invalid_component = dict(row)
+        invalid_component["candidate_yara_state"] = "MATCHES"
+        invalid_component["candidate_yara_rule_matches"] = [{
+            "rule_id": "Takopii_DCL_Reflection_Indicator",
+            "component_name": "/data/user/0/classes.dex",
+            "matched_pattern_ids": ["$dcl"],
+        }]
+        with self.assertRaises(ValueError):
+            candidate.validate_record(invalid_component, expected, self.patterns)
+
+    def test_report_counts_benign_regressions_and_92_malicious_features(self):
+        benign = [
+            {"sample_id": f"fdroid-b{i:04d}", "label": "benign"}
+            for i in range(200)
+        ]
+        malicious = [
+            {"sample_id": f"malware-m{i:04d}", "label": "malicious"}
+            for i in range(100)
+        ]
+        results = {}
+        for index, row in enumerate(benign):
+            matches = []
+            if index == 0:
+                matches = [{
+                    "rule_id": "Takopii_Overlay_Banker_DEX",
+                    "component_name": "classes.dex",
+                    "matched_pattern_ids": ["$a11y", "$overlay", "$credential_password"],
+                }]
+            results[row["sample_id"]] = {
+                "sample_id": row["sample_id"],
+                "label": "benign",
+                "android_status": "FEATURES" if index < 112 else "UNSCANNABLE",
+                "candidate_yara_state": "MATCHES" if matches else "NO_MATCH",
+                "candidate_yara_rule_matches": matches,
+            }
+        for index, row in enumerate(malicious):
+            matches = []
+            if index == 0:
+                matches = [{
+                    "rule_id": "Takopii_DCL_Reflection_Indicator",
+                    "component_name": "classes2.dex",
+                    "matched_pattern_ids": ["$dcl", "$method"],
+                }]
+            elif index == 1:
+                matches = [{
+                    "rule_id": "Takopii_Dropper_Config_DEX",
+                    "component_name": "classes.dex",
+                    "matched_pattern_ids": ["$check", "$connection", "$write"],
+                }]
+            results[row["sample_id"]] = {
+                "sample_id": row["sample_id"],
+                "label": "malicious",
+                "android_status": "FEATURES" if index < 92 else "UNSCANNABLE",
+                "candidate_yara_state": "MATCHES" if matches else "NO_MATCH",
+                "candidate_yara_rule_matches": matches,
+            }
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output_json = root / "candidate.json"
+            output_md = root / "candidate.md"
+            candidate.write_outputs(results, benign, malicious, "50075222629", output_json, output_md)
+            report = json.loads(output_json.read_text(encoding="utf-8"))
+            self.assertEqual(report["candidate_rules"]["Takopii_Overlay_Banker_DEX"]["benign"]["hits"], 1)
+            self.assertEqual(report["candidate_rules"]["Takopii_DCL_Reflection_Indicator"]["malicious"]["hits"], 1)
+            self.assertEqual(report["candidate_rules"]["Takopii_Dropper_Config_DEX"]["malicious"]["misses"], 99)
+            self.assertEqual(report["candidate_match_counts"]["malicious_features_with_any_candidate_match"], 2)
+            self.assertEqual(len(report["known_benign_fp_regression_samples"]), 10)
+            self.assertTrue(all(not item["candidate_any_rule_match"]
+                                for item in report["known_benign_fp_regression_samples"]))
+            self.assertEqual(len(report["malicious_features_sample_results"]), 92)
+            self.assertTrue(output_md.is_file())
+
+    def test_plan_requires_exact_200_plus_100_corpus(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plan.json"
+            rows = (
+                [{"sample_id": f"fdroid-b{i:04d}", "label": "benign"} for i in range(200)]
+                + [{"sample_id": f"malware-m{i:04d}", "label": "malicious"} for i in range(100)]
+            )
+            path.write_text(json.dumps({"samples": rows}), encoding="utf-8")
+            _plan, benign, malicious = candidate.load_plan(path)
+            self.assertEqual((len(benign), len(malicious)), (200, 100))
+            path.write_text(json.dumps({"samples": rows[:-1]}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                candidate.load_plan(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
