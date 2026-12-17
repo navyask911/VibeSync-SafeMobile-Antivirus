@@ -38,7 +38,7 @@ OUTPUT_FILES = (
     "audit_failures.csv", "A30_AUDIT_REPORT.md",
 )
 RECOVERY_FIELDS = {
-    "sample_id", "source_url", "expected_sha256", "observed_sha256",
+    "sample_id", "label", "source_url", "expected_sha256", "observed_sha256",
     "byte_size", "retrieved_at_utc", "http_status", "verification_result",
     "local_path", "error_code",
 }
@@ -201,6 +201,9 @@ def preflight_inputs(apk_root: Path, selected_csv: Path, plan_json: Path,
         if label not in LABELS:
             errors.append("INVALID_LABEL")
             status = "INPUT_UNAVAILABLE"
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}", sid):
+            errors.append("UNSAFE_SAMPLE_ID")
+            status = "INPUT_UNAVAILABLE"
         plan_row = plan[sid]
         log_row = by_id[sid]
         expected = _field(plan_row, "sha256", "apk_sha256").lower()
@@ -220,6 +223,9 @@ def preflight_inputs(apk_root: Path, selected_csv: Path, plan_json: Path,
         if log_expected != expected:
             errors.append("RECOVERY_EXPECTED_SHA256_MISMATCH")
             status = "INPUT_HASH_MISMATCH"
+        if _field(log_row, "label").lower() != label:
+            errors.append("RECOVERY_LABEL_MISMATCH")
+            status = "INPUT_UNAVAILABLE"
         if _field(log_row, "source_url") != url:
             errors.append("RECOVERY_SOURCE_URL_MISMATCH")
             status = "INPUT_UNAVAILABLE"
@@ -251,7 +257,11 @@ def preflight_inputs(apk_root: Path, selected_csv: Path, plan_json: Path,
                 errors.append("FILENAME_OR_CLASS_DIRECTORY_MISMATCH")
                 status = "INPUT_UNAVAILABLE"
             path = samples_root / label / f"{sid}.apk"
-        if not path.is_file() or path.is_symlink():
+        class_dir = samples_root / label
+        if class_dir.is_symlink():
+            errors.append("APK_CLASS_DIRECTORY_IS_SYMLINK")
+            status = "INPUT_UNAVAILABLE"
+        if not path.is_file() or path.is_symlink() or class_dir.is_symlink():
             errors.append("APK_FILE_MISSING_OR_SYMLINK")
             status = "INPUT_UNAVAILABLE"
             actual_hash = ""
@@ -820,6 +830,7 @@ def run_audit(apk_root: Path, selected_csv: Path, plan_json: Path,
         "static_only": True, "network_access": False,
         "apk_execution": False, "apk_installation": False,
         "expected_parser_version": EXPECTED_PARSER_VERSION,
+        "python_version": sys.version.split()[0],
         "androguard_version": _installed_version("androguard"),
         "psutil_version": _installed_version("psutil"),
         "limits": asdict(limits), "input_summary": meta["summary"],
