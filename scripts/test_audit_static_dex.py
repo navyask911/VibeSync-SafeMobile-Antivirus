@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,7 @@ RUNNER = ROOT / "tools" / "audit_static_dex.py"
 spec = importlib.util.spec_from_file_location("audit_static_dex", RUNNER)
 audit = importlib.util.module_from_spec(spec)
 assert spec.loader is not None
+sys.modules[spec.name] = audit
 spec.loader.exec_module(audit)
 
 def digest(data: bytes) -> str:
@@ -22,7 +24,7 @@ def digest(data: bytes) -> str:
 
 class StaticDexAuditRunnerTests(unittest.TestCase):
     def _make_inputs(self, root: Path, mismatch: bool = False):
-        apk_root = root / "input" / "apks"
+        apk_root = root / "input"
         selected_path = root / "input" / "A28_SELECTED_AUDIT_SAMPLES.csv"
         plan_path = root / "input" / "plan.json"
         recovery_path = root / "input" / "recovery_log.csv"
@@ -31,7 +33,7 @@ class StaticDexAuditRunnerTests(unittest.TestCase):
             label = "malicious" if index < 30 else "benign"
             sid = f"{'malware' if label == 'malicious' else 'fdroid'}-test-{index:03d}"
             rel = Path("apks") / label / f"{sid}.apk"
-            target = apk_root / label / f"{sid}.apk"
+            target = apk_root / "apks" / label / f"{sid}.apk"
             target.parent.mkdir(parents=True, exist_ok=True)
             raw = f"synthetic-fixture-{index}".encode()
             target.write_bytes(raw)
