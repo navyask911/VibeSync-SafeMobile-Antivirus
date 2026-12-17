@@ -320,7 +320,7 @@ def inspect_zip_limits(path: Path, limits: AuditLimits = DEFAULT_LIMITS) -> dict
                     if ratio > limits.max_compression_ratio:
                         raise AuditLimitError("max_compression_ratio", limits.max_compression_ratio,
                                               round(ratio, 2), f"zip-entry:{item.filename}")
-            dex_infos = [item for item in infos if re.fullmatch(r"classes(?:[2-9][0-9]*)?\\.dex", item.filename)]
+            dex_infos = [item for item in infos if re.fullmatch(r"classes(?:[2-9][0-9]*)?\.dex", item.filename)]
             if len(dex_infos) > limits.max_dex_count:
                 raise AuditLimitError("max_dex_count", limits.max_dex_count, len(dex_infos), "zip-preflight")
             total_dex = sum(item.file_size for item in dex_infos)
@@ -799,11 +799,12 @@ def run_audit(apk_root: Path, selected_csv: Path, plan_json: Path,
               limits: AuditLimits = DEFAULT_LIMITS) -> tuple[int, Path]:
     run_id = datetime.now(timezone.utc).strftime("audit-%Y%m%dT%H%M%SZ")
     output = output_root.resolve() / run_id
-    apk_real = apk_root.resolve()
+    apk_input = Path(apk_root)
+    apk_real = apk_input.resolve()
     if output == apk_real or apk_real in output.parents:
         raise InputContractError("Output directory must be outside the APK input directory")
     try:
-        validation, meta = preflight_inputs(apk_real, selected_csv, plan_json, recovery_log, limits)
+        validation, meta = preflight_inputs(apk_input, selected_csv, plan_json, recovery_log, limits)
     except Exception as exc:
         manifest = {"schema_version": 1, "run_id": run_id, "created_at_utc": utc_now(),
                     "status": "INPUT_CONTRACT_ERROR", "error": f"{type(exc).__name__}: {exc}",
