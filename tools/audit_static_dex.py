@@ -92,6 +92,7 @@ class AuditLimits:
     max_compression_ratio: float = 100.0
     wall_seconds_per_apk: int = 120
     memory_bytes_per_apk: int = 2 * 1024 * 1024 * 1024
+    max_cpu_cores: int = 2
     max_occurrences_per_apk: int = 50_000
 
 DEFAULT_LIMITS = AuditLimits()
@@ -608,6 +609,8 @@ def parse_one_isolated(record: dict[str, Any], limits: AuditLimits) -> dict[str,
     try:
         import psutil
         monitor = psutil.Process(process.pid)
+        allowed_cpus = monitor.cpu_affinity()
+        monitor.cpu_affinity(allowed_cpus[:limits.max_cpu_cores])
     except Exception as exc:
         process.terminate()
         process.join()
