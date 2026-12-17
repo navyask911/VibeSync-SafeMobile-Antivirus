@@ -1,0 +1,3 @@
+# Private, isolated environment only; not part of Android app dependencies.
+androguard==4.1.4
+psutil==7.0.0
