@@ -11,10 +11,21 @@ import org.revengi.abhi.yarax.Rules
 import org.revengi.abhi.yarax.Scanner
 import java.io.File
 
+internal data class CandidateYaraMatchLocation(
+    val offset: Int,
+    val length: Int
+)
+
+internal data class CandidateYaraPatternMatch(
+    val patternId: String,
+    val matchCount: Int,
+    val locations: List<CandidateYaraMatchLocation>
+)
+
 internal data class CandidateYaraRuleMatch(
     val ruleId: String,
     val componentName: String,
-    val matchedPatternIds: List<String>
+    val matchedPatterns: List<CandidateYaraPatternMatch>
 )
 
 internal data class CandidateYaraScanResult(
@@ -64,23 +75,7 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
             check(isAllowedComponentName(component.entryName)) {
                 "Candidate scanner received a component outside the bounded manifest/DEX scope."
             }
-            val scanner = Scanner(rules)
-            try {
-                check(scanner.setTimeout(SCAN_TIMEOUT_SECONDS).isNullOrEmpty()) {
-                    "Candidate YARA-X timeout configuration failed."
-                }
-                check(scanner.setMaxMatchesPerPattern(MAX_MATCHES_PER_PATTERN).isNullOrEmpty()) {
-                    "Candidate YARA-X match limit configuration failed."
-                }
-                check(scanner.useMmap(false).isNullOrEmpty()) {
-                    "Candidate YARA-X memory-mapping disablement failed."
-                }
-                val response = scanner.scanBytes(component.bytes)
-                    ?: throw IllegalStateException("Candidate YARA-X returned no scan response.")
-                matches += parseMatches(response, component.entryName)
-            } finally {
-                scanner.close()
-            }
+            matches += scanComponent(component.entryName, component.bytes)
             true
         }
         if (extraction !is ApkExtractionOutcome.Complete) {
@@ -98,7 +93,42 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
         rules.close()
     }
 
-    private fun parseMatches(response: String, componentName: String): List<CandidateYaraRuleMatch> {
+    /**
+     * Scan one bounded manifest/DEX component. Exposed internally so the
+     * instrumentation integration test can verify exact match telemetry.
+     */
+    internal fun scanComponent(
+        componentName: String,
+        bytes: ByteArray
+    ): List<CandidateYaraRuleMatch> {
+        check(isAllowedComponentName(componentName)) {
+            "Candidate scanner received a component outside the bounded manifest/DEX scope."
+        }
+        require(bytes.isNotEmpty()) { "Candidate YARA-X cannot scan an empty component." }
+        val scanner = Scanner(rules)
+        try {
+            check(scanner.setTimeout(SCAN_TIMEOUT_SECONDS).isNullOrEmpty()) {
+                "Candidate YARA-X timeout configuration failed."
+            }
+            check(scanner.setMaxMatchesPerPattern(MAX_MATCHES_PER_PATTERN).isNullOrEmpty()) {
+                "Candidate YARA-X match limit configuration failed."
+            }
+            check(scanner.useMmap(false).isNullOrEmpty()) {
+                "Candidate YARA-X memory-mapping disablement failed."
+            }
+            val response = scanner.scanBytes(bytes)
+                ?: throw IllegalStateException("Candidate YARA-X returned no scan response.")
+            return parseMatches(response, componentName, bytes.size)
+        } finally {
+            scanner.close()
+        }
+    }
+
+    private fun parseMatches(
+        response: String,
+        componentName: String,
+        componentSize: Int
+    ): List<CandidateYaraRuleMatch> {
         val json = JSONObject(response)
         check(!json.has("error")) { "Candidate YARA-X reported a scan error." }
         val rows = json.optJSONArray("matches")
@@ -113,22 +143,75 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
                     ?: error("Candidate YARA-X returned an unknown rule identifier.")
                 val rawPatterns = row.optJSONArray("patterns")
                     ?: error("Candidate YARA-X match omitted its pattern list.")
-                val patternIds = buildList {
+                val matchedPatterns = buildList {
                     for (patternIndex in 0 until rawPatterns.length()) {
                         val pattern = rawPatterns.optJSONObject(patternIndex)
                             ?: error("Candidate YARA-X returned a malformed pattern.")
                         val rawId = pattern.optString("identifier")
                             .takeIf(String::isNotBlank)
                             ?: error("Candidate YARA-X returned an unnamed pattern.")
-                        val id = if (rawId.startsWith("$")) rawId else "\$" + rawId
-                        check(id in declaredPatterns) {
+                        val patternId = if (rawId.startsWith("$")) rawId else "\$" + rawId
+                        check(patternId in declaredPatterns) {
                             "Candidate YARA-X returned a pattern outside the candidate rule source."
                         }
-                        add(id)
+
+                        // The nested matches array contains actual occurrences;
+                        // the pattern inventory itself is not evidence.
+                        val rawMatches = pattern.optJSONArray("matches")
+                            ?: error("Candidate YARA-X pattern omitted its matches array.")
+                        if (rawMatches.length() == 0) continue
+                        check(rawMatches.length() <= MAX_MATCHES_PER_PATTERN) {
+                            "Candidate YARA-X exceeded the configured per-pattern match cap."
+                        }
+
+                        val locations = buildList {
+                            for (matchIndex in 0 until rawMatches.length()) {
+                                val occurrence = rawMatches.optJSONObject(matchIndex)
+                                    ?: error("Candidate YARA-X returned a malformed pattern occurrence.")
+                                // yarax_android emits offset/length directly and also
+                                // serializes matched bytes as data/data_str. Never read or
+                                // propagate those byte fields into candidate telemetry.
+                                val offset = occurrence.optLong("offset", -1L)
+                                val length = occurrence.optLong("length", -1L)
+                                check(
+                                    offset >= 0L &&
+                                        length > 0L &&
+                                        offset <= componentSize.toLong() - length
+                                ) {
+                                    "Candidate YARA-X returned an out-of-bounds match location."
+                                }
+                                check(length <= MAX_MATCH_LENGTH_BYTES.toLong()) {
+                                    "Candidate YARA-X returned an oversized match length."
+                                }
+                                // Validate every occurrence but emit at most eight
+                                // offset/length pairs per matched pattern.
+                                if (matchIndex < MAX_REPORTED_MATCH_LOCATIONS_PER_PATTERN) {
+                                    add(
+                                        CandidateYaraMatchLocation(
+                                            offset = offset.toInt(),
+                                            length = length.toInt()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        check(locations.isNotEmpty()) {
+                            "Candidate YARA-X matched pattern has no bounded locations."
+                        }
+                        add(
+                            CandidateYaraPatternMatch(
+                                patternId = patternId,
+                                matchCount = rawMatches.length(),
+                                locations = locations
+                            )
+                        )
                     }
-                }.distinct().sorted()
-                check(patternIds.isNotEmpty()) { "Candidate YARA-X hit has no matched pattern IDs." }
-                add(CandidateYaraRuleMatch(ruleId, componentName, patternIds))
+                }.sortedBy(CandidateYaraPatternMatch::patternId)
+
+                check(matchedPatterns.isNotEmpty()) {
+                    "Candidate YARA-X rule match contained no actual pattern occurrences."
+                }
+                add(CandidateYaraRuleMatch(ruleId, componentName, matchedPatterns))
             }
         }
     }
@@ -160,6 +243,8 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
         const val RULE_NAMESPACE = "safemobile_android_dex_candidate"
         const val SCAN_TIMEOUT_SECONDS = 30
         const val MAX_MATCHES_PER_PATTERN = 32
+        const val MAX_REPORTED_MATCH_LOCATIONS_PER_PATTERN = 8
+        const val MAX_MATCH_LENGTH_BYTES = 4096
         val EXPECTED_RULE_IDS = setOf(
             "Takopii_Overlay_Banker_DEX",
             "Takopii_RAT_Composite_DEX",

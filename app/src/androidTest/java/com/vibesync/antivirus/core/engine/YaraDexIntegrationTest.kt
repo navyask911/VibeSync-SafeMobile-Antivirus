@@ -83,6 +83,40 @@ class YaraDexIntegrationTest {
                 ),
                 candidate.rulePatterns.keys
             )
+
+            // Only pattern identifiers with actual nested match occurrences are emitted.
+            val fixture = (
+                "AccessibilityService WindowManager TYPE_TEXT_VARIATION_PASSWORD " +
+                    "SYSTEM_ALERT_WINDOW"
+                ).toByteArray(StandardCharsets.US_ASCII)
+            val overlay = candidate.scanComponent("classes.dex", fixture)
+                .single { it.ruleId == "Takopii_Overlay_Banker_DEX" }
+            val expectedLiterals = mapOf(
+                "\$a11y" to "AccessibilityService",
+                "\$overlay" to "WindowManager",
+                "\$credential_password_type" to "TYPE_TEXT_VARIATION_PASSWORD",
+                "\$credential_password" to "PASSWORD",
+                "\$phishing_system_alert" to "SYSTEM_ALERT_WINDOW"
+            )
+            assertEquals(expectedLiterals.keys, overlay.matchedPatterns.map { it.patternId }.toSet())
+            for (pattern in overlay.matchedPatterns) {
+                assertTrue(pattern.matchCount > 0)
+                assertTrue(pattern.locations.isNotEmpty())
+                assertTrue(pattern.locations.size <= 8)
+                val expectedLiteral = expectedLiterals.getValue(pattern.patternId)
+                for (location in pattern.locations) {
+                    assertTrue(location.offset >= 0)
+                    assertTrue(location.length > 0 && location.length <= 4096)
+                    assertTrue(location.offset + location.length <= fixture.size)
+                    val actual = String(
+                        fixture,
+                        location.offset,
+                        location.length,
+                        StandardCharsets.US_ASCII
+                    )
+                    assertTrue(actual.equals(expectedLiteral, ignoreCase = true))
+                }
+            }
         }
 
         val packagedRules = String(

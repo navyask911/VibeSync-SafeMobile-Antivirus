@@ -92,18 +92,57 @@ def validate_record(row, expected, patterns):
     seen = set()
     for match in matches:
         if not isinstance(match, dict) or set(match) != {
-            "rule_id", "component_name", "matched_pattern_ids"
+            "rule_id", "component_name", "matched_patterns"
         }:
             fail(f"{sample_id}: candidate match contains an unapproved field")
         rule_id = match.get("rule_id")
         component = match.get("component_name")
-        pattern_ids = match.get("matched_pattern_ids")
+        matched_patterns = match.get("matched_patterns")
         if rule_id not in patterns or not isinstance(component, str) or not COMPONENT.fullmatch(component):
             fail(f"{sample_id}: invalid candidate rule/component attribution")
-        if not isinstance(pattern_ids, list) or not pattern_ids or len(pattern_ids) != len(set(pattern_ids)):
-            fail(f"{sample_id}: invalid candidate pattern identifier list")
-        if any(not isinstance(x, str) or x not in patterns[rule_id] for x in pattern_ids):
-            fail(f"{sample_id}: candidate match exposed an undeclared pattern ID")
+        if not isinstance(matched_patterns, list) or not matched_patterns:
+            fail(f"{sample_id}: rule match has no actual matched patterns")
+        normalized_patterns = []
+        seen_pattern_ids = set()
+        for pattern in matched_patterns:
+            if not isinstance(pattern, dict) or set(pattern) != {
+                "pattern_id", "match_count", "locations"
+            }:
+                fail(f"{sample_id}: matched pattern has an unapproved field set")
+            pattern_id = pattern.get("pattern_id")
+            match_count = pattern.get("match_count")
+            locations = pattern.get("locations")
+            if not isinstance(pattern_id, str) or pattern_id not in patterns[rule_id]:
+                fail(f"{sample_id}: matched pattern is not declared by its candidate rule")
+            if pattern_id in seen_pattern_ids:
+                fail(f"{sample_id}: duplicate matched pattern identifier")
+            seen_pattern_ids.add(pattern_id)
+            if isinstance(match_count, bool) or not isinstance(match_count, int) or not 1 <= match_count <= 32:
+                fail(f"{sample_id}: invalid bounded pattern match count")
+            if not isinstance(locations, list) or not 1 <= len(locations) <= min(match_count, 8):
+                fail(f"{sample_id}: pattern has no bounded occurrence locations")
+            normalized_locations = []
+            seen_locations = set()
+            for location in locations:
+                if not isinstance(location, dict) or set(location) != {"offset", "length"}:
+                    fail(f"{sample_id}: pattern location has an unapproved field set")
+                offset = location.get("offset")
+                length = location.get("length")
+                if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset < 64 * 1024 * 1024:
+                    fail(f"{sample_id}: pattern offset is outside the telemetry bound")
+                if isinstance(length, bool) or not isinstance(length, int) or not 1 <= length <= 4096:
+                    fail(f"{sample_id}: pattern length is outside the telemetry bound")
+                if offset + length > 64 * 1024 * 1024:
+                    fail(f"{sample_id}: pattern location exceeds the telemetry bound")
+                if (offset, length) in seen_locations:
+                    fail(f"{sample_id}: duplicate pattern location")
+                seen_locations.add((offset, length))
+                normalized_locations.append({"offset": offset, "length": length})
+            normalized_patterns.append({
+                "pattern_id": pattern_id,
+                "match_count": match_count,
+                "locations": normalized_locations,
+            })
         key = (rule_id, component)
         if key in seen:
             fail(f"{sample_id}: duplicate candidate rule/component match")
@@ -111,7 +150,7 @@ def validate_record(row, expected, patterns):
         normalized.append({
             "rule_id": rule_id,
             "component_name": component,
-            "matched_pattern_ids": sorted(pattern_ids),
+            "matched_patterns": sorted(normalized_patterns, key=lambda x: x["pattern_id"]),
         })
     return {
         "sample_id": sample_id,
@@ -157,14 +196,33 @@ def load_results(shards_dir, run_id, benign, malicious, patterns):
     return results
 
 
-def write_outputs(results, benign, malicious, plan_run_id, output_json, output_md):
+def describe_component_matches(matches):
+    details = []
+    for match in matches:
+        patterns = []
+        for pattern in match["matched_patterns"]:
+            locations = ",".join(
+                f"{item['offset']}+{item['length']}" for item in pattern["locations"]
+            )
+            patterns.append(f"{pattern['pattern_id']}@{locations}")
+        details.append(f"{match['component_name']} [" + "; ".join(patterns) + "]")
+    return "; ".join(details)
+
+
+def write_outputs(
+    results, benign, malicious, source_plan_run_id, diagnostic_run_id,
+    output_json, output_md
+):
     candidate_rules = {}
     for rule_id in sorted(RULE_IDS):
         by_label = {}
         for label, rows in (("benign", benign), ("malicious", malicious)):
             hits = [
                 row for row in rows
-                if any(m["rule_id"] == rule_id for m in results[row["sample_id"]]["candidate_yara_rule_matches"])
+                if any(
+                    match["rule_id"] == rule_id
+                    for match in results[row["sample_id"]]["candidate_yara_rule_matches"]
+                )
             ]
             by_label[label] = {
                 "samples": len(rows),
@@ -176,7 +234,7 @@ def write_outputs(results, benign, malicious, plan_run_id, output_json, output_m
                         "components": [
                             {
                                 "component_name": match["component_name"],
-                                "matched_pattern_ids": match["matched_pattern_ids"],
+                                "matched_patterns": match["matched_patterns"],
                             }
                             for match in results[row["sample_id"]]["candidate_yara_rule_matches"]
                             if match["rule_id"] == rule_id
@@ -229,7 +287,8 @@ def write_outputs(results, benign, malicious, plan_run_id, output_json, output_m
     }
     report = {
         "status": "MEASURED",
-        "source_plan_run_id": int(plan_run_id),
+        "source_plan_run_id": int(source_plan_run_id),
+        "diagnostic_run_id": int(diagnostic_run_id),
         "total_samples": 300,
         "benign_samples": 200,
         "malicious_samples": 100,
@@ -238,7 +297,7 @@ def write_outputs(results, benign, malicious, plan_run_id, output_json, output_m
         "known_benign_fp_regression_samples": regression,
         "malicious_features_sample_results": feature_details,
         "label_caveat": "The 200 benign and 100 malicious labels are source-derived and not independently adjudicated ground truth.",
-        "privacy": "Contains sample IDs, labels/status, rule IDs, bounded component names and matched pattern IDs only; no APK bytes, hashes, package IDs, paths or raw DEX strings.",
+        "privacy": "Contains sample IDs, labels/status, rule IDs, bounded component names, matched pattern IDs, match counts and bounded offsets/lengths only; no APK bytes, hashes, package IDs, paths or raw DEX strings.",
     }
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -246,11 +305,12 @@ def write_outputs(results, benign, malicious, plan_run_id, output_json, output_m
     lines = [
         "# Instrumentation-only candidate YARA diagnostic",
         "",
-        f"- Source corpus plan run: {plan_run_id}",
+        f"- Source corpus plan run: {source_plan_run_id}",
+        f"- Candidate diagnostic workflow run: {diagnostic_run_id}",
         "- Scans: 300 APKs (200 benign + 100 malicious)",
         "- Candidate rules: " + ", ".join(sorted(RULE_IDS)),
         "- Production rule pack: not loaded or modified by the candidate scanner",
-        "- Privacy: sample IDs, labels/status, candidate rule IDs, component names and pattern IDs only; no APK bytes, hashes, package IDs, file paths or raw DEX strings.",
+        "- Privacy: sample IDs, labels/status, candidate rule IDs, component names, matched pattern IDs and bounded offsets/lengths only; no APK bytes, hashes, package IDs, file paths or raw DEX strings.",
         "",
         "## Per-rule sample counts",
         "",
@@ -258,34 +318,41 @@ def write_outputs(results, benign, malicious, plan_run_id, output_json, output_m
         "|---|---:|---:|---:|---:|",
     ]
     for rule_id in sorted(RULE_IDS):
-        v = candidate_rules[rule_id]
+        values = candidate_rules[rule_id]
         lines.append(
-            f"| {rule_id} | {v['benign']['hits']} | {v['benign']['misses']} | "
-            f"{v['malicious']['hits']} | {v['malicious']['misses']} |"
+            f"| {rule_id} | {values['benign']['hits']} | {values['benign']['misses']} | "
+            f"{values['malicious']['hits']} | {values['malicious']['misses']} |"
         )
         for label in ("benign", "malicious"):
             lines.extend(["", f"### {rule_id} — {label} hit components", ""])
-            if not v[label]["hit_sample_details"]:
+            details = values[label]["hit_sample_details"]
+            if not details:
                 lines.append("- None")
-            for item in v[label]["hit_sample_details"]:
-                components = "; ".join(
-                    f"{match['component_name']} [{','.join(match['matched_pattern_ids'])}]"
-                    for match in item["components"]
+            for item in details:
+                lines.append(
+                    f"- {item['sample_id']}: {describe_component_matches(item['components'])}"
                 )
-                lines.append(f"- {item['sample_id']}: {components}")
+
     lines.extend([
         "",
         "## Known benign FP regression samples",
         "",
-        "| Sample ID | Any candidate rule matches? | Matched rules/components |",
+        "| Sample ID | Any candidate rule matches? | Matched rules/components/pattern locations |",
         "|---|---|---|",
     ])
     for item in regression:
-        detail = "; ".join(
-            f"{m['rule_id']}@{m['component_name']}[{','.join(m['matched_pattern_ids'])}]"
-            for m in item["matches"]
-        ) or "None"
-        lines.append(f"| {item['sample_id']} | {'YES' if item['candidate_any_rule_match'] else 'NO'} | {detail} |")
+        detail = describe_component_matches([
+            {
+                "component_name": match["component_name"],
+                "matched_patterns": match["matched_patterns"],
+            }
+            for match in item["matches"]
+        ]) or "None"
+        rules = ", ".join(sorted({match["rule_id"] for match in item["matches"]})) or "None"
+        lines.append(
+            f"| {item['sample_id']} | {'YES' if item['candidate_any_rule_match'] else 'NO'} | {rules}: {detail} |"
+        )
+
     lines.extend([
         "",
         "## Malicious FEATURES candidate scan (92 samples)",
@@ -293,15 +360,21 @@ def write_outputs(results, benign, malicious, plan_run_id, output_json, output_m
         f"- Any candidate match: {candidate_match_counts['malicious_features_with_any_candidate_match']}/92",
         f"- No candidate match: {candidate_match_counts['malicious_features_without_candidate_match']}/92",
         "",
-        "| Sample ID | Any candidate rule matches? | Matched rules/components |",
+        "| Sample ID | Any candidate rule matches? | Matched rules/components/pattern locations |",
         "|---|---|---|",
     ])
     for item in feature_details:
-        detail = "; ".join(
-            f"{m['rule_id']}@{m['component_name']}[{','.join(m['matched_pattern_ids'])}]"
-            for m in item["matches"]
-        ) or "None"
-        lines.append(f"| {item['sample_id']} | {'YES' if item['candidate_any_rule_match'] else 'NO'} | {detail} |")
+        detail = describe_component_matches([
+            {
+                "component_name": match["component_name"],
+                "matched_patterns": match["matched_patterns"],
+            }
+            for match in item["matches"]
+        ]) or "None"
+        rules = ", ".join(sorted({match["rule_id"] for match in item["matches"]})) or "None"
+        lines.append(
+            f"| {item['sample_id']} | {'YES' if item['candidate_any_rule_match'] else 'NO'} | {rules}: {detail} |"
+        )
     lines.extend(["", "## Label limitation", "", report["label_caveat"], ""])
     output_md.write_text("\n".join(lines), encoding="utf-8")
 
@@ -311,6 +384,7 @@ def main():
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--shards", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--source-plan-run-id", required=True)
     parser.add_argument("--rules-source", type=Path, required=True)
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-markdown", type=Path, required=True)
@@ -318,10 +392,15 @@ def main():
     try:
         if not args.run_id.isdigit():
             fail("Diagnostic run ID must be numeric")
+        if not args.source_plan_run_id.isdigit():
+            fail("Source benchmark plan run ID must be numeric")
         _, benign, malicious = load_plan(args.plan)
         patterns = parse_patterns(args.rules_source)
         results = load_results(args.shards, args.run_id, benign, malicious, patterns)
-        write_outputs(results, benign, malicious, args.run_id, args.output_json, args.output_markdown)
+        write_outputs(
+            results, benign, malicious, args.source_plan_run_id, args.run_id,
+            args.output_json, args.output_markdown
+        )
         print(
             "Candidate diagnostic complete: 300/300 sample records, "
             "10/10 shards, and all 92 malicious FEATURES samples validated."

@@ -85,7 +85,7 @@ for label in benign malicious; do
     exit 1
   fi
   adb exec-out run-as "$app_id" cat "$private/batch-results.json" > "$root/results/batch-$label.json"
-  # Candidate telemetry is sample-ID/component/rule/pattern-ID metadata only.
+  # Candidate telemetry is sample-ID/component/rule/matched-pattern and bounded offset/length metadata only.
   adb exec-out run-as "$app_id" cat "$private/candidate-yara-results.json" > "$root/results/candidate-yara-$label.json"
   # Keep the feature-only JSONL for reference parity; APKs remain private and are never uploaded.
   adb exec-out run-as "$app_id" cat "$private/android-groups.jsonl" > "$root/results/android-groups-$label.jsonl"
@@ -121,13 +121,30 @@ for row in candidate:
     assert isinstance(matches,list)
     assert (row["candidate_yara_state"]=="MATCHES")==bool(matches)
     for match in matches:
-        assert set(match)=={"rule_id","component_name","matched_pattern_ids"}
+        assert set(match)=={"rule_id","component_name","matched_patterns"}
         assert match["rule_id"] in allowed_rules
         assert match["component_name"]=="AndroidManifest.xml" or (
             isinstance(match["component_name"],str) and
             __import__("re").fullmatch(r"classes(?:[0-9]+)?\.dex",match["component_name"]))
-        assert isinstance(match["matched_pattern_ids"],list) and match["matched_pattern_ids"]
-        assert all(isinstance(x,str) and x.startswith("$") for x in match["matched_pattern_ids"])
+        patterns=match["matched_patterns"]
+        assert isinstance(patterns,list) and patterns
+        seen_patterns=set()
+        for pattern in patterns:
+            assert set(pattern)=={"pattern_id","match_count","locations"}
+            pattern_id=pattern["pattern_id"]
+            assert isinstance(pattern_id,str) and pattern_id.startswith("$")
+            assert pattern_id not in seen_patterns
+            seen_patterns.add(pattern_id)
+            match_count=pattern["match_count"]
+            assert isinstance(match_count,int) and not isinstance(match_count,bool) and 1 <= match_count <= 32
+            locations=pattern["locations"]
+            assert isinstance(locations,list) and 1 <= len(locations) <= min(match_count,8)
+            for location in locations:
+                assert set(location)=={"offset","length"}
+                offset,length=location["offset"],location["length"]
+                assert isinstance(offset,int) and not isinstance(offset,bool) and 0 <= offset < 64 * 1024 * 1024
+                assert isinstance(length,int) and not isinstance(length,bool) and 1 <= length <= 4096
+                assert offset + length <= 64 * 1024 * 1024
 print(f"Verified 10 on-device {label} scans and candidate YARA telemetry in shard {shard}",flush=True)
 PY
   rm -rf "$root/corpus"

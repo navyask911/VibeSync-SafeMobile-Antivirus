@@ -48,10 +48,54 @@ class CandidateYaraCoverageTests(unittest.TestCase):
         invalid_component["candidate_yara_rule_matches"] = [{
             "rule_id": "Takopii_DCL_Reflection_Indicator",
             "component_name": "/data/user/0/classes.dex",
-            "matched_pattern_ids": ["$dcl"],
+            "matched_patterns": [{
+                "pattern_id": "$dcl",
+                "match_count": 1,
+                "locations": [{"offset": 100, "length": 13}],
+            }],
         }]
         with self.assertRaises(ValueError):
             candidate.validate_record(invalid_component, expected, self.patterns)
+
+        actual_match = dict(row)
+        actual_match["candidate_yara_state"] = "MATCHES"
+        actual_match["candidate_yara_rule_matches"] = [{
+            "rule_id": "Takopii_DCL_Reflection_Indicator",
+            "component_name": "classes.dex",
+            "matched_patterns": [
+                {"pattern_id": "$dcl", "match_count": 1,
+                 "locations": [{"offset": 100, "length": 13}]},
+                {"pattern_id": "$method", "match_count": 2,
+                 "locations": [{"offset": 200, "length": 18}, {"offset": 300, "length": 18}]},
+            ],
+        }]
+        validated = candidate.validate_record(actual_match, expected, self.patterns)
+        details = validated["candidate_yara_rule_matches"][0]["matched_patterns"]
+        self.assertEqual([item["pattern_id"] for item in details], ["$dcl", "$method"])
+        self.assertEqual(details[1]["match_count"], 2)
+
+        empty_occurrences = dict(actual_match)
+        empty_occurrences["candidate_yara_rule_matches"] = [{
+            "rule_id": "Takopii_DCL_Reflection_Indicator",
+            "component_name": "classes.dex",
+            "matched_patterns": [{
+                "pattern_id": "$dcl", "match_count": 0, "locations": [],
+            }],
+        }]
+        with self.assertRaises(ValueError):
+            candidate.validate_record(empty_occurrences, expected, self.patterns)
+
+        oversized = dict(actual_match)
+        oversized["candidate_yara_rule_matches"] = [{
+            "rule_id": "Takopii_DCL_Reflection_Indicator",
+            "component_name": "classes.dex",
+            "matched_patterns": [{
+                "pattern_id": "$dcl", "match_count": 1,
+                "locations": [{"offset": 64 * 1024 * 1024 - 1, "length": 4}],
+            }],
+        }]
+        with self.assertRaises(ValueError):
+            candidate.validate_record(oversized, expected, self.patterns)
 
     def test_report_counts_benign_regressions_and_92_malicious_features(self):
         benign = [
@@ -69,7 +113,14 @@ class CandidateYaraCoverageTests(unittest.TestCase):
                 matches = [{
                     "rule_id": "Takopii_Overlay_Banker_DEX",
                     "component_name": "classes.dex",
-                    "matched_pattern_ids": ["$a11y", "$overlay", "$credential_password"],
+                    "matched_patterns": [
+                        {"pattern_id": "$a11y", "match_count": 1,
+                         "locations": [{"offset": 10, "length": 21}]},
+                        {"pattern_id": "$overlay", "match_count": 1,
+                         "locations": [{"offset": 40, "length": 13}]},
+                        {"pattern_id": "$credential_password", "match_count": 1,
+                         "locations": [{"offset": 60, "length": 8}]},
+                    ],
                 }]
             results[row["sample_id"]] = {
                 "sample_id": row["sample_id"],
@@ -84,13 +135,25 @@ class CandidateYaraCoverageTests(unittest.TestCase):
                 matches = [{
                     "rule_id": "Takopii_DCL_Reflection_Indicator",
                     "component_name": "classes2.dex",
-                    "matched_pattern_ids": ["$dcl", "$method"],
+                    "matched_patterns": [
+                        {"pattern_id": "$dcl", "match_count": 1,
+                         "locations": [{"offset": 15, "length": 13}]},
+                        {"pattern_id": "$method", "match_count": 1,
+                         "locations": [{"offset": 40, "length": 18}]},
+                    ],
                 }]
             elif index == 1:
                 matches = [{
                     "rule_id": "Takopii_Dropper_Config_DEX",
                     "component_name": "classes.dex",
-                    "matched_pattern_ids": ["$check", "$connection", "$write"],
+                    "matched_patterns": [
+                        {"pattern_id": "$check", "match_count": 1,
+                         "locations": [{"offset": 1, "length": 14}]},
+                        {"pattern_id": "$connection", "match_count": 1,
+                         "locations": [{"offset": 20, "length": 18}]},
+                        {"pattern_id": "$write", "match_count": 1,
+                         "locations": [{"offset": 50, "length": 10}]},
+                    ],
                 }]
             results[row["sample_id"]] = {
                 "sample_id": row["sample_id"],
@@ -104,12 +167,17 @@ class CandidateYaraCoverageTests(unittest.TestCase):
             root = Path(temporary)
             output_json = root / "candidate.json"
             output_md = root / "candidate.md"
-            candidate.write_outputs(results, benign, malicious, "50075222629", output_json, output_md)
+            candidate.write_outputs(
+                results, benign, malicious, "50075222629", "50120000123",
+                output_json, output_md
+            )
             report = json.loads(output_json.read_text(encoding="utf-8"))
             self.assertEqual(report["candidate_rules"]["Takopii_Overlay_Banker_DEX"]["benign"]["hits"], 1)
             self.assertEqual(report["candidate_rules"]["Takopii_DCL_Reflection_Indicator"]["malicious"]["hits"], 1)
             self.assertEqual(report["candidate_rules"]["Takopii_Dropper_Config_DEX"]["malicious"]["misses"], 99)
             self.assertEqual(report["candidate_match_counts"]["malicious_features_with_any_candidate_match"], 2)
+            self.assertEqual(report["source_plan_run_id"], 50075222629)
+            self.assertEqual(report["diagnostic_run_id"], 50120000123)
             self.assertEqual(len(report["known_benign_fp_regression_samples"]), 10)
             self.assertTrue(all(not item["candidate_any_rule_match"]
                                 for item in report["known_benign_fp_regression_samples"]))
