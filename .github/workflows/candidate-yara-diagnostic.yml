@@ -111,20 +111,18 @@ jobs:
       - name: Stage immutable plan and APKs for matrix jobs
         run: |
           set -euo pipefail
-          root="build/candidate-yara-inputs"
+          root="build/candidate-yara-test-apks"
           mkdir -p "$root"
-          cp "$RUNNER_TEMP/candidate-yara/plan.json" "$root/plan.json"
           cp app/build/outputs/apk/offline/debug/app-offline-debug.apk "$root/app-offline-debug.apk"
           test_apk="$(find app/build/outputs/apk/androidTest -name '*androidTest.apk' -print -quit)"
           test -s "$test_apk"
           cp "$test_apk" "$root/app-offline-debug-androidTest.apk"
-          test -s "$root/plan.json"
 
-      - name: Upload only immutable plan metadata and test APKs
+      - name: Upload SafeMobile test APKs (sample APKs are never included)
         uses: actions/upload-artifact@v4
         with:
-          name: candidate-yara-inputs-${{ github.run_id }}
-          path: build/candidate-yara-inputs/
+          name: candidate-yara-test-apks-${{ github.run_id }}
+          path: build/candidate-yara-test-apks/
           if-no-files-found: error
           retention-days: 1
 
@@ -133,6 +131,8 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      BASELINE_RUN_ID: ${{ github.event.inputs.baseline_run_id || '50075222629' }}
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -148,20 +148,29 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Download immutable plan and built test APKs
+      - name: Download built SafeMobile test APKs
         uses: actions/download-artifact@v4
         with:
-          name: candidate-yara-inputs-${{ github.run_id }}
-          path: build/candidate-yara-inputs
+          name: candidate-yara-test-apks-${{ github.run_id }}
+          path: build/candidate-yara-test-apks
+
+      - name: Download the exact original 300-APK plan
+        uses: actions/download-artifact@v4
+        with:
+          name: industry-benchmark-plan-${{ env.BASELINE_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.BASELINE_RUN_ID }}
+          path: ${{ runner.temp }}/candidate-yara
 
       - name: Restore benchmark inputs into ephemeral runner paths
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/industry"
-          cp build/candidate-yara-inputs/plan.json "$RUNNER_TEMP/industry/plan.json"
+          cp "$RUNNER_TEMP/candidate-yara/plan.json" "$RUNNER_TEMP/industry/plan.json"
           mkdir -p app/build/outputs/apk/offline/debug app/build/outputs/apk/androidTest
-          cp build/candidate-yara-inputs/app-offline-debug.apk app/build/outputs/apk/offline/debug/app-offline-debug.apk
-          cp build/candidate-yara-inputs/app-offline-debug-androidTest.apk app/build/outputs/apk/androidTest/app-offline-debug-androidTest.apk
+          cp build/candidate-yara-test-apks/app-offline-debug.apk app/build/outputs/apk/offline/debug/app-offline-debug.apk
+          cp build/candidate-yara-test-apks/app-offline-debug-androidTest.apk app/build/outputs/apk/androidTest/app-offline-debug-androidTest.apk
 
       - name: Configure KVM access or enable emulator TCG fallback
         shell: bash
@@ -225,15 +234,20 @@ jobs:
     if: ${{ success() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      BASELINE_RUN_ID: ${{ github.event.inputs.baseline_run_id || '50075222629' }}
     steps:
       - name: Checkout diagnostic aggregator
         uses: actions/checkout@v4
 
-      - name: Download the exact pinned plan
+      - name: Download the exact original 300-APK plan
         uses: actions/download-artifact@v4
         with:
-          name: candidate-yara-inputs-${{ github.run_id }}
-          path: build/candidate-yara-inputs
+          name: industry-benchmark-plan-${{ env.BASELINE_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.BASELINE_RUN_ID }}
+          path: build/candidate-yara-plan
 
       - name: Download all ten candidate result artifacts
         uses: actions/download-artifact@v4
@@ -246,7 +260,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/candidate_yara_coverage.py \
-            --plan build/candidate-yara-inputs/plan.json \
+            --plan build/candidate-yara-plan/plan.json \
             --shards build/candidate-yara-shards \
             --run-id "$GITHUB_RUN_ID" \
             --rules-source app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar \
