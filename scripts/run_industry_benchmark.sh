@@ -125,7 +125,7 @@ for row in candidate:
         assert match["rule_id"] in allowed_rules
         assert match["component_name"]=="AndroidManifest.xml" or (
             isinstance(match["component_name"],str) and
-            __import__("re").fullmatch(r"classes(?:[0-9]+)?\\.dex",match["component_name"]))
+            __import__("re").fullmatch(r"classes(?:[0-9]+)?\.dex",match["component_name"]))
         assert isinstance(match["matched_pattern_ids"],list) and match["matched_pattern_ids"]
         assert all(isinstance(x,str) and x.startswith("$") for x in match["matched_pattern_ids"])
 print(f"Verified 10 on-device {label} scans and candidate YARA telemetry in shard {shard}",flush=True)
