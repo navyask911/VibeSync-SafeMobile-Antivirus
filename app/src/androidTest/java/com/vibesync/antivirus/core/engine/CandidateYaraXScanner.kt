@@ -1,0 +1,170 @@
+package com.vibesync.antivirus.core.engine
+
+import android.content.res.AssetManager
+import com.vibesync.antivirus.core.engine.yara.ApkContentExtractor
+import com.vibesync.antivirus.core.engine.yara.ApkExtractionOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.revengi.abhi.yarax.Compiler
+import org.revengi.abhi.yarax.Rules
+import org.revengi.abhi.yarax.Scanner
+import java.io.File
+
+internal data class CandidateYaraRuleMatch(
+    val ruleId: String,
+    val componentName: String,
+    val matchedPatternIds: List<String>
+)
+
+internal data class CandidateYaraScanResult(
+    val state: String,
+    val matches: List<CandidateYaraRuleMatch>
+)
+
+/**
+ * Instrumentation APK-only YARA-X compiler/scanner.
+ *
+ * The source is loaded from androidTest assets; this helper never reads or
+ * modifies BundledYaraEngine or the production YaraRuleManager.
+ */
+internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
+    private val rules: Rules
+    val rulePatterns: Map<String, Set<String>>
+
+    init {
+        val source = assets.open(ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        require(source.isNotBlank()) { "Candidate YARA source is empty." }
+        rulePatterns = parseRulePatterns(source)
+        require(rulePatterns.keys == EXPECTED_RULE_IDS) {
+            "Candidate YARA rule inventory does not match the approved four-rule set."
+        }
+
+        val compiler = Compiler()
+        var consumed = false
+        try {
+            compiler.newNamespace(RULE_NAMESPACE)
+            val error = compiler.addSource(source)
+            check(error.isNullOrBlank()) {
+                "YARA-X rejected the instrumentation candidate rules: ${error.orEmpty().take(400)}"
+            }
+            rules = compiler.build()
+            consumed = true
+        } finally {
+            if (!consumed) compiler.close()
+        }
+    }
+
+    suspend fun scanApk(apk: File): CandidateYaraScanResult = withContext(Dispatchers.IO) {
+        val matches = mutableListOf<CandidateYaraRuleMatch>()
+        val extraction = ApkContentExtractor().forEachComponent(
+            apk,
+            allowManifestOnly = true
+        ) { component ->
+            check(isAllowedComponentName(component.entryName)) {
+                "Candidate scanner received a component outside the bounded manifest/DEX scope."
+            }
+            val scanner = Scanner(rules)
+            try {
+                check(scanner.setTimeout(SCAN_TIMEOUT_SECONDS).isNullOrEmpty()) {
+                    "Candidate YARA-X timeout configuration failed."
+                }
+                check(scanner.setMaxMatchesPerPattern(MAX_MATCHES_PER_PATTERN).isNullOrEmpty()) {
+                    "Candidate YARA-X match limit configuration failed."
+                }
+                check(scanner.useMmap(false).isNullOrEmpty()) {
+                    "Candidate YARA-X memory-mapping disablement failed."
+                }
+                val response = scanner.scanBytes(component.bytes)
+                    ?: throw IllegalStateException("Candidate YARA-X returned no scan response.")
+                matches += parseMatches(response, component.entryName)
+            } finally {
+                scanner.close()
+            }
+            true
+        }
+        if (extraction !is ApkExtractionOutcome.Complete) {
+            CandidateYaraScanResult("NOT_SCANNED", matches.distinctBy {
+                "${it.ruleId}:${it.componentName}"
+            })
+        } else {
+            val ordered = matches.distinctBy { "${it.ruleId}:${it.componentName}" }
+                .sortedWith(compareBy<CandidateYaraRuleMatch> { it.ruleId }.thenBy { it.componentName })
+            CandidateYaraScanResult(if (ordered.isEmpty()) "NO_MATCH" else "MATCHES", ordered)
+        }
+    }
+
+    override fun close() {
+        rules.close()
+    }
+
+    private fun parseMatches(response: String, componentName: String): List<CandidateYaraRuleMatch> {
+        val json = JSONObject(response)
+        check(!json.has("error")) { "Candidate YARA-X reported a scan error." }
+        val rows = json.optJSONArray("matches")
+            ?: error("Candidate YARA-X response omitted its matches array.")
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index)
+                    ?: error("Candidate YARA-X returned a malformed match.")
+                val ruleId = row.optString("identifier").takeIf(String::isNotBlank)
+                    ?: error("Candidate YARA-X match omitted its rule identifier.")
+                val declaredPatterns = rulePatterns[ruleId]
+                    ?: error("Candidate YARA-X returned an unknown rule identifier.")
+                val rawPatterns = row.optJSONArray("patterns")
+                    ?: error("Candidate YARA-X match omitted its pattern list.")
+                val patternIds = buildList {
+                    for (patternIndex in 0 until rawPatterns.length()) {
+                        val pattern = rawPatterns.optJSONObject(patternIndex)
+                            ?: error("Candidate YARA-X returned a malformed pattern.")
+                        val rawId = pattern.optString("identifier")
+                            .takeIf(String::isNotBlank)
+                            ?: error("Candidate YARA-X returned an unnamed pattern.")
+                        val id = if (rawId.startsWith("$")) rawId else "\$" + rawId
+                        check(id in declaredPatterns) {
+                            "Candidate YARA-X returned a pattern outside the candidate rule source."
+                        }
+                        add(id)
+                    }
+                }.distinct().sorted()
+                check(patternIds.isNotEmpty()) { "Candidate YARA-X hit has no matched pattern IDs." }
+                add(CandidateYaraRuleMatch(ruleId, componentName, patternIds))
+            }
+        }
+    }
+
+    private fun parseRulePatterns(source: String): Map<String, Set<String>> {
+        val ruleRegex = Regex("""(?s)\brule\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{(.*?)\}""")
+        val patternRegex = Regex("""(?m)^\s*(${'$'}\w+)\s*=\s*"([^"\r\n]+)"\s+ascii(?:\s+nocase)?\s*$""")
+        val parsed = linkedMapOf<String, Set<String>>()
+        for (match in ruleRegex.findAll(source)) {
+            val ruleId = match.groupValues[1]
+            val body = match.groupValues[2]
+            check(body.contains("strings:") && body.contains("condition:")) {
+                "Candidate rule lacks a strings or condition section."
+            }
+            val section = body.substringAfter("strings:").substringBefore("condition:")
+            val ids = patternRegex.findAll(section).map { it.groupValues[1] }.toSet()
+            check(ids.isNotEmpty()) { "Candidate rule has no supported ASCII indicators." }
+            check(parsed.put(ruleId, ids) == null) { "Candidate rule identifier is duplicated." }
+        }
+        check(parsed.isNotEmpty()) { "No instrumentation candidate rules were parsed." }
+        return parsed.toSortedMap()
+    }
+
+    private fun isAllowedComponentName(value: String): Boolean =
+        value == "AndroidManifest.xml" || Regex("""classes(?:[0-9]+)?\.dex""").matches(value)
+
+    private companion object {
+        const val ASSET_PATH = "yara/safemobile_android_dex_candidate.yar"
+        const val RULE_NAMESPACE = "safemobile_android_dex_candidate"
+        const val SCAN_TIMEOUT_SECONDS = 30
+        const val MAX_MATCHES_PER_PATTERN = 32
+        val EXPECTED_RULE_IDS = setOf(
+            "Takopii_Overlay_Banker_DEX",
+            "Takopii_RAT_Composite_DEX",
+            "Takopii_DCL_Reflection_Indicator",
+            "Takopii_Dropper_Config_DEX"
+        )
+    }
+}
