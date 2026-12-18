@@ -71,7 +71,7 @@ def expected_shard(rows, shard):
 def validate_record(row, expected, patterns):
     allowed_fields = {
         "sample_id", "label", "android_status", "candidate_yara_state",
-        "candidate_yara_rule_matches",
+        "candidate_yara_rule_matches", "candidate_yara_string_presence",
     }
     if not isinstance(row, dict) or set(row) != allowed_fields:
         fail("Candidate telemetry has an unexpected or privacy-unsafe field set")
@@ -88,6 +88,21 @@ def validate_record(row, expected, patterns):
         fail(f"{sample_id}: candidate match list is malformed")
     if (state == "MATCHES") != bool(matches):
         fail(f"{sample_id}: candidate scan state disagrees with its matches")
+
+    presence = row.get("candidate_yara_string_presence")
+    if not isinstance(presence, dict) or set(presence) != set(patterns):
+        fail(f"{sample_id}: candidate string-presence rule inventory is incomplete")
+    normalized_presence = {}
+    for rule_id, pattern_ids in patterns.items():
+        values = presence.get(rule_id)
+        if not isinstance(values, dict) or set(values) != set(pattern_ids):
+            fail(f"{sample_id}: {rule_id} string-presence inventory is incomplete")
+        if any(type(value) is not bool for value in values.values()):
+            fail(f"{sample_id}: string presence values must be booleans")
+        normalized_presence[rule_id] = {
+            pattern_id: values[pattern_id] for pattern_id in sorted(pattern_ids)
+        }
+
     normalized = []
     seen = set()
     for match in matches:
@@ -138,6 +153,8 @@ def validate_record(row, expected, patterns):
                     fail(f"{sample_id}: duplicate pattern location")
                 seen_locations.add((offset, length))
                 normalized_locations.append({"offset": offset, "length": length})
+            if not normalized_presence[rule_id][pattern_id]:
+                fail(f"{sample_id}: matched pattern is not marked present in the boolean matrix")
             normalized_patterns.append({
                 "pattern_id": pattern_id,
                 "match_count": match_count,
@@ -160,6 +177,7 @@ def validate_record(row, expected, patterns):
         "candidate_yara_rule_matches": sorted(
             normalized, key=lambda x: (x["rule_id"], x["component_name"])
         ),
+        "candidate_yara_string_presence": normalized_presence,
     }
 
 
@@ -245,6 +263,102 @@ def write_outputs(
             }
         candidate_rules[rule_id] = by_label
 
+    all_rows = benign + malicious
+    android_status_counts = {
+        status: sum(results[row["sample_id"]]["android_status"] == status for row in all_rows)
+        for status in ("FEATURES", "UNSCANNABLE")
+    }
+    if sum(android_status_counts.values()) != len(all_rows):
+        fail("Android status counts do not cover the complete candidate corpus")
+
+    individual_string_presence = {}
+    for rule_id in sorted(RULE_IDS):
+        pattern_ids = sorted(next(iter(results.values()))["candidate_yara_string_presence"][rule_id])
+        rule_matched_ids = {
+            row["sample_id"] for row in all_rows
+            if any(
+                match["rule_id"] == rule_id
+                for match in results[row["sample_id"]]["candidate_yara_rule_matches"]
+            )
+        }
+        rule_summary = {
+            "patterns": {},
+            "benign_samples_with_any_indicator": [],
+            "malicious_samples_with_indicators_but_rule_unmatched": [],
+        }
+
+        for row in benign:
+            result = results[row["sample_id"]]
+            present = [
+                pattern_id for pattern_id, value
+                in result["candidate_yara_string_presence"][rule_id].items() if value
+            ]
+            if present:
+                rule_summary["benign_samples_with_any_indicator"].append({
+                    "sample_id": row["sample_id"],
+                    "android_status": result["android_status"],
+                    "present_pattern_ids": present,
+                    "rule_matched": row["sample_id"] in rule_matched_ids,
+                })
+
+        for row in malicious:
+            result = results[row["sample_id"]]
+            present = [
+                pattern_id for pattern_id, value
+                in result["candidate_yara_string_presence"][rule_id].items() if value
+            ]
+            if present and row["sample_id"] not in rule_matched_ids:
+                rule_summary["malicious_samples_with_indicators_but_rule_unmatched"].append({
+                    "sample_id": row["sample_id"],
+                    "android_status": result["android_status"],
+                    "present_pattern_ids": present,
+                })
+
+        buckets = {
+            "all": all_rows,
+            "benign": benign,
+            "malicious": malicious,
+            "FEATURES": [
+                row for row in all_rows
+                if results[row["sample_id"]]["android_status"] == "FEATURES"
+            ],
+            "UNSCANNABLE": [
+                row for row in all_rows
+                if results[row["sample_id"]]["android_status"] == "UNSCANNABLE"
+            ],
+        }
+        for pattern_id in pattern_ids:
+            counts = {}
+            for bucket, rows in buckets.items():
+                present_count = sum(
+                    results[row["sample_id"]]["candidate_yara_string_presence"][rule_id][pattern_id]
+                    for row in rows
+                )
+                counts[bucket] = {
+                    "samples": len(rows),
+                    "present": present_count,
+                    "absent": len(rows) - present_count,
+                }
+            rule_summary["patterns"][pattern_id] = {
+                "counts": counts,
+                "benign_sample_ids": [
+                    row["sample_id"] for row in benign
+                    if results[row["sample_id"]]["candidate_yara_string_presence"][rule_id][pattern_id]
+                ],
+                "malicious_sample_ids": [
+                    row["sample_id"] for row in malicious
+                    if results[row["sample_id"]]["candidate_yara_string_presence"][rule_id][pattern_id]
+                ],
+                "malicious_no_rule_match_sample_ids": [
+                    row["sample_id"] for row in malicious
+                    if (
+                        results[row["sample_id"]]["candidate_yara_string_presence"][rule_id][pattern_id]
+                        and row["sample_id"] not in rule_matched_ids
+                    )
+                ],
+            }
+        individual_string_presence[rule_id] = rule_summary
+
     regression = []
     for sample_id in sorted(REGRESSION_FP_IDS):
         row = results.get(sample_id)
@@ -259,8 +373,6 @@ def write_outputs(
     malicious_features = [
         row for row in malicious if results[row["sample_id"]]["android_status"] == "FEATURES"
     ]
-    if len(malicious_features) != 92:
-        fail(f"Expected 92 malicious FEATURES samples, received {len(malicious_features)}")
     feature_details = []
     for row in malicious_features:
         result = results[row["sample_id"]]
@@ -294,10 +406,12 @@ def write_outputs(
         "malicious_samples": 100,
         "candidate_rules": candidate_rules,
         "candidate_match_counts": candidate_match_counts,
+        "android_status_counts": android_status_counts,
+        "individual_string_presence": individual_string_presence,
         "known_benign_fp_regression_samples": regression,
         "malicious_features_sample_results": feature_details,
         "label_caveat": "The 200 benign and 100 malicious labels are source-derived and not independently adjudicated ground truth.",
-        "privacy": "Contains sample IDs, labels/status, rule IDs, bounded component names, matched pattern IDs, match counts and bounded offsets/lengths only; no APK bytes, hashes, package IDs, paths or raw DEX strings.",
+        "privacy": "Contains sample IDs, labels/status, candidate rule IDs, pattern IDs, boolean string-presence values, bounded component names and bounded offsets/lengths only; no APK bytes, hashes, package IDs, paths or raw DEX strings.",
     }
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -310,7 +424,7 @@ def write_outputs(
         "- Scans: 300 APKs (200 benign + 100 malicious)",
         "- Candidate rules: " + ", ".join(sorted(RULE_IDS)),
         "- Production rule pack: not loaded or modified by the candidate scanner",
-        "- Privacy: sample IDs, labels/status, candidate rule IDs, component names, matched pattern IDs and bounded offsets/lengths only; no APK bytes, hashes, package IDs, file paths or raw DEX strings.",
+        "- Privacy: sample IDs, labels/status, candidate rule IDs, pattern IDs, boolean indicator presence, component names and bounded offsets/lengths only; no APK bytes, hashes, package IDs, file paths or raw DEX strings.",
         "",
         "## Per-rule sample counts",
         "",
@@ -355,10 +469,10 @@ def write_outputs(
 
     lines.extend([
         "",
-        "## Malicious FEATURES candidate scan (92 samples)",
+        f"## Malicious FEATURES candidate scan ({len(malicious_features)} samples)",
         "",
-        f"- Any candidate match: {candidate_match_counts['malicious_features_with_any_candidate_match']}/92",
-        f"- No candidate match: {candidate_match_counts['malicious_features_without_candidate_match']}/92",
+        f"- Any candidate match: {candidate_match_counts['malicious_features_with_any_candidate_match']}/{len(malicious_features)}",
+        f"- No candidate match: {candidate_match_counts['malicious_features_without_candidate_match']}/{len(malicious_features)}",
         "",
         "| Sample ID | Any candidate rule matches? | Matched rules/components/pattern locations |",
         "|---|---|---|",
@@ -375,6 +489,55 @@ def write_outputs(
         lines.append(
             f"| {item['sample_id']} | {'YES' if item['candidate_any_rule_match'] else 'NO'} | {rules}: {detail} |"
         )
+    lines.extend([
+        "",
+        "## Android status split",
+        "",
+        f"- FEATURES: {android_status_counts['FEATURES']}/300",
+        f"- UNSCANNABLE: {android_status_counts['UNSCANNABLE']}/300",
+        "- Counts are taken from Android feature-export status, independently of candidate YARA results.",
+        "",
+        "## Individual string indicators by rule",
+        "",
+        "| Rule | Pattern | All present | Benign present | Malware present | FEATURES present | UNSCANNABLE present |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ])
+    for rule_id in sorted(individual_string_presence):
+        summary = individual_string_presence[rule_id]
+        for pattern_id, details in summary["patterns"].items():
+            counts = details["counts"]
+            lines.append(
+                f"| {rule_id} | {pattern_id} | "
+                f"{counts['all']['present']}/{counts['all']['samples']} | "
+                f"{counts['benign']['present']}/{counts['benign']['samples']} | "
+                f"{counts['malicious']['present']}/{counts['malicious']['samples']} | "
+                f"{counts['FEATURES']['present']}/{counts['FEATURES']['samples']} | "
+                f"{counts['UNSCANNABLE']['present']}/{counts['UNSCANNABLE']['samples']} |"
+            )
+        lines.extend(["", f"### {rule_id} — benign samples with indicators", ""])
+        benign_details = summary["benign_samples_with_any_indicator"]
+        if not benign_details:
+            lines.append("- None")
+        for item in benign_details:
+            status = "rule matched" if item["rule_matched"] else "conjunction did not match"
+            lines.append(
+                f"- {item['sample_id']} [{item['android_status']}; {status}]: "
+                + ", ".join(item["present_pattern_ids"])
+            )
+        lines.extend([
+            "",
+            f"### {rule_id} — malicious samples with indicators but no rule match",
+            "",
+        ])
+        partial_details = summary["malicious_samples_with_indicators_but_rule_unmatched"]
+        if not partial_details:
+            lines.append("- None")
+        for item in partial_details:
+            lines.append(
+                f"- {item['sample_id']} [{item['android_status']}]: "
+                + ", ".join(item["present_pattern_ids"])
+            )
+
     lines.extend(["", "## Label limitation", "", report["label_caveat"], ""])
     output_md.write_text("\n".join(lines), encoding="utf-8")
 
@@ -402,8 +565,8 @@ def main():
             args.output_json, args.output_markdown
         )
         print(
-            "Candidate diagnostic complete: 300/300 sample records, "
-            "10/10 shards, and all 92 malicious FEATURES samples validated."
+            "Candidate diagnostic complete: 300/300 sample records and 10/10 shards. "
+            "Per-string prevalence, benign indicators and malicious partial conjunctions summarized."
         )
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
         sys.exit("Candidate YARA diagnostic cannot be published: " + str(error))

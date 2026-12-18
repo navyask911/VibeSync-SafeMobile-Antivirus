@@ -115,12 +115,19 @@ class IndustryBenchmarkInstrumentedTest {
                 candidateYara.state == "MATCHES" || candidateYara.state == "NO_MATCH"
             )
             val candidateMatches = encodeCandidateMatches(candidateYara, candidateScanner.rulePatterns)
+            // Record a complete boolean matrix for the candidate strings on MATCHES and
+            // NO_MATCH samples. Values are booleans; literal strings are never exported.
+            val candidateStringPresence = encodeCandidateStringPresence(
+                candidateScanner.inspectStringPresence(apk),
+                candidateScanner.rulePatterns
+            )
             candidateOutputs.put(
                 JSONObject()
                     .put("sample_id", id)
                     .put("label", label)
                     .put("candidate_yara_state", candidateYara.state)
                     .put("candidate_yara_rule_matches", candidateMatches)
+                    .put("candidate_yara_string_presence", candidateStringPresence)
             )
             // Independently score the pinned 215-feature research model. This score
             // is never passed into PackageScanner's production verdict.
@@ -255,7 +262,28 @@ class IndustryBenchmarkInstrumentedTest {
         return encoded
     }
 
-    /** Candidate output is restricted to sample IDs, rule/component IDs and bounded matched-pattern locations. */
+    private fun encodeCandidateStringPresence(
+        presence: Map<String, Map<String, Boolean>>,
+        rules: Map<String, Set<String>>
+    ): JSONObject {
+        assertEquals(rules.keys, presence.keys)
+        val output = JSONObject()
+        for (ruleId in rules.keys.sorted()) {
+            val values = presence[ruleId]
+                ?: error("Candidate string-presence output omitted a rule.")
+            assertEquals(rules[ruleId].orEmpty(), values.keys)
+            val encoded = JSONObject()
+            for (patternId in values.keys.sorted()) {
+                val present = values[patternId]
+                assertTrue(present is Boolean)
+                encoded.put(patternId, present)
+            }
+            output.put(ruleId, encoded)
+        }
+        return output
+    }
+
+    /** Candidate output is restricted to sample IDs, rule/component IDs, booleans and bounded locations. */
     private fun assertCandidateTelemetryPrivacy(
         record: JSONObject,
         expectedSha256: String,
@@ -265,7 +293,7 @@ class IndustryBenchmarkInstrumentedTest {
     ) {
         assertEquals(
             setOf("sample_id", "label", "candidate_yara_state",
-                "candidate_yara_rule_matches", "android_status"),
+                "candidate_yara_rule_matches", "candidate_yara_string_presence", "android_status"),
             jsonKeys(record)
         )
         assertTrue(record.getString("sample_id").matches(Regex("(fdroid-b|malware-m)[0-9]{4}")))
@@ -306,7 +334,29 @@ class IndustryBenchmarkInstrumentedTest {
                 }
             }
         }
+        val stringPresence = record.getJSONObject("candidate_yara_string_presence")
+        assertEquals(rules.keys, jsonKeys(stringPresence))
+        for (ruleId in rules.keys) {
+            val perRule = stringPresence.getJSONObject(ruleId)
+            assertEquals(rules[ruleId].orEmpty(), jsonKeys(perRule))
+            for (patternId in rules[ruleId].orEmpty()) {
+                assertTrue(perRule.opt(patternId) is Boolean)
+            }
+        }
+        for (index in 0 until matches.length()) {
+            val match = matches.getJSONObject(index)
+            val perRule = stringPresence.getJSONObject(match.getString("rule_id"))
+            val patterns = match.getJSONArray("matched_patterns")
+            for (patternIndex in 0 until patterns.length()) {
+                val patternId = patterns.getJSONObject(patternIndex).getString("pattern_id")
+                assertTrue("Matched pattern must be marked present.", perRule.getBoolean(patternId))
+            }
+        }
         assertEquals(record.getString("candidate_yara_state") == "MATCHES", matches.length() > 0)
+        assertTrue(!record.toString().contains("AccessibilityService"))
+        assertTrue(!record.toString().contains("WindowManager"))
+        assertTrue(!record.toString().contains("DexClassLoader"))
+        assertTrue(!record.toString().contains("HttpURLConnection"))
         assertTrue(!record.toString().contains(expectedSha256))
         assertTrue(!record.toString().contains(apk.canonicalPath))
         assertTrue(!record.toString().contains(directory.canonicalPath))

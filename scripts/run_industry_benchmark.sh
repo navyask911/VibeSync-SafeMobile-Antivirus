@@ -114,12 +114,18 @@ assert [r.get("sample_id") for r in candidate]==expected, "Candidate telemetry s
 allowed_rules={"Takopii_Overlay_Banker_DEX","Takopii_RAT_Composite_DEX",
                "Takopii_DCL_Reflection_Indicator","Takopii_Dropper_Config_DEX"}
 for row in candidate:
-    assert set(row)=={"sample_id","label","android_status","candidate_yara_state","candidate_yara_rule_matches"}
+    assert set(row)=={"sample_id","label","android_status","candidate_yara_state","candidate_yara_rule_matches","candidate_yara_string_presence"}
     assert row["label"]==label and row["android_status"] in ("FEATURES","UNSCANNABLE")
     assert row["candidate_yara_state"] in ("MATCHES","NO_MATCH")
     matches=row["candidate_yara_rule_matches"]
     assert isinstance(matches,list)
     assert (row["candidate_yara_state"]=="MATCHES")==bool(matches)
+    presence=row["candidate_yara_string_presence"]
+    assert isinstance(presence,dict) and set(presence)==allowed_rules
+    for rule_id,pattern_map in presence.items():
+        assert isinstance(pattern_map,dict) and pattern_map
+        assert all(isinstance(pid,str) and pid.startswith("$") and type(value) is bool
+                   for pid,value in pattern_map.items())
     for match in matches:
         assert set(match)=={"rule_id","component_name","matched_patterns"}
         assert match["rule_id"] in allowed_rules
@@ -135,6 +141,7 @@ for row in candidate:
             assert isinstance(pattern_id,str) and pattern_id.startswith("$")
             assert pattern_id not in seen_patterns
             seen_patterns.add(pattern_id)
+            assert presence[match["rule_id"]][pattern_id] is True
             match_count=pattern["match_count"]
             assert isinstance(match_count,int) and not isinstance(match_count,bool) and 1 <= match_count <= 32
             locations=pattern["locations"]
