@@ -67,7 +67,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ env.SOURCE_PLAN_RUN_ID }}
-          path: ${{ env.PRIVATE_ROOT }}/source"
+          path: "${{ env.PRIVATE_ROOT }}/source"
 
       - name: Download pinned Android scan-status shard artifacts
         if: env.COHORT == 'full300'
@@ -77,7 +77,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ env.SOURCE_PLAN_RUN_ID }}
-          path: ${{ env.PRIVATE_ROOT }}/status-shards"
+          path: "${{ env.PRIVATE_ROOT }}/status-shards"
           merge-multiple: false
 
       - name: Reduce Android metadata to sample ID and scan status only
