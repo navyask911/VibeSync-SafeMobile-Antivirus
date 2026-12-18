@@ -57,4 +57,5 @@
     <string name="a38_yara_inactive">YARA inactive</string>
     <string name="a38_protection_setup_title">Protection setup: %1$d/%2$d checks active</string>
     <string name="a38_protection_setup_description">Review Android access grants used by local protection checks.</string>
+    <string name="a38_back">Back</string>
 </resources>

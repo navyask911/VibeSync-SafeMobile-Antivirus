@@ -218,7 +218,7 @@ internal fun V17TopBar(
         ) {
             if (showBack) {
                 IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = c.text)
+                    Icon(Icons.Outlined.ArrowBack, contentDescription = stringResource(R.string.a38_back), tint = c.text)
                 }
             } else {
                 Image(
