@@ -41,7 +41,8 @@ internal fun SecurityAdvisorScreen(
     state: ProtectionAdvisorState,
     onOpenIssue: (AdvisorIssueItem) -> Unit,
     onSnooze: (String) -> Unit,
-    onRestore: (String) -> Unit
+    onRestore: (String) -> Unit,
+    showScoreSummary: Boolean = true
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -49,16 +50,18 @@ internal fun SecurityAdvisorScreen(
     ) {
         Text(stringResource(R.string.security_advisor_heading), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.v140_pending_actions, state.pendingCount), style = MaterialTheme.typography.headlineMedium)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.ui_score_title), style = MaterialTheme.typography.titleLarge)
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(state.score.toString(), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
-                    Text(stringResource(R.string.ui_score_out_of_100), style = MaterialTheme.typography.bodyMedium)
+        if (showScoreSummary) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ui_score_title), style = MaterialTheme.typography.titleLarge)
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(state.score.toString(), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.ui_score_out_of_100), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text(stringResource(R.string.ui_score_checks, state.pendingCount, state.issues.size), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.ui_score_explanation), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(stringResource(R.string.ui_score_checks, state.pendingCount, state.issues.size), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.ui_score_explanation), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (state.pendingCount == 0) {
