@@ -127,6 +127,7 @@ internal object DebugDrebinExtendedExtractor {
         var totalDexBytes = 0L
         var totalEntries = 0
         var stringReferenceCount = 0
+        var typeReferenceCount = 0
         var methodReferenceCount = 0
         var invokedMethodCount = 0
         var definedMethodCount = 0
