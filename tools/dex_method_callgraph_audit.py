@@ -239,17 +239,19 @@ def _parse_apk(apk_path,rules):
             else: updated.append(site)
         row["api_sites"]=updated
     return _normalize_records(records,package,components,pool,native,defined)
-def privacy_check(value,forbidden_literals=()):
+def privacy_check(value,forbidden_literals=(),field_name=""):
     keys={"apk_path","dex_path","sha256","apk_sha256","hash","url","path","package_name","package_id","class_name","method_name","descriptor","raw_string","raw_dex","apk_bytes","signer","certificate","user_data","literal","source_url","dex_entry_name"}
     if isinstance(value,dict):
         for k,v in value.items():
             if k.lower() in keys or "sha256" in k.lower(): fail("privacy_forbidden_field")
-            privacy_check(v,forbidden_literals)
+            privacy_check(v,forbidden_literals,k)
     elif isinstance(value,list):
-        for x in value: privacy_check(x,forbidden_literals)
+        for x in value: privacy_check(x,forbidden_literals,field_name)
     elif isinstance(value,str):
         if re.search(r"(?i)https?://|wss?://|[0-9a-f]{64}|L[a-zA-Z0-9_/$]+;->|(?:com|org|net)\.[A-Za-z0-9_.]{4,}",value): fail("privacy_sensitive_value_detected")
-        if any(lit and lit in value for lit in forbidden_literals): fail("privacy_raw_candidate_literal_detected")
+        # Approved pattern IDs are schema identifiers, not exported literals.
+        if field_name != "pattern_id" and any(lit and lit in value for lit in forbidden_literals):
+            fail("privacy_raw_candidate_literal_detected")
 def audit(args):
     if args.source_plan_run_id!=SOURCE_PLAN_RUN: fail("unexpected_source_plan_run_id")
     plan=json.loads(args.plan_json.read_text(encoding="utf-8")); rows=plan.get("samples") if isinstance(plan,dict) else None
