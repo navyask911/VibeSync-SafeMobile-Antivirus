@@ -110,6 +110,17 @@ class DexMethodCallgraphAuditTests(unittest.TestCase):
         self.assertRegex(report["pattern_references"][0]["class_id"], r"^c_[0-9a-f]{20}$")
         self.assertRegex(report["pattern_references"][0]["method_id"], r"^m_[0-9a-f]{20}$")
 
+    def test_privacy_allows_pattern_ids_but_rejects_literal_values(self):
+        audit.privacy_check(
+            {"pattern_id": "$credential_password"},
+            forbidden_literals=("password",),
+        )
+        with self.assertRaises(ValueError):
+            audit.privacy_check(
+                {"observed_value": "password"},
+                forbidden_literals=("password",),
+            )
+
     def test_exact_selected_sample_cohort_and_candidate_rule_inventory(self):
         ids = audit.read_selected_ids(ROOT / "tools/dex_method_callgraph_subset.sample_ids.txt")
         self.assertEqual(len(ids), 27)
