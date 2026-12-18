@@ -26,7 +26,7 @@ if (Test-Path $reference) {
     adb push "$reference" "$deviceDir/reference-groups-expanded.jsonl"
 }
 
-.\\gradlew :app:connectedOfflineDebugAndroidTest
+.\gradlew :app:connectedOfflineDebugAndroidTest
 adb pull "$deviceDir/a42-extended-dex-diagnostics.json" .
 ```
 
