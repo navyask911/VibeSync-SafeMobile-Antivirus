@@ -566,8 +566,6 @@ def main():
         )
         print(
             "Candidate diagnostic complete: 300/300 sample records and 10/10 shards. "
-            f"Android status split: {android_status_counts['FEATURES']} FEATURES + "
-            f"{android_status_counts['UNSCANNABLE']} UNSCANNABLE. "
             "Per-string prevalence, benign indicators and malicious partial conjunctions summarized."
         )
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
