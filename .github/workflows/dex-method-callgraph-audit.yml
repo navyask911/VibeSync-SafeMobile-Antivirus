@@ -1,0 +1,186 @@
+name: Debug Method-Level DEX Call-Graph Audit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/dex-method-callgraph-audit.yml"
+      - "tools/dex_method_callgraph_audit.py"
+      - "tools/stage_dex_method_graph_apks.py"
+      - "tools/test_dex_method_callgraph_audit.py"
+      - "tools/dex_method_callgraph_subset.sample_ids.txt"
+      - "tools/README_DEX_METHOD_CALLGRAPH_AUDIT.md"
+      - "tools/requirements-static-dex-audit.txt"
+      - "app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: dex-method-callgraph-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Inspect selected DEX methods and call graph (research-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SOURCE_PLAN_RUN_ID: "50075222629"
+      PRIVATE_ROOT: "${{ github.workspace }}/.private-dex-method-audit"
+    steps:
+      - name: Checkout diagnostic tooling
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/requirements-static-dex-audit.txt
+
+      - name: Install pinned private DEX-analysis dependencies
+        run: python -m pip install --disable-pip-version-check -r tools/requirements-static-dex-audit.txt
+
+      - name: Run offline privacy and determinism tests
+        run: python -m unittest discover -s tools -p 'test_dex_method_callgraph_audit.py' -v
+
+      - name: Download pinned 300-sample source plan (metadata only)
+        uses: actions/download-artifact@v4
+        with:
+          name: industry-benchmark-plan-${{ env.SOURCE_PLAN_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_PLAN_RUN_ID }}
+          path: "${{ env.PRIVATE_ROOT }}/source"
+
+      - name: Download pinned Android status shards (metadata only)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: industry-benchmark-shard-*-${{ env.SOURCE_PLAN_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_PLAN_RUN_ID }}
+          path: "${{ env.PRIVATE_ROOT }}/status-shards"
+          merge-multiple: false
+
+      - name: Reduce benchmark shards to sample ID and Android status
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "$PRIVATE_ROOT/source/plan.json" "$PRIVATE_ROOT/status-shards" "$PRIVATE_ROOT/android-status.json" tools/dex_method_callgraph_subset.sample_ids.txt <<'PY'
+          import collections, json, pathlib, sys
+          plan_path, shards_root, output_path, ids_path = map(pathlib.Path, sys.argv[1:])
+          plan = json.loads(plan_path.read_text(encoding="utf-8"))
+          expected = {x["sample_id"]: x["label"] for x in plan["samples"]}
+          files = sorted(shards_root.rglob("android-groups-*.jsonl"))
+          assert len(files) >= 10, "benchmark_android_shard_artifacts_missing"
+          statuses = {}
+          for path in files:
+              for line in path.read_text(encoding="utf-8").splitlines():
+                  if not line.strip():
+                      continue
+                  row = json.loads(line)
+                  sid, status = row.get("sample_id"), row.get("android_status")
+                  assert sid in expected, "unexpected_benchmark_sample"
+                  assert status in ("FEATURES", "UNSCANNABLE"), "invalid_android_status"
+                  assert sid not in statuses, "duplicate_benchmark_sample"
+                  statuses[sid] = status
+          assert set(statuses) == set(expected), "android_status_inventory_incomplete"
+          all_counts = collections.Counter(statuses.values())
+          by_label = {
+              label: dict(collections.Counter(statuses[sid] for sid, value in expected.items() if value == label))
+              for label in ("benign", "malicious")
+          }
+          assert all_counts == {"FEATURES": 204, "UNSCANNABLE": 96}, "pinned_android_status_counts_changed"
+          assert by_label == {
+              "benign": {"FEATURES": 112, "UNSCANNABLE": 88},
+              "malicious": {"FEATURES": 92, "UNSCANNABLE": 8},
+          }, "pinned_android_label_status_counts_changed"
+          selected = [x.strip() for x in ids_path.read_text(encoding="utf-8").splitlines()
+                      if x.strip() and not x.lstrip().startswith("#")]
+          assert len(selected) == 27 and len(set(selected)) == 27
+          assert all(sid in statuses for sid in selected)
+          output_path.write_text(json.dumps({"samples": [{"sample_id": sid, "android_status": statuses[sid]}
+                                              for sid in sorted(selected)]}, separators=(",", ":")) + "\n",
+                                 encoding="utf-8")
+          selected_counts = collections.Counter(statuses[sid] for sid in selected)
+          print(f"Validated pinned 300-sample status inventory: {dict(all_counts)}")
+          print(f"Reduced selected 27-sample status metadata: {dict(selected_counts)}")
+          PY
+
+      - name: Download and SHA-256 verify selected APKs (ephemeral)
+        run: |
+          set -euo pipefail
+          python tools/stage_dex_method_graph_apks.py \
+            --plan-json "$PRIVATE_ROOT/source/plan.json" \
+            --sample-ids-file tools/dex_method_callgraph_subset.sample_ids.txt \
+            --output-dir "$PRIVATE_ROOT/apks" \
+            --source-plan-run-id "$SOURCE_PLAN_RUN_ID"
+
+      - name: Run offline method-level DEX and call-graph audit
+        run: |
+          set -euo pipefail
+          mkdir -p "$PRIVATE_ROOT/output"
+          python tools/dex_method_callgraph_audit.py \
+            --plan-json "$PRIVATE_ROOT/source/plan.json" \
+            --apk-root "$PRIVATE_ROOT/apks" \
+            --sample-ids-file tools/dex_method_callgraph_subset.sample_ids.txt \
+            --android-status-json "$PRIVATE_ROOT/android-status.json" \
+            --rules-source app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar \
+            --source-plan-run-id "$SOURCE_PLAN_RUN_ID" \
+            --diagnostic-run-id "$GITHUB_RUN_ID" \
+            --output-json "$PRIVATE_ROOT/output/dex-method-callgraph-audit.json" \
+            --output-markdown "$PRIVATE_ROOT/output/DEX_METHOD_CALLGRAPH_AUDIT.md"
+
+      - name: Verify cohort, zero-indicator baseline, and privacy
+        run: |
+          python - "$PRIVATE_ROOT/output/dex-method-callgraph-audit.json" tools/dex_method_callgraph_subset.sample_ids.txt <<'PY'
+          import json, sys
+          from pathlib import Path
+          from tools.dex_method_callgraph_audit import privacy_check
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          ids = [x.strip() for x in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()
+                 if x.strip() and not x.lstrip().startswith("#")]
+          assert report["selected_sample_count"] == 27
+          assert report["label_counts"] == {"benign": 6, "malicious": 21}
+          assert {x["sample_id"] for x in report["samples"]} == set(ids)
+          zero_expected = {
+              "malware-m0004", "malware-m0005", "malware-m0016", "malware-m0018",
+              "malware-m0034", "malware-m0040", "malware-m0042", "malware-m0057",
+              "malware-m0058", "malware-m0065", "malware-m0099",
+          }
+          zero_actual = {x["sample_id"] for x in report["samples"]
+                         if x["metrics"]["zero_candidate_indicator_sample"]}
+          assert zero_actual == zero_expected, "zero_candidate_indicator_sample_set_changed"
+          privacy_check(report)
+          assert report["privacy"]["apk_uploaded"] is False
+          assert report["privacy"]["raw_dex_uploaded"] is False
+          assert report["privacy"]["apk_hashes_exported"] is False
+          assert report["privacy"]["package_identifiers_exported"] is False
+          assert report["privacy"]["raw_class_or_method_names_exported"] is False
+          assert report["privacy"]["raw_literals_exported"] is False
+          assert report["privacy"]["paths_exported"] is False
+          assert report["privacy"]["signer_details_exported"] is False
+          assert report["privacy"]["user_data_collected"] is False
+          assert report["privacy"]["apk_installed_or_executed"] is False
+          print("Verified 27 selected samples, exact 11-sample zero-indicator set, and exported-artifact privacy.")
+          PY
+
+      - name: Upload normalized structural findings only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dex-method-callgraph-audit-${{ github.run_id }}
+          path: |
+            ${{ env.PRIVATE_ROOT }}/output/dex-method-callgraph-audit.json
+            ${{ env.PRIVATE_ROOT }}/output/DEX_METHOD_CALLGRAPH_AUDIT.md
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove private APKs, plan, and benchmark status files
+        if: always()
+        run: rm -rf "$PRIVATE_ROOT"

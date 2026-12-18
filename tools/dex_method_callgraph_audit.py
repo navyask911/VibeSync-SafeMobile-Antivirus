@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Privacy-preserving, debug-only method/call-graph DEX audit."""
+from __future__ import annotations
+import argparse, hashlib, json, re, sys, zipfile
+from collections import Counter, defaultdict, deque
+from pathlib import Path
+
+SOURCE_PLAN_RUN=50075222629
+SAMPLE_RE=re.compile(r"^(?:fdroid-b|malware-m)\d{4}$")
+INVOKE_RE=re.compile(r"(L[^;\s,]+;)->([^\s(,]+)\(([^)]*)\)(\S+)")
+REG_RE=re.compile(r"\b[vp]\d+\b")
+CONST_STR_RE=re.compile(r'^\s*([vp]\d+)\s*,\s*("(?:\\.|[^"\\])*")')
+CONST_CLS_RE=re.compile(r"^\s*([vp]\d+)\s*,\s*(L[^\s,]+;)")
+LIFECYCLE={"<init>","<clinit>","onCreate","onStart","onResume","onPause","onStop","onDestroy","onRestart","onNewIntent","onActivityResult","onReceive","onBind","onUnbind","onRebind","onStartCommand","onAccessibilityEvent","onInterrupt","onServiceConnected","query","insert","update","delete","call","attachBaseContext","onCreateView"}
+
+def fail(code): raise ValueError(code)
+def sha_file(path):
+    h=hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda:f.read(1024*1024),b""): h.update(block)
+    return h.hexdigest()
+def stable_id(value,prefix): return prefix+hashlib.sha256(value.encode()).hexdigest()[:20]
+def norm_class(value):
+    value=value.strip().strip('"')
+    return value if value.startswith("L") and value.endswith(";") else "L"+value.replace(".","/").strip("/")+";"
+def read_selected_ids(path):
+    ids=[x.strip() for x in path.read_text(encoding="utf-8").splitlines() if x.strip() and not x.lstrip().startswith("#")]
+    if len(ids)!=27 or len(set(ids))!=27 or any(not SAMPLE_RE.fullmatch(x) for x in ids): fail("selected_sample_id_contract_invalid")
+    return ids
+def parse_candidate_patterns(path):
+    src=path.read_text(encoding="utf-8"); rules={}
+    for m in re.finditer(r"(?s)\brule\s+([A-Za-z_]\w*)\s*\{(.*?)\}",src):
+        body=m.group(2)
+        if "strings:" not in body or "condition:" not in body: fail("candidate_rule_schema_invalid")
+        section=body.split("strings:",1)[1].split("condition:",1)[0]; pats={}
+        for p in re.finditer(r'(?m)^\s*(\$\w+)\s*=\s*"((?:\\.|[^"\\])+)"\s+ascii(?:\s+nocase)?\s*$',section):
+            try: lit=json.loads('"'+p.group(2)+'"')
+            except Exception: lit=p.group(2).replace(r'\"','"').replace(r'\\','\\')
+            if p.group(1) in pats: fail("candidate_pattern_duplicate")
+            pats[p.group(1)]=lit
+        if pats:
+            if m.group(1) in rules: fail("candidate_rule_duplicate")
+            rules[m.group(1)]=pats
+    expected={"Takopii_Overlay_Banker_DEX","Takopii_RAT_Composite_DEX","Takopii_DCL_Reflection_Indicator","Takopii_Dropper_Config_DEX"}
+    if set(rules)!=expected: fail("candidate_rule_inventory_changed")
+    return rules
+def _pattern_hits(text,rules):
+    found=[]
+    for rid,patterns in rules.items():
+        for pid,lit in patterns.items():
+            if lit and (lit in text or pid in {"$credential_password","$credential_username"} and lit.lower() in text.lower()):
+                found.append((rid,pid))
+    return found
+def _decode_const_string(output):
+    m=CONST_STR_RE.match(output)
+    if not m: return None
+    reg,encoded=m.groups()
+    try: return reg,json.loads(encoded)
+    except Exception: return reg,encoded[1:-1]
+def _decode_const_class(output):
+    m=CONST_CLS_RE.match(output)
+    return (m.group(1),m.group(2)) if m else None
+
+def _api_category(owner,name):
+    lo,mn=owner.lower(),name.lower()
+    if "/audiorecord;" in lo and mn in ("<init>","startrecording","read"): return "capture_audio"
+    if ("/cameramanager;" in lo and mn=="opencamera") or ("/cameradevice;" in lo and mn in ("createcapturesession","createcapturebuilder","capture","setrepeatingrequest")) or ("/hardware/camera;" in lo and mn in ("open","takepicture","startpreview")): return "capture_camera"
+    if ("/mediaprojection;" in lo or "/displaymanager;" in lo) and mn=="createvirtualdisplay": return "capture_screen"
+    if "ldexclassloader;" in lo: return "loader_dex_class_loader"
+    if "linmemorydexclassloader;" in lo: return "loader_in_memory_dex_class_loader"
+    if "lpathclassloader;" in lo: return "loader_path_class_loader"
+    if "classloader;" in lo and mn=="loadclass": return "loader_load_class"
+    if "ljava/lang/class;" in lo and mn in ("forname","getmethod","getdeclaredmethod"): return "reflection_lookup"
+    if "ljava/lang/reflect/method;" in lo and mn=="invoke": return "reflection_invoke"
+    if any(x in lo for x in ("/socket;","/datagramsocket;","/sslsocket;")):
+        if mn in ("<init>","connect"): return "network_socket_endpoint"
+        if mn in ("getoutputstream","send","write"): return "network_socket_sink"
+    if "httpurlconnection;" in lo or "httpsurlconnection;" in lo:
+        if mn=="setrequestmethod": return "network_http_request_config"
+        if mn=="connect": return "network_http_endpoint"
+        if mn=="getoutputstream": return "network_http_sink"
+    if any(x in lo for x in ("lokhttp3/","lokio/")) and mn in ("execute","enqueue","newwebsocket","send","writeto","write"): return "network_library_sink"
+    if "websocket" in lo and mn=="connect": return "network_websocket_endpoint"
+    if "websocket" in lo and mn in ("send","write"): return "network_websocket_sink"
+    if any(x in lo for x in ("laccessibilityservice;","laccessibilityevent;","laccessibilitynodeinfo;")): return "accessibility_api"
+    if "lwindowmanager;" in lo and mn=="addview": return "overlay_api"
+    if "lnotificationlistenerservice;" in lo or "lnotificationmanager;" in lo: return "notification_api"
+    if any(x in lo for x in ("linputmethodmanager;","ltextwatcher;","ledittext;")): return "credential_input_api"
+    if "ldevicepolicymanager;" in lo or "ldeviceadminreceiver;" in lo: return "device_admin_api"
+    if "lpackagemanager;" in lo and mn in ("getinstalledpackages","getinstalledapplications","getpackageinfo","getapplicationinfo","queryintentactivities","checkpermission"): return "package_introspection_api"
+    if any(x in lo for x in ("ljavax/crypto/","ljava/security/messagedigest;","ljava/security/signature;","ljava/security/keystore;")): return "crypto_api"
+    if any(x in lo for x in ("ljava/io/fileoutputstream;","ljava/io/randomaccessfile;")): return "file_write_api"
+    if "sharedpreferences$editor" in lo and mn in ("putstring","putboolean","commit","apply"): return "preferences_write_api"
+    if ("ljava/lang/runtime;" in lo and mn=="exec") or ("lprocessbuilder;" in lo and mn=="start"): return "process_execution_api"
+    if "landroid/webkit/webview;" in lo: return "webview_api"
+    return None
+def _component_descriptors(apk,package_name):
+    result=set()
+    for accessor in ("get_application","get_activities","get_services","get_receivers","get_providers"):
+        try: values=getattr(apk,accessor)()
+        except Exception: values=None
+        names=[values] if isinstance(values,str) else (values or [])
+        for raw in names:
+            if not isinstance(raw,str) or not raw: continue
+            name=raw.strip()
+            if name.startswith("L") and name.endswith(";"): result.add(name); continue
+            if name.startswith("."): name=package_name+name
+            elif "." not in name and package_name: name=package_name+"."+name
+            result.add(norm_class(name))
+    return result
+def _bounded_paths(graph,starts,ends,limit=16):
+    out=[]; endset=set(ends)
+    for start in sorted(set(starts)):
+        q=deque([(start,[start])]); seen={start}
+        while q and len(out)<limit:
+            node,path=q.popleft()
+            if node in endset: out.append(path); break
+            for nxt in sorted(graph.get(node,())):
+                if nxt not in seen: seen.add(nxt); q.append((nxt,path+[nxt]))
+    return out
+def _normalize_records(records,package_name,components,string_pool_presence,native_present,defined_class_descriptors=None):
+    bykey={r["key"]:r for r in records}; graph={k:set() for k in bykey}
+    for r in records: graph[r["key"]].update(t for t in r["calls"] if t in bykey)
+    roots={r["key"] for r in records if r["class_desc"] in components and r["method_name"] in LIFECYCLE}
+    reachable=set(roots); q=deque(sorted(roots))
+    while q:
+        cur=q.popleft()
+        for nxt in sorted(graph[cur]):
+            if nxt not in reachable: reachable.add(nxt); q.append(nxt)
+    prefix="L"+(package_name or "").replace(".","/").rstrip("/")+"/"
+    def role(r):
+        app=r["class_desc"].startswith(prefix)
+        return ("reachable_app_code" if app else "reachable_bundled_library_code") if r["key"] in reachable else ("unreachable_app_code_from_manifest_roots" if app else "unreached_bundled_library_code")
+    mids={k:stable_id(k,"m_") for k in bykey}; classes=defined_class_descriptors or {r["class_desc"] for r in records}; cids={x:stable_id(x,"c_") for x in classes}
+    refs=[]; sites=[]; loaders=[]; reflections=[]; caps=defaultdict(set); sinks=defaultdict(set)
+    rel={"reachable_app_code":"direct_reachable_app_code","reachable_bundled_library_code":"transitive_reachable_bundled_library_code","unreachable_app_code_from_manifest_roots":"unreachable_app_code","unreached_bundled_library_code":"unreachable_bundled_library_code"}
+    for r in records:
+        key=r["key"]; cid=cids[r["class_desc"]]; mid=mids[key]; reach=role(r); ns="app_namespace" if r["class_desc"].startswith(prefix) else "bundled_non_app_namespace"
+        for rid,pid,kind in r["pattern_refs"]: refs.append({"rule_id":rid,"pattern_id":pid,"reference_kind":kind,"class_id":cid,"method_id":mid,"namespace_role":ns,"reachability":reach,"reference_relationship":rel[reach],"dex_index":r["dex_index"]})
+        unique={(x["category"],x["owner"],x["target"]):x for x in r["api_sites"]}
+        for cat,owner,target in sorted(unique):
+            item={"api_category":cat,"caller_class_id":cid,"caller_method_id":mid,"target_class_id":stable_id(owner,"c_"),"target_method_id":stable_id(target,"t_"),"reachability":reach,"dex_index":r["dex_index"]}
+            if cat=="reflection_resolved_target_candidate": item["resolution_status"]="register_argument_literal_match_not_runtime_proof"
+            sites.append(item)
+            if cat.startswith("capture_"): caps[cat].add(key)
+            if cat.startswith("network_") and cat.endswith("_sink"): sinks[cat].add(key)
+            if cat.startswith("loader_"): loaders.append(item)
+            if cat.startswith("reflection_"): reflections.append(item)
+    paths=[]
+    for cap,nodes in sorted(caps.items()):
+        for sink,ends in sorted(sinks.items()):
+            for path in _bounded_paths(graph,sorted(nodes),sorted(ends)):
+                ids=[mids[x] for x in path]
+                paths.append({"capture_category":cap,"network_category":sink,"relationship":"same_method_direct" if len(ids)==1 else "one_call_edge" if len(ids)==2 else "transitive_call_path","path_method_ids":ids,"caller_callee_method_edges":[{"caller_method_id":ids[i],"callee_method_id":ids[i+1]} for i in range(len(ids)-1)]})
+    refids={(x["rule_id"],x["pattern_id"]) for x in refs}
+    pool=[{"rule_id":r,"pattern_id":p,"present_only_in_dex_string_pool":(r,p) not in refids} for r,p in sorted(string_pool_presence)]
+    counts=Counter(x["api_category"] for x in sites)
+    return {"metrics":{"dex_count":len({x["dex_index"] for x in records}),"class_count":len(classes),"defined_method_count":len(records),"concrete_method_count":sum(x["has_code"] for x in records),"internal_call_edge_count":sum(len(v) for v in graph.values()),"manifest_entrypoint_root_count":len(roots),"manifest_reachable_method_count":len(reachable),"app_namespace_class_count":sum(x.startswith(prefix) for x in classes),"bundled_non_app_namespace_class_count":sum(not x.startswith(prefix) for x in classes),"native_library_present":native_present,"candidate_indicator_reference_count":len(refs),"zero_candidate_indicator_sample":not refids and not string_pool_presence,"api_category_counts":dict(sorted(counts.items())),"unreachable_method_count":len(set(bykey)-reachable)},"pattern_references":sorted(refs,key=lambda x:(x["rule_id"],x["pattern_id"],x["dex_index"],x["class_id"],x["method_id"],x["reference_kind"])),"dex_string_pool_only_patterns":pool,"api_sites":sorted(sites,key=lambda x:(x["api_category"],x["caller_method_id"],x["target_method_id"])),"capture_to_network_paths":sorted(paths,key=lambda x:(x["capture_category"],x["network_category"],x["path_method_ids"])),"dynamic_loading":{"loader_constructor_invoked":any(x["api_category"] in {"loader_dex_class_loader","loader_in_memory_dex_class_loader","loader_path_class_loader"} for x in loaders),"loader_class_load_invoked":any(x["api_category"]=="loader_load_class" for x in loaders),"loader_sites":sorted(loaders,key=lambda x:(x["api_category"],x["caller_method_id"])),"reflective_lookup_or_invoke_present":bool(reflections),"reflection_sites":sorted(reflections,key=lambda x:(x["api_category"],x["caller_method_id"])),"reflection_target_call_candidates":[x for x in reflections if x["api_category"]=="reflection_resolved_target_candidate"],"reflection_target_argument_resolution":"bounded_register_literal_tracking; candidates are not runtime execution proof"},"limitations":["call_graph_uses_static_invoke_targets_only","manifest_entrypoint_roots_are_approximate_framework_callbacks","reflection_and_dynamic_dispatch_edges_may_be_missing","register_tracking_covers_literal_string_and_class_register_moves_only","capture_to_network_paths_are_call_graph_reachability_not_taint_proof","native_jni_and_runtime_loaded_code_are_not_disassembled","bundled_non_app_namespace_does_not_prove_third_party_origin","unreached_code_may_be_reflection_or_framework_entrypoint_reachable"]}
+def _parse_apk(apk_path,rules):
+    from androguard.core.apk import APK
+    from androguard.core.dex import DEX
+    apk=APK(str(apk_path)); names=list(apk.get_dex_names())
+    if not apk.is_valid_APK() or not names: fail("apk_or_dex_invalid")
+    package=apk.get_package() or ""; components=_component_descriptors(apk,package)
+    records=[]; defined=set(); pool=set()
+    with zipfile.ZipFile(apk_path) as z: native=any(x.filename.startswith("lib/") and x.filename.endswith(".so") for x in z.infolist())
+    for dx,dxname in enumerate(names):
+        dex=DEX(apk.get_file(dxname),using_api=apk.get_target_sdk_version())
+        try:
+            for item in dex.get_strings():
+                value=item.get_value() if hasattr(item,"get_value") else str(item)
+                for rid,pats in rules.items():
+                    for pid,lit in pats.items():
+                        if lit and (lit in value or pid in {"$credential_password","$credential_username"} and lit.lower() in value.lower()): pool.add((rid,pid))
+        except Exception: pass
+        for cls in dex.get_classes():
+            desc=cls.get_name(); defined.add(desc)
+            for meth in cls.get_methods():
+                name,mdesc=meth.get_name(),meth.get_descriptor(); key=desc+"->"+name+mdesc
+                row={"key":key,"class_desc":desc,"method_name":name,"dex_index":dx,"calls":set(),"pattern_refs":set(),"api_sites":[],"has_code":False}
+                try: insns=list(meth.get_instructions() or [])
+                except Exception: insns=[]
+                row["has_code"]=bool(insns); rstr={}; rcls={}; rmethod={}; pending_class=None; pending_method=None
+                for ins in insns:
+                    op=ins.get_name() or ""; out=ins.get_output() or ""
+                    if not op.startswith("move-result-object"): pending_class=None; pending_method=None
+                    cs=_decode_const_string(out) if op.startswith("const-string") else None
+                    cc=_decode_const_class(out) if op=="const-class" else None
+                    if cs: rstr[cs[0]]=cs[1]
+                    if cc: rcls[cc[0]]=cc[1]
+                    if op.startswith(("move-object","move ")):
+                        regs=REG_RE.findall(out)
+                        if len(regs)>=2:
+                            d,s=regs[:2]
+                            if s in rstr: rstr[d]=rstr[s]
+                            if s in rcls: rcls[d]=rcls[s]
+                            if s in rmethod: rmethod[d]=rmethod[s]
+                    probe=cs[1] if cs else out
+                    for rid,pid in _pattern_hits(probe,rules):
+                        kind="constant_string" if cs else "invoke_reference" if op.startswith("invoke-") else "class_type_reference" if op in ("new-instance","const-class","check-cast","instance-of") else "other_instruction_reference"
+                        row["pattern_refs"].add((rid,pid,kind))
+                    if not op.startswith("invoke-"):
+                        if op.startswith("move-result-object"):
+                            regs=REG_RE.findall(out)
+                            if regs and pending_class: rcls[regs[0]]=pending_class
+                            if regs and pending_method: rmethod[regs[0]]=pending_method
+                            pending_class=pending_method=None
+                        continue
+                    m=INVOKE_RE.search(out)
+                    if not m: continue
+                    owner,mn,args,ret=m.groups(); regs=REG_RE.findall(out[:m.start()])
+                    target=owner+"->"+mn+"("+args+")"+ret; row["calls"].add(target)
+                    cat=_api_category(owner,mn)
+                    if cat: row["api_sites"].append({"category":cat,"owner":owner,"target":target})
+                    if owner=="Ljava/lang/Class;" and mn=="forName" and regs:
+                        val=rstr.get(regs[0])
+                        if val: pending_class=norm_class(val)
+                    elif owner=="Ljava/lang/Class;" and mn in ("getDeclaredMethod","getMethod"):
+                        cl=rcls.get(regs[0],"") if regs else ""; mv=rstr.get(regs[1],"") if len(regs)>1 else ""
+                        if cl and mv: pending_method=cl+"->"+mv
+                    elif "classloader;" in owner.lower() and mn=="loadClass":
+                        val=rstr.get(regs[1],"") if len(regs)>1 else ""
+                        if val: pending_class=norm_class(val)
+                    elif owner=="Ljava/lang/reflect/Method;" and mn=="invoke" and regs and regs[0] in rmethod:
+                        row["api_sites"].append({"category":"reflection_target_invoke","owner":"","target":rmethod[regs[0]]})
+                records.append(row)
+        del dex
+    keys={x["key"] for x in records}
+    for row in records: row["calls"]={x for x in row["calls"] if x in keys}
+    byclass=defaultdict(list)
+    for row in records: byclass[row["class_desc"]].append(row)
+    for row in records:
+        updated=[]
+        for site in row["api_sites"]:
+            if site["category"]=="reflection_target_invoke":
+                owner,_,mn=site["target"].partition("->")
+                for target in [x for x in byclass.get(owner,[]) if x["method_name"]==mn][:8]:
+                    updated.append({"category":"reflection_resolved_target_candidate","owner":target["class_desc"],"target":target["key"]})
+            else: updated.append(site)
+        row["api_sites"]=updated
+    return _normalize_records(records,package,components,pool,native,defined)
+def privacy_check(value,forbidden_literals=()):
+    keys={"apk_path","dex_path","sha256","apk_sha256","hash","url","path","package_name","package_id","class_name","method_name","descriptor","raw_string","raw_dex","apk_bytes","signer","certificate","user_data","literal","source_url","dex_entry_name"}
+    if isinstance(value,dict):
+        for k,v in value.items():
+            if k.lower() in keys or "sha256" in k.lower(): fail("privacy_forbidden_field")
+            privacy_check(v,forbidden_literals)
+    elif isinstance(value,list):
+        for x in value: privacy_check(x,forbidden_literals)
+    elif isinstance(value,str):
+        if re.search(r"(?i)https?://|wss?://|[0-9a-f]{64}|L[a-zA-Z0-9_/$]+;->|(?:com|org|net)\.[A-Za-z0-9_.]{4,}",value): fail("privacy_sensitive_value_detected")
+        if any(lit and lit in value for lit in forbidden_literals): fail("privacy_raw_candidate_literal_detected")
+def audit(args):
+    if args.source_plan_run_id!=SOURCE_PLAN_RUN: fail("unexpected_source_plan_run_id")
+    plan=json.loads(args.plan_json.read_text(encoding="utf-8")); rows=plan.get("samples") if isinstance(plan,dict) else None
+    if not isinstance(rows,list) or len(rows)!=300: fail("pinned_plan_must_contain_300_samples")
+    byid={x["sample_id"]:x for x in rows}
+    if len(byid)!=300 or Counter(x.get("label") for x in rows)!={"benign":200,"malicious":100}: fail("pinned_plan_inventory_invalid")
+    ids=read_selected_ids(args.sample_ids_file); counts=Counter(byid[x]["label"] for x in ids if x in byid)
+    if counts!={"benign":6,"malicious":21} or any(x not in byid for x in ids): fail("selected_cohort_plan_mismatch")
+    doc=json.loads(args.android_status_json.read_text(encoding="utf-8")); status={}
+    for row in doc.get("samples",[]):
+        if row.get("sample_id") in ids:
+            if row.get("android_status") not in ("FEATURES","UNSCANNABLE"): fail("android_status_entry_invalid")
+            status[row["sample_id"]]=row["android_status"]
+    if set(status)!=set(ids): fail("android_status_selected_inventory_mismatch")
+    patterns=parse_candidate_patterns(args.rules_source); samples=[]
+    for sample in ids:
+        source=byid[sample]; apk=args.apk_root/(sample+".apk")
+        if apk.is_symlink() or not apk.is_file(): fail("selected_apk_missing_or_symlink")
+        if sha_file(apk)!=str(source.get("sha256","")).lower(): fail("pinned_apk_digest_mismatch")
+        samples.append({"sample_id":sample,"label":source["label"],"android_status":status[sample],"analysis_status":"COMPLETE",**_parse_apk(apk,patterns)})
+    payload={"schema_version":"1.0","source_plan_run_id":args.source_plan_run_id,"diagnostic_run_id":args.diagnostic_run_id,"selected_sample_count":len(samples),"label_counts":dict(counts),"android_status_counts":dict(Counter(x["android_status"] for x in samples)),"analysis_status":"COMPLETE","privacy":{"apk_uploaded":False,"raw_dex_uploaded":False,"apk_hashes_exported":False,"package_identifiers_exported":False,"raw_class_or_method_names_exported":False,"raw_literals_exported":False,"paths_exported":False,"signer_details_exported":False,"user_data_collected":False,"apk_installed_or_executed":False,"analysis_network_access":False},"samples":samples}
+    literals=[v for x in patterns.values() for v in x.values()]; privacy_check(payload,literals)
+    args.output_json.parent.mkdir(parents=True,exist_ok=True); args.output_json.write_text(json.dumps(payload,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+    lines=["# Method-level DEX and call-graph audit","",f"- Source plan run: {args.source_plan_run_id}",f"- Diagnostic run: {args.diagnostic_run_id}",f"- Samples: {len(samples)} ({counts['benign']} benign, {counts['malicious']} malicious)",f"- Android status: {dict(payload['android_status_counts'])}","- APKs installed or executed: no","- APK/DEX bytes uploaded: no","","## Sample profiles","","| Sample | Label | Status | Classes | Methods | Call edges | Capture/network paths | Loader invoked | Reflection lookup | Zero indicators |","|---|---|---|---:|---:|---:|---:|---|---|---:|"]
+    for x in samples:
+        m=x["metrics"]; d=x["dynamic_loading"]
+        lines.append(f"| {x['sample_id']} | {x['label']} | {x['android_status']} | {m['class_count']} | {m['defined_method_count']} | {m['internal_call_edge_count']} | {len(x['capture_to_network_paths'])} | {d['loader_constructor_invoked'] or d['loader_class_load_invoked']} | {d['reflective_lookup_or_invoke_present']} | {m['zero_candidate_indicator_sample']} |")
+    lines += ["","## Pattern reference ownership","","Pattern references contain structural hashes only; raw descriptors, class/method names and DEX literals are not exported.",""]
+    for x in samples:
+        if x["pattern_references"]:
+            lines += [f"### {x['sample_id']}","","| Rule | Pattern ID | Reference kind | Namespace | Reachability | Class ID | Method ID |","|---|---|---|---|---|---|---|"]
+            for ref in x["pattern_references"]:
+                lines.append(f"| {ref['rule_id']} | {ref['pattern_id']} | {ref['reference_kind']} | {ref['namespace_role']} | {ref['reachability']} | {ref['class_id']} | {ref['method_id']} |")
+            lines.append("")
+    lines += ["## Capture-to-network paths","","Static call-graph reachability only; not register-level taint proof or proof of data transfer.",""]
+    for x in samples:
+        for p in x["capture_to_network_paths"]: lines.append(f"- {x['sample_id']}: {p['capture_category']} -> {p['network_category']} ({p['relationship']})")
+    lines += ["","## DCL and reflection","","Targets are only candidates from bounded in-method register propagation; they are not runtime execution proof.",""]
+    for x in samples:
+        d=x["dynamic_loading"]
+        if d["loader_sites"] or d["reflection_sites"]: lines.append(f"- {x['sample_id']}: loader sites={len(d['loader_sites'])}; reflection sites={len(d['reflection_sites'])}; resolved target candidates={len(d['reflection_target_call_candidates'])}")
+    lines += ["","## Interpretation limits","","Manifest lifecycle roots are approximate. Reflection, dynamic dispatch, framework callbacks outside the root set, JNI/native code and runtime-loaded DEX may hide edges. Non-app namespace does not prove third-party origin; unreached code is not proof of unused code.","","## YARA-X sufficiency","","Flat YARA-X byte-string rules cannot bind occurrences to method definitions, resolve call-graph edges, distinguish reachable code from bundled libraries, or prove capture-to-network data flow. A separate DEX structural analyzer or precomputed structural feature layer/custom module is required.","","## Privacy and production boundary","","Only sample IDs, source labels, Android status, approved rule/pattern IDs, categorical API/reachability values, structural hashes, counts and booleans are exported. Raw descriptors, class/method names, DEX strings, paths, APK hashes/bytes, signer data and user data are excluded. No production scanner or ML code is touched."]
+    md="\n".join(lines)+"\n"
+    if any(lit and lit in md for lit in literals): fail("privacy_raw_candidate_literal_in_markdown")
+    args.output_markdown.write_text(md,encoding="utf-8")
+    return payload
+def main():
+    p=argparse.ArgumentParser(description="Debug-only privacy-preserving method/call-graph DEX audit")
+    for name in ("plan-json","apk-root","sample-ids-file","android-status-json","rules-source","output-json","output-markdown"): p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--source-plan-run-id",type=int,required=True); p.add_argument("--diagnostic-run-id",type=int,required=True)
+    args=p.parse_args()
+    try: result=audit(args)
+    except Exception as exc:
+        msg=str(exc); print("SAFE STOP: "+(msg if msg.isidentifier() else type(exc).__name__),file=sys.stderr); return 2
+    print(f"Completed method/call-graph DEX audit: {result['selected_sample_count']} samples",flush=True); return 0
+if __name__=="__main__": raise SystemExit(main())
