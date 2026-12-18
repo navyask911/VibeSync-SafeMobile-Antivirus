@@ -1,6 +1,9 @@
 name: DEX Structural Diagnostic (Phase 1)
 
 on:
+  push:
+    branches:
+      - "fix/2026-12-18-dex-structural-phase1"
   pull_request:
     branches: [main]
     paths:
@@ -33,12 +36,15 @@ jobs:
     timeout-minutes: 90
     env:
       SOURCE_PLAN_RUN_ID: "${{ github.event.inputs.source_plan_run_id || '50075222629' }}"
-      PRIVATE_ROOT: "${{ runner.temp }}/dex-structural-phase1"
     steps:
       - name: Checkout analysis scaffold
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Set private working directory
+        shell: bash
+        run: echo "PRIVATE_ROOT=$RUNNER_TEMP/dex-structural-phase1" >> "$GITHUB_ENV"
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
