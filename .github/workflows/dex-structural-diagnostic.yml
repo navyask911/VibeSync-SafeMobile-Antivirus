@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dex-structural-phase1-${ github.ref }}-${ github.sha }}
+  group: dex-structural-phase1-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -32,8 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      SOURCE_PLAN_RUN_ID: "${ github.event.inputs.source_plan_run_id || '50075222629' }}"
-      PRIVATE_ROOT: "${ runner.temp }}/dex-structural-phase1"
+      SOURCE_PLAN_RUN_ID: "${{ github.event.inputs.source_plan_run_id || '50075222629' }}"
+      PRIVATE_ROOT: "${{ runner.temp }}/dex-structural-phase1"
     steps:
       - name: Checkout analysis scaffold
         uses: actions/checkout@v4
@@ -56,11 +56,11 @@ jobs:
       - name: Download immutable source benchmark plan (metadata only)
         uses: actions/download-artifact@v4
         with:
-          name: industry-benchmark-plan-${ env.SOURCE_PLAN_RUN_ID }}
-          github-token: ${ secrets.GITHUB_TOKEN }}
-          repository: ${ github.repository }}
-          run-id: ${ env.SOURCE_PLAN_RUN_ID }}
-          path: ${ env.PRIVATE_ROOT }}/source
+          name: industry-benchmark-plan-${{ env.SOURCE_PLAN_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_PLAN_RUN_ID }}
+          path: ${{ env.PRIVATE_ROOT }}/source
 
       - name: Download and verify representative APK subset
         shell: bash
@@ -158,10 +158,10 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: dex-structural-phase1-${ github.run_id }}
+          name: dex-structural-phase1-${{ github.run_id }}
           path: |
-            ${ env.PRIVATE_ROOT }}/output/dex-structural-report.json
-            ${ env.PRIVATE_ROOT }}/output/DEX_STRUCTURAL_REPORT.md
+            ${{ env.PRIVATE_ROOT }}/output/dex-structural-report.json
+            ${{ env.PRIVATE_ROOT }}/output/DEX_STRUCTURAL_REPORT.md
           if-no-files-found: error
           retention-days: 14
 
