@@ -121,6 +121,14 @@ class DexMethodCallgraphAuditTests(unittest.TestCase):
                 forbidden_literals=("password",),
             )
 
+    def test_markdown_privacy_allows_pattern_id_but_rejects_raw_literal(self):
+        rules = {"Takopii_Overlay_Banker_DEX": {"$credential_password": "password"}}
+        audit.privacy_check_markdown("Pattern ID: $credential_password", rules)
+        with self.assertRaises(ValueError):
+            audit.privacy_check_markdown(
+                "Observed literal password in a method", rules
+            )
+
     def test_exact_selected_sample_cohort_and_candidate_rule_inventory(self):
         ids = audit.read_selected_ids(ROOT / "tools/dex_method_callgraph_subset.sample_ids.txt")
         self.assertEqual(len(ids), 27)
