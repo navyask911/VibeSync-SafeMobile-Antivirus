@@ -3,7 +3,6 @@ package com.vibesync.antivirus.core.engine
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -49,12 +48,13 @@ class DebugDrebinExtendedExtractorTest {
         val top20 = listOf(48, 51, 21, 34, 15, 78, 7, 17, 11, 16, 46, 5, 54, 8, 18, 9, 35, 57, 58, 23)
         val report = JSONObject()
             .put("diagnostic", "A42 all DEX method_ids and type_ids; debug source set only")
-            .put("sample_apks_tested", JSONArray())
             .put("top20_broken_slots", JSONArray(top20))
             .put("reference_file_available", referenceFile.isFile)
         val rows = JSONArray()
+        val testedIds = JSONArray()
 
         for ((sampleId, apk) in samples) {
+            testedIds.put(sampleId)
             val result = DebugDrebinExtendedExtractor.extract(listOf(apk), schemaIndex)
             assertEquals("Baseline/extended vector length for $sampleId", 215, result.baselineVector.size)
             assertEquals("Extended vector length for $sampleId", 215, result.extendedVector.size)
@@ -126,8 +126,9 @@ class DebugDrebinExtendedExtractorTest {
             )
         }
 
+        report.put("sample_apks_tested", testedIds)
         report.put("results", rows)
-        report.put("reference_vectors_found", referenceVectors.keys.sorted().let(::JSONArray))
+        report.put("reference_vectors_found", JSONArray(referenceVectors.keys.sorted()))
         val output = File(sampleDir, "a42-extended-dex-diagnostics.json")
         output.writeText(report.toString(2), Charsets.UTF_8)
         assertTrue("A42 report was not written.", output.isFile && output.length() > 0)
@@ -182,7 +183,7 @@ class DebugDrebinExtendedExtractorTest {
         JSONArray().also { json -> vector.forEach { json.put(it.toInt()) } }
 
     private fun toJsonVector(vector: IntArray): JSONArray =
-        JSONArray().also { json -> vector.forEach(json::put) }
+        JSONArray().also { json -> vector.forEach { json.put(it) } }
 
     private fun vectorsEqual(vector: FloatArray, reference: IntArray): Boolean =
         vector.size == reference.size && vector.indices.all { vector[it].toInt() == reference[it] }
