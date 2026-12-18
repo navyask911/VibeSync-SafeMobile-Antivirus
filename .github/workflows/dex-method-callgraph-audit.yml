@@ -72,7 +72,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python - "$PRIVATE_ROOT/source/plan.json" "$PRIVATE_ROOT/status-shards" "$PRIVATE_ROOT/android-status.json" tools/dex_method_callgraph_subset.sample_ids.txt <<'PY'
+          python - "$PRIVATE_ROOT/source/plan.json" "$PRIVATE_ROOT/status-shards" "$PRIVATE_ROOT/android-status.json" tools/dex_method_callgraph_full.sample_ids.txt <<'PY'
           import collections, json, pathlib, sys
           plan_path, shards_root, output_path, ids_path = map(pathlib.Path, sys.argv[1:])
           plan = json.loads(plan_path.read_text(encoding="utf-8"))
@@ -150,7 +150,7 @@ jobs:
 
       - name: Verify cohort, zero-indicator baseline, and privacy
         run: |
-          python - "$PRIVATE_ROOT/output/dex-method-callgraph-audit.json" tools/dex_method_callgraph_subset.sample_ids.txt <<'PY'
+          python - "$PRIVATE_ROOT/output/dex-method-callgraph-audit.json" tools/dex_method_callgraph_full.sample_ids.txt <<'PY'
           import json, sys
           from pathlib import Path
           from tools.dex_method_callgraph_audit import privacy_check
