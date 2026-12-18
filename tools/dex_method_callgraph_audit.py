@@ -73,11 +73,11 @@ def _api_category(owner,name):
     if "/basedexclassloader;" in lo and mn=="<init>": return "loader_constructor_base_dex_class_loader"
     if "/dalvik/system/dexfile;" in lo and mn=="loaddex": return "loader_factory_dexfile"
     if "classloader;" in lo and mn=="loadclass": return "loader_load_class"
-    if "/java/io/file;" in lo and mn in ("<init>","getpath","getabsolutepath","getcanonicalpath","exists","canread","length"): return "loader_dex_path_io_candidate"
-    if "/android/content/context;" in lo and mn in ("getdir","getcodecachedir","getfilesdir","openfileinput"): return "loader_dex_path_io_candidate"
+    if "ljava/io/file;" in lo and mn in ("<init>","getpath","getabsolutepath","getcanonicalpath","exists","canread","length"): return "loader_dex_path_io_candidate"
+    if "landroid/content/context;" in lo and mn in ("getdir","getcodecachedir","getfilesdir","openfileinput"): return "loader_dex_path_io_candidate"
 
-    if "/java/lang/class;" in lo and mn in ("forname","getmethod","getdeclaredmethod"): return "reflection_lookup"
-    if "/java/lang/reflect/method;" in lo and mn=="invoke": return "reflection_invoke"
+    if "ljava/lang/class;" in lo and mn in ("forname","getmethod","getdeclaredmethod"): return "reflection_lookup"
+    if "ljava/lang/reflect/method;" in lo and mn=="invoke": return "reflection_invoke"
 
     if any(x in lo for x in ("/socket;","/datagramsocket;","/sslsocket;")):
         if mn in ("<init>","connect","getoutputstream"): return "network_socket_endpoint"
@@ -106,7 +106,7 @@ def _api_category(owner,name):
     if ("/java/io/fileoutputstream;" in lo or "/java/io/randomaccessfile;" in lo) and mn in ("<init>","write","writebyte","writebytes","seek"): return "file_write_api"
     if "/sharedpreferences$editor;" in lo and mn in ("putstring","putboolean","commit","apply"): return "preferences_write_api"
     if ("/java/lang/runtime;" in lo and mn=="exec") or ("/processbuilder;" in lo and mn=="start"): return "process_execution_api"
-    if "/android/webkit/webview;" in lo: return "webview_api"
+    if "landroid/webkit/webview;" in lo: return "webview_api"
     return None
 
 def _source_category(category):
@@ -446,7 +446,7 @@ def _normalize_records(records,package_name,components,string_pool_presence,nati
         "dex_string_pool_only_patterns":pool,
         "api_sites":sorted(sites,key=lambda x:(x["api_category"],x["caller_method_id"],x["target_method_id"])),
         "method_telemetry":sorted(method_telemetry,key=lambda x:(x["owner_id"],x["method_id"])),
-        "capture_to_network_paths":sorted(capture_to_network_paths,key=lambda x:(x["source_category"],x["sink_category"],x["path_method_ids"])),
+        "capture_to_network_paths":sorted(capture_to_network_paths,key=lambda x:(x["capture_category"],x["network_category"],x["path_method_ids"])),
         "source_to_sink_paths":sorted(source_to_sink_paths,key=lambda x:(x["source_category"],x["sink_category"],x["path_method_ids"])),
         "condition_evidence":conditions,
         "dynamic_loading":dynamic_loading,
