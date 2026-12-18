@@ -148,7 +148,7 @@ jobs:
             --output-json "$PRIVATE_ROOT/output/dex-method-callgraph-audit.json" \
             --output-markdown "$PRIVATE_ROOT/output/DEX_METHOD_CALLGRAPH_AUDIT.md"
 
-      - name: Verify cohort, zero-indicator baseline, and privacy
+      - name: Verify full cohort, structural metrics, and privacy schema
         run: |
           python - "$PRIVATE_ROOT/output/dex-method-callgraph-audit.json" tools/dex_method_callgraph_full.sample_ids.txt <<'PY'
           import json, sys
@@ -197,7 +197,9 @@ jobs:
           assert report["privacy"]["signer_details_exported"] is False
           assert report["privacy"]["user_data_collected"] is False
           assert report["privacy"]["apk_installed_or_executed"] is False
-          print("Verified 27 selected samples, exact 11-sample zero-indicator set, and exported-artifact privacy.")
+          assert report["privacy"]["package_group_keys_exported_raw"] is False
+          assert report["privacy"]["held_out_used_for_tuning"] is False
+          print("Verified all 300 benchmark samples, FEATURES/UNSCANNABLE separation, four condition evaluations, held-out split, and privacy schema.")
           PY
 
       - name: Upload normalized structural findings only
