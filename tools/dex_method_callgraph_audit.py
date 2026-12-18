@@ -25,7 +25,7 @@ def norm_class(value):
     return value if value.startswith("L") and value.endswith(";") else "L"+value.replace(".","/").strip("/")+";"
 def read_selected_ids(path):
     ids=[x.strip() for x in path.read_text(encoding="utf-8").splitlines() if x.strip() and not x.lstrip().startswith("#")]
-    if len(ids)!=27 or len(set(ids))!=27 or any(not SAMPLE_RE.fullmatch(x) for x in ids): fail("selected_sample_id_contract_invalid")
+    if len(ids) not in (27,300) or len(set(ids))!=len(ids) or any(not SAMPLE_RE.fullmatch(x) for x in ids): fail("selected_sample_id_contract_invalid")
     return ids
 def parse_candidate_patterns(path):
     src=path.read_text(encoding="utf-8"); rules={}
@@ -66,10 +66,14 @@ def _api_category(owner,name):
     if "/audiorecord;" in lo and mn in ("<init>","startrecording","read"): return "capture_audio"
     if ("/cameramanager;" in lo and mn=="opencamera") or ("/cameradevice;" in lo and mn in ("createcapturesession","createcapturebuilder","capture","setrepeatingrequest")) or ("/hardware/camera;" in lo and mn in ("open","takepicture","startpreview")): return "capture_camera"
     if ("/mediaprojection;" in lo or "/displaymanager;" in lo) and mn=="createvirtualdisplay": return "capture_screen"
-    if "ldexclassloader;" in lo: return "loader_dex_class_loader"
-    if "linmemorydexclassloader;" in lo: return "loader_in_memory_dex_class_loader"
-    if "lpathclassloader;" in lo: return "loader_path_class_loader"
+    if "ldexclassloader;" in lo and mn=="<init>": return "loader_constructor_dex_class_loader"
+    if "linmemorydexclassloader;" in lo and mn=="<init>": return "loader_constructor_in_memory_dex_class_loader"
+    if "lpathclassloader;" in lo and mn=="<init>": return "loader_constructor_path_class_loader"
+    if "basedexclassloader;" in lo and mn=="<init>": return "loader_constructor_base_dex_class_loader"
+    if "ldalvik/system/dexfile;" in lo and mn=="loaddex": return "loader_factory_dexfile"
     if "classloader;" in lo and mn=="loadclass": return "loader_load_class"
+    if "ljava/io/file;" in lo and mn in ("<init>","getpath","getabsolutepath","getcanonicalpath","exists","canread","length"): return "loader_dex_path_io_candidate"
+    if "landroid/content/context;" in lo and mn in ("getdir","getcodecachedir","getfilesdir","openfileinput"): return "loader_dex_path_io_candidate"
     if "ljava/lang/class;" in lo and mn in ("forname","getmethod","getdeclaredmethod"): return "reflection_lookup"
     if "ljava/lang/reflect/method;" in lo and mn=="invoke": return "reflection_invoke"
     if any(x in lo for x in ("/socket;","/datagramsocket;","/sslsocket;")):
@@ -93,6 +97,9 @@ def _api_category(owner,name):
     if "sharedpreferences$editor" in lo and mn in ("putstring","putboolean","commit","apply"): return "preferences_write_api"
     if ("ljava/lang/runtime;" in lo and mn=="exec") or ("lprocessbuilder;" in lo and mn=="start"): return "process_execution_api"
     if "landroid/webkit/webview;" in lo: return "webview_api"
+    if "lclipboardmanager;" in lo and mn in ("getprimaryclip","gettext","hasprimaryclip"): return "clipboard_api"
+    if "llocationmanager;" in lo and mn in ("getlastknownlocation","requestlocationupdates","getcurrentlocation"): return "location_api"
+    if "fusedlocationproviderclient" in lo and mn in ("getlastlocation","getcurrentlocation","requestlocationupdates"): return "location_api"
     return None
 def _component_descriptors(apk,package_name):
     result=set()
@@ -118,51 +125,285 @@ def _bounded_paths(graph,starts,ends,limit=16):
             for nxt in sorted(graph.get(node,())):
                 if nxt not in seen: seen.add(nxt); q.append((nxt,path+[nxt]))
     return out
-def _normalize_records(records,package_name,components,string_pool_presence,native_present,defined_class_descriptors=None):
-    bykey={r["key"]:r for r in records}; graph={k:set() for k in bykey}
-    for r in records: graph[r["key"]].update(t for t in r["calls"] if t in bykey)
+def _normalize_records(records,package_name,components,string_pool_presence,native_present,defined_class_descriptors=None,dex_count=None,parser_error_count=0):
+    bykey={r["key"]:r for r in records}
+    graph={k:set() for k in bykey}
+    for r in records:
+        graph[r["key"]].update(t for t in r.get("calls",()) if t in bykey)
     roots={r["key"] for r in records if r["class_desc"] in components and r["method_name"] in LIFECYCLE}
-    reachable=set(roots); q=deque(sorted(roots))
+    reachable=set(roots)
+    q=deque(sorted(roots))
     while q:
         cur=q.popleft()
         for nxt in sorted(graph[cur]):
-            if nxt not in reachable: reachable.add(nxt); q.append(nxt)
+            if nxt not in reachable:
+                reachable.add(nxt)
+                q.append(nxt)
     prefix="L"+(package_name or "").replace(".","/").rstrip("/")+"/"
-    def role(r):
-        app=r["class_desc"].startswith(prefix)
-        return ("reachable_app_code" if app else "reachable_bundled_library_code") if r["key"] in reachable else ("unreachable_app_code_from_manifest_roots" if app else "unreached_bundled_library_code")
-    mids={k:stable_id(k,"m_") for k in bykey}; classes=defined_class_descriptors or {r["class_desc"] for r in records}; cids={x:stable_id(x,"c_") for x in classes}
-    refs=[]; sites=[]; loaders=[]; reflections=[]; caps=defaultdict(set); sinks=defaultdict(set)
-    rel={"reachable_app_code":"direct_reachable_app_code","reachable_bundled_library_code":"transitive_reachable_bundled_library_code","unreachable_app_code_from_manifest_roots":"unreachable_app_code","unreached_bundled_library_code":"unreachable_bundled_library_code"}
+    classes=defined_class_descriptors or {r["class_desc"] for r in records}
+    class_ids={x:stable_id(x,"c_") for x in classes}
+    method_ids={k:stable_id(k,"m_") for k in bykey}
+
+    def owner_category(desc):
+        if not isinstance(desc,str) or not desc.startswith("L") or not desc.endswith(";"):
+            return "unknown"
+        if prefix!="L/" and desc.startswith(prefix):
+            return "app"
+        low=desc.lower()
+        if low.startswith(("Ljava/","Ljavax/","Landroid/","Ldalvik/","Ljdk/","Lsun/")):
+            return "platform"
+        return "library"
+
+    def reachability(r):
+        is_reachable=r["key"] in reachable
+        if is_reachable:
+            state="reachable"
+        elif not roots:
+            state="unknown"
+        else:
+            state="unreachable"
+        reasons=[]
+        if not roots:
+            reasons.append("missing_root")
+        if r.get("unresolved_internal_invoke_count",0):
+            reasons.append("unresolved_invoke")
+        if any(x in r.get("invoke_kinds",set()) for x in ("invoke-virtual","invoke-interface","invoke-polymorphic","invoke-custom")):
+            reasons.append("virtual_interface_dispatch")
+        if r.get("native_method",False):
+            reasons.append("native_boundary")
+        cats={x.get("category","") for x in r.get("api_sites",[])}
+        if any(x.startswith("loader_") for x in cats):
+            reasons.append("runtime_loading")
+        if any(x.startswith("reflection_") for x in cats):
+            reasons.append("reflection")
+        if state=="unreachable" and not reasons:
+            reasons.append("not_reached_from_known_roots")
+        return state,sorted(set(reasons))
+
+    refs=[]
+    sites=[]
+    loader_sites=[]
+    reflection_sites=[]
+    source_nodes=defaultdict(set)
+    sink_nodes=defaultdict(set)
+    capture_nodes=defaultdict(set)
+    network_nodes=defaultdict(set)
+    method_telemetry=[]
+    categories=Counter()
+
+    rel={
+        "reachable_app_code":"direct_reachable_app_code",
+        "reachable_bundled_library_code":"transitive_reachable_bundled_library_code",
+        "unreachable_app_code_from_manifest_roots":"unreachable_app_code",
+        "unreached_bundled_library_code":"unreachable_bundled_library_code",
+    }
     for r in records:
-        key=r["key"]; cid=cids[r["class_desc"]]; mid=mids[key]; reach=role(r); ns="app_namespace" if r["class_desc"].startswith(prefix) else "bundled_non_app_namespace"
-        for rid,pid,kind in r["pattern_refs"]: refs.append({"rule_id":rid,"pattern_id":pid,"reference_kind":kind,"class_id":cid,"method_id":mid,"namespace_role":ns,"reachability":reach,"reference_relationship":rel[reach],"dex_index":r["dex_index"]})
-        unique={(x["category"],x["owner"],x["target"]):x for x in r["api_sites"]}
+        key=r["key"]
+        cid=class_ids.get(r["class_desc"],stable_id(r["class_desc"],"c_"))
+        mid=method_ids[key]
+        own=owner_category(r["class_desc"])
+        state,reasons=reachability(r)
+        role=("reachable_app_code" if own=="app" else "reachable_bundled_library_code") if state=="reachable" else ("unreachable_app_code_from_manifest_roots" if own=="app" else "unreached_bundled_library_code")
+        for rid,pid,kind in r.get("pattern_refs",set()):
+            refs.append({
+                "rule_id":rid,"pattern_id":pid,"reference_kind":kind,
+                "class_id":cid,"owner_id":stable_id(r["class_desc"],"o_"),
+                "method_id":mid,"ownership_category":own,
+                "namespace_role":"app_namespace" if own=="app" else "non_app_namespace",
+                "reachability":role,"reachability_state":state,
+                "reachability_reasons":reasons,
+                "reference_relationship":rel[role],"dex_index":r["dex_index"],
+            })
+        unique={(x["category"],x["owner"],x["target"]):x for x in r.get("api_sites",[])}
+        method_api_categories=[]
         for cat,owner,target in sorted(unique):
-            item={"api_category":cat,"caller_class_id":cid,"caller_method_id":mid,"target_class_id":stable_id(owner,"c_"),"target_method_id":stable_id(target,"t_"),"reachability":reach,"dex_index":r["dex_index"]}
-            if cat=="reflection_resolved_target_candidate": item["resolution_status"]="register_argument_literal_match_not_runtime_proof"
+            target_ownership=owner_category(owner)
+            src=_source_category(cat)
+            sink=_sink_category(cat)
+            confidence=("bounded_reflection_candidate_not_runtime_proof"
+                        if cat=="reflection_resolved_target_candidate"
+                        else "direct_dex_invoke_with_heuristic_api_mapping")
+            item={
+                "api_category":cat,
+                "caller_owner_id":stable_id(r["class_desc"],"o_"),
+                "caller_class_id":cid,"caller_method_id":mid,
+                "caller_ownership_category":own,
+                "target_owner_id":stable_id(owner,"o_") if owner else None,
+                "target_class_id":stable_id(owner,"c_") if owner else None,
+                "target_method_id":stable_id(target,"t_"),
+                "target_ownership_category":target_ownership if owner else "unknown",
+                "reachability_state":state,"reachability_reasons":reasons,
+                "source_category":src,"sink_category":sink,
+                "resolution_confidence":confidence,
+                "dex_index":r["dex_index"],
+            }
             sites.append(item)
-            if cat.startswith("capture_"): caps[cat].add(key)
-            if cat.startswith("network_") and cat.endswith("_sink"): sinks[cat].add(key)
-            if cat.startswith("loader_"): loaders.append(item)
-            if cat.startswith("reflection_"): reflections.append(item)
-    paths=[]
-    for cap,nodes in sorted(caps.items()):
-        for sink,ends in sorted(sinks.items()):
-            for path in _bounded_paths(graph,sorted(nodes),sorted(ends)):
-                ids=[mids[x] for x in path]
-                paths.append({"capture_category":cap,"network_category":sink,"relationship":"same_method_direct" if len(ids)==1 else "one_call_edge" if len(ids)==2 else "transitive_call_path","path_method_ids":ids,"caller_callee_method_edges":[{"caller_method_id":ids[i],"callee_method_id":ids[i+1]} for i in range(len(ids)-1)]})
-    refids={(x["rule_id"],x["pattern_id"]) for x in refs}
-    pool=[{"rule_id":r,"pattern_id":p,"present_only_in_dex_string_pool":(r,p) not in refids} for r,p in sorted(string_pool_presence)]
-    counts=Counter(x["api_category"] for x in sites)
-    return {"metrics":{"dex_count":len({x["dex_index"] for x in records}),"class_count":len(classes),"defined_method_count":len(records),"concrete_method_count":sum(x["has_code"] for x in records),"internal_call_edge_count":sum(len(v) for v in graph.values()),"manifest_entrypoint_root_count":len(roots),"manifest_reachable_method_count":len(reachable),"app_namespace_class_count":sum(x.startswith(prefix) for x in classes),"bundled_non_app_namespace_class_count":sum(not x.startswith(prefix) for x in classes),"native_library_present":native_present,"candidate_indicator_reference_count":len(refs),"zero_candidate_indicator_sample":not refids and not string_pool_presence,"api_category_counts":dict(sorted(counts.items())),"unreachable_method_count":len(set(bykey)-reachable)},"pattern_references":sorted(refs,key=lambda x:(x["rule_id"],x["pattern_id"],x["dex_index"],x["class_id"],x["method_id"],x["reference_kind"])),"dex_string_pool_only_patterns":pool,"api_sites":sorted(sites,key=lambda x:(x["api_category"],x["caller_method_id"],x["target_method_id"])),"capture_to_network_paths":sorted(paths,key=lambda x:(x["capture_category"],x["network_category"],x["path_method_ids"])),"dynamic_loading":{"loader_constructor_invoked":any(x["api_category"] in {"loader_dex_class_loader","loader_in_memory_dex_class_loader","loader_path_class_loader"} for x in loaders),"loader_class_load_invoked":any(x["api_category"]=="loader_load_class" for x in loaders),"loader_sites":sorted(loaders,key=lambda x:(x["api_category"],x["caller_method_id"])),"reflective_lookup_or_invoke_present":bool(reflections),"reflection_sites":sorted(reflections,key=lambda x:(x["api_category"],x["caller_method_id"])),"reflection_target_call_candidates":[x for x in reflections if x["api_category"]=="reflection_resolved_target_candidate"],"reflection_target_argument_resolution":"bounded_register_literal_tracking; candidates are not runtime execution proof"},"limitations":["call_graph_uses_static_invoke_targets_only","manifest_entrypoint_roots_are_approximate_framework_callbacks","reflection_and_dynamic_dispatch_edges_may_be_missing","register_tracking_covers_literal_string_and_class_register_moves_only","capture_to_network_paths_are_call_graph_reachability_not_taint_proof","native_jni_and_runtime_loaded_code_are_not_disassembled","bundled_non_app_namespace_does_not_prove_third_party_origin","unreached_code_may_be_reflection_or_framework_entrypoint_reachable"]}
+            categories[cat]+=1
+            method_api_categories.append(cat)
+            if src and own=="app" and state=="reachable":
+                source_nodes[src].add(key)
+            if sink and sink!="config_endpoint" and own=="app" and state=="reachable":
+                sink_nodes[sink].add(key)
+            if src=="capture" and own=="app" and state=="reachable":
+                capture_nodes[src].add(key)
+            if sink in ("http_request_body","socket_write") and own=="app" and state=="reachable":
+                network_nodes[sink].add(key)
+            if cat.startswith("loader_"):
+                loader_sites.append(item)
+            if cat.startswith("reflection_"):
+                reflection_sites.append(item)
+        interesting=bool(unique or r.get("pattern_refs") or r.get("native_method"))
+        if interesting:
+            method_telemetry.append({
+                "owner_id":stable_id(r["class_desc"],"o_"),
+                "method_id":mid,
+                "ownership_category":own,
+                "reachability_state":state,
+                "reachability_reasons":reasons,
+                "api_categories":sorted(set(method_api_categories)),
+                "candidate_pattern_reference_count":len(r.get("pattern_refs",set())),
+                "unresolved_internal_invoke_count":r.get("unresolved_internal_invoke_count",0),
+                "external_invoke_target_count":r.get("external_invoke_target_count",0),
+                "dispatch_kinds":sorted(r.get("invoke_kinds",set())),
+                "native_method":bool(r.get("native_method",False)),
+            })
+
+    source_to_sink_paths=[]
+    for source_category,nodes in sorted(source_nodes.items()):
+        for sink_category,ends in sorted(sink_nodes.items()):
+            for path in _bounded_paths(graph,sorted(nodes),sorted(ends),limit=64):
+                ids=[method_ids[x] for x in path]
+                source_to_sink_paths.append({
+                    "source_category":source_category,
+                    "sink_category":sink_category,
+                    "relationship":"same_method_direct" if len(ids)==1 else "one_call_edge" if len(ids)==2 else "transitive_call_path",
+                    "path_method_ids":ids,
+                    "resolution_confidence":"static_internal_callgraph_reachability_not_dataflow",
+                })
+    capture_to_network_paths=[
+        x for x in source_to_sink_paths
+        if x["source_category"]=="capture" and x["sink_category"] in ("http_request_body","socket_write")
+    ]
+
+    candidate_pattern_ids={(x["rule_id"],x["pattern_id"]) for x in refs}
+    pool=[{"rule_id":r,"pattern_id":p,"present_only_in_dex_string_pool":(r,p) not in candidate_pattern_ids}
+          for r,p in sorted(string_pool_presence)]
+    loader_constructors={
+        "loader_constructor_dex_class_loader",
+        "loader_constructor_in_memory_dex_class_loader",
+        "loader_constructor_path_class_loader",
+        "loader_constructor_base_dex_class_loader",
+    }
+    loader_factories={"loader_factory_dexfile"}
+    loader_creation_nodes={
+        x["caller_method_id"] for x in loader_sites
+        if x["api_category"] in loader_constructors|loader_factories
+        and x["caller_ownership_category"]=="app" and x["reachability_state"]=="reachable"
+    }
+    loader_path_io_count=sum(x["api_category"]=="loader_dex_path_io_candidate" for x in loader_sites)
+    loader_use_nodes={
+        x["caller_method_id"] for x in loader_sites
+        if x["api_category"]=="loader_load_class"
+        and x["caller_ownership_category"]=="app" and x["reachability_state"]=="reachable"
+    }
+    reflection_invoke_nodes={
+        x["caller_method_id"] for x in reflection_sites
+        if x["api_category"]=="reflection_invoke"
+        and x["caller_ownership_category"]=="app" and x["reachability_state"]=="reachable"
+    }
+    dynamic_use_nodes=loader_use_nodes|reflection_invoke_nodes
+    linked_paths=_bounded_paths(
+        graph,
+        [k for k in bykey if method_ids[k] in loader_creation_nodes],
+        [k for k in bykey if method_ids[k] in dynamic_use_nodes],
+        limit=32,
+    ) if loader_creation_nodes and dynamic_use_nodes else []
+    loader_reflection_linked=bool(linked_paths)
+    resolved_reflection_count=sum(x["api_category"]=="reflection_resolved_target_candidate" for x in reflection_sites)
+    reflection_invoke_count=sum(x["api_category"]=="reflection_invoke" for x in reflection_sites)
+    reachable_source_present=bool(source_nodes)
+    reachable_sink_present=bool(sink_nodes)
+    conditions={
+        "whole_dex_string_candidate":bool(candidate_pattern_ids or string_pool_presence),
+        "reachability_filtered_api_match":reachable_source_present and reachable_sink_present,
+        "loader_reflection_motif":loader_reflection_linked,
+        "source_to_sink_chain":bool(source_to_sink_paths),
+    }
+    internal_edges=sum(len(v) for v in graph.values())
+    unresolved_internal=sum(r.get("unresolved_internal_invoke_count",0) for r in records)
+    external_targets=sum(r.get("external_invoke_target_count",0) for r in records)
+    unknown_methods=sum(1 for r in records if reachability(r)[0]=="unknown")
+    native_methods=sum(1 for r in records if r.get("native_method",False))
+    reflection_count=sum(x["api_category"] in ("reflection_lookup","reflection_invoke","reflection_resolved_target_candidate") for x in reflection_sites)
+    metrics={
+        "dex_count":dex_count if dex_count is not None else len({x["dex_index"] for x in records}),
+        "class_count":len(classes),
+        "defined_method_count":len(records),
+        "concrete_method_count":sum(x["has_code"] for x in records),
+        "internal_call_edge_count":internal_edges,
+        "unresolved_internal_invoke_edge_count":unresolved_internal,
+        "external_invoke_target_count":external_targets,
+        "reflection_site_count":reflection_count,
+        "native_method_count":native_methods,
+        "instruction_parse_error_count":parser_error_count,
+        "parser_completeness":"complete" if parser_error_count==0 else "partial",
+        "manifest_entrypoint_root_count":len(roots),
+        "manifest_reachable_method_count":len(reachable),
+        "unknown_reachability_method_count":unknown_methods,
+        "app_namespace_class_count":sum(owner_category(x)=="app" for x in classes),
+        "bundled_non_app_namespace_class_count":sum(owner_category(x)=="library" for x in classes),
+        "platform_class_count":sum(owner_category(x)=="platform" for x in classes),
+        "native_library_present":native_present,
+        "candidate_indicator_reference_count":len(refs),
+        "zero_candidate_indicator_sample":not candidate_pattern_ids and not string_pool_presence,
+        "api_category_counts":dict(sorted(categories.items())),
+        "unreachable_method_count":len(set(bykey)-reachable),
+    }
+    dynamic_loading={
+        "constructor_invocation_count":sum(x["api_category"] in loader_constructors for x in loader_sites),
+        "factory_invocation_count":sum(x["api_category"] in loader_factories for x in loader_sites),
+        "dex_path_creation_retrieval_site_count":loader_path_io_count,
+        "load_class_site_count":sum(x["api_category"]=="loader_load_class" for x in loader_sites),
+        "reflection_lookup_site_count":sum(x["api_category"]=="reflection_lookup" for x in reflection_sites),
+        "reflection_invoke_site_count":reflection_invoke_count,
+        "resolved_reflection_target_count":resolved_reflection_count,
+        "unresolved_reflection_case_count":max(0,reflection_invoke_count-resolved_reflection_count),
+        "loader_reflection_linked_motif":loader_reflection_linked,
+        "loader_reflection_linked_path_count":len(linked_paths),
+        "loader_sites":sorted(loader_sites,key=lambda x:(x["api_category"],x["caller_method_id"])),
+        "reflection_sites":sorted(reflection_sites,key=lambda x:(x["api_category"],x["caller_method_id"])),
+    }
+    return {
+        "metrics":metrics,
+        "sample_group_id":stable_id(package_name,"g_") if package_name else None,
+        "pattern_references":sorted(refs,key=lambda x:(x["rule_id"],x["pattern_id"],x["dex_index"],x["class_id"],x["method_id"],x["reference_kind"])),
+        "dex_string_pool_only_patterns":pool,
+        "api_sites":sorted(sites,key=lambda x:(x["api_category"],x["caller_method_id"],x["target_method_id"])),
+        "method_telemetry":sorted(method_telemetry,key=lambda x:(x["owner_id"],x["method_id"])),
+        "capture_to_network_paths":sorted(capture_to_network_paths,key=lambda x:(x["source_category"],x["sink_category"],x["path_method_ids"])),
+        "source_to_sink_paths":sorted(source_to_sink_paths,key=lambda x:(x["source_category"],x["sink_category"],x["path_method_ids"])),
+        "condition_evidence":conditions,
+        "dynamic_loading":dynamic_loading,
+        "limitations":[
+            "call_graph_uses_static_invoke_targets_only",
+            "manifest_entrypoint_roots_are_approximate_framework_callbacks",
+            "reflection_and_dynamic_dispatch_edges_may_be_missing",
+            "register_tracking_covers_literal_string_and_class_register_moves_only",
+            "source_to_sink_paths_are_call_graph_reachability_not_taint_proof",
+            "native_jni_and_runtime_loaded_code_are_not_disassembled",
+            "bundled_non_app_namespace_does_not_prove_third_party_origin",
+            "unreached_code_may_be_reflection_or_framework_entrypoint_reachable",
+            "loader_reflection_motif_requires_a_static_path_between_observed_sites",
+        ],
+    }
+
 def _parse_apk(apk_path,rules):
     from androguard.core.apk import APK
     from androguard.core.dex import DEX
     apk=APK(str(apk_path)); names=list(apk.get_dex_names())
     if not apk.is_valid_APK() or not names: fail("apk_or_dex_invalid")
     package=apk.get_package() or ""; components=_component_descriptors(apk,package)
-    records=[]; defined=set(); pool=set()
+    records=[]; defined=set(); pool=set(); instruction_parse_errors=0
     with zipfile.ZipFile(apk_path) as z: native=any(x.filename.startswith("lib/") and x.filename.endswith(".so") for x in z.infolist())
     for dx,dxname in enumerate(names):
         dex=DEX(apk.get_file(dxname),using_api=apk.get_target_sdk_version())
@@ -177,9 +418,13 @@ def _parse_apk(apk_path,rules):
             desc=cls.get_name(); defined.add(desc)
             for meth in cls.get_methods():
                 name,mdesc=meth.get_name(),meth.get_descriptor(); key=desc+"->"+name+mdesc
-                row={"key":key,"class_desc":desc,"method_name":name,"dex_index":dx,"calls":set(),"pattern_refs":set(),"api_sites":[],"has_code":False}
-                try: insns=list(meth.get_instructions() or [])
-                except Exception: insns=[]
+                row={"key":key,"class_desc":desc,"method_name":name,"dex_index":dx,"calls":set(),"pattern_refs":set(),"api_sites":[],"has_code":False,"native_method":False,"invoke_kinds":set(),"unresolved_internal_invoke_count":0,"external_invoke_target_count":0}
+                try:
+                    insns=list(meth.get_instructions() or [])
+                except Exception:
+                    insns=[]; instruction_parse_errors+=1; row["instruction_parse_error"]=True
+                try: row["native_method"]=bool(int(meth.get_access_flags()) & 0x100)
+                except Exception: row["native_method"]="native" in str(getattr(meth,"get_access_flags_string",lambda:"")()).lower()
                 row["has_code"]=bool(insns); rstr={}; rcls={}; rmethod={}; pending_class=None; pending_method=None
                 for ins in insns:
                     op=ins.get_name() or ""; out=ins.get_output() or ""
@@ -209,6 +454,7 @@ def _parse_apk(apk_path,rules):
                     m=INVOKE_RE.search(out)
                     if not m: continue
                     owner,mn,args,ret=m.groups(); regs=REG_RE.findall(out[:m.start()])
+                    row["invoke_kinds"].add(op)
                     target=owner+"->"+mn+"("+args+")"+ret; row["calls"].add(target)
                     cat=_api_category(owner,mn)
                     if cat: row["api_sites"].append({"category":cat,"owner":owner,"target":target})
@@ -226,7 +472,14 @@ def _parse_apk(apk_path,rules):
                 records.append(row)
         del dex
     keys={x["key"] for x in records}
-    for row in records: row["calls"]={x for x in row["calls"] if x in keys}
+    class_names={x["class_desc"] for x in records}
+    for row in records:
+        raw_targets=set(row["calls"])
+        internal_missing={x for x in raw_targets if x.split("->",1)[0] in class_names and x not in keys}
+        external={x for x in raw_targets if x.split("->",1)[0] not in class_names}
+        row["unresolved_internal_invoke_count"]=len(internal_missing)
+        row["external_invoke_target_count"]=len(external)
+        row["calls"]={x for x in raw_targets if x in keys}
     byclass=defaultdict(list)
     for row in records: byclass[row["class_desc"]].append(row)
     for row in records:
@@ -238,7 +491,7 @@ def _parse_apk(apk_path,rules):
                     updated.append({"category":"reflection_resolved_target_candidate","owner":target["class_desc"],"target":target["key"]})
             else: updated.append(site)
         row["api_sites"]=updated
-    return _normalize_records(records,package,components,pool,native,defined)
+    return _normalize_records(records,package,components,pool,native,defined,len(names),instruction_parse_errors)
 def privacy_check_markdown(markdown,patterns):
     """Allow approved $pattern_id labels while rejecting their raw literals."""
     safe_text=markdown
