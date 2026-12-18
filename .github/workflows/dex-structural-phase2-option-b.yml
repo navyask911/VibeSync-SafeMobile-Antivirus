@@ -135,7 +135,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$PRIVATE_ROOT/apks"
           python - "$PRIVATE_ROOT/source/plan.json" "$COHORT" tools/dex_structural_subset.sample_ids.txt "$PRIVATE_ROOT/apks" <<'PY'
-          import concurrent.futures, hashlib, json, re, sys, urllib.request
+          import concurrent.futures, hashlib, json, re, sys, time, urllib.error, urllib.request
           from pathlib import Path
           plan_path, cohort, ids_path, root = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
           plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
@@ -169,7 +169,7 @@ jobs:
               request = urllib.request.Request(url, headers={"User-Agent":"SafeMobile-Static-Research/2.0"})
               target, partial = root / (sid + ".apk"), root / ("." + sid + ".partial")
               err = None
-              for attempt in range(3):
+              for attempt in range(7):
                   digest, size = hashlib.sha256(), 0
                   try:
                       with urllib.request.urlopen(request, timeout=120) as response, partial.open("wb") as out:
@@ -186,10 +186,16 @@ jobs:
                   except Exception as exc:
                       err = type(exc).__name__
                       partial.unlink(missing_ok=True)
-                      if attempt == 2: raise RuntimeError("sample_stage_failed:" + sid + ":" + err)
+                      if isinstance(exc, urllib.error.HTTPError) and exc.code not in (408, 425, 429, 500, 502, 503, 504):
+                          raise RuntimeError("sample_stage_failed:" + sid + ":HTTP_" + str(exc.code))
+                      if attempt == 6:
+                          raise RuntimeError("sample_stage_failed:" + sid + ":" + err)
+                      delay = min(2 ** attempt * 2, 30)
+                      print(f"Retrying {sid}: {err}; attempt {attempt + 2}/7 after {delay}s")
+                      time.sleep(delay)
               raise RuntimeError("sample_stage_failed")
           total = 0
-          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
               for size in pool.map(stage, selected):
                   total += size
                   if total > max_total: raise RuntimeError("corpus_total_size_limit_exceeded")
