@@ -343,7 +343,7 @@ internal fun V17BottomNavigationBar(selectedTab: String, isDark: Boolean, onSele
                         ) {
                             Icon(
                                 icon,
-                                contentDescription = label,
+                                contentDescription = "$label tab",
                                 modifier = Modifier.padding(horizontal = 17.dp, vertical = 3.dp).size(22.dp),
                                 tint = if (selected) c.green else c.muted
                             )
