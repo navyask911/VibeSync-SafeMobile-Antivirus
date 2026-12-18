@@ -28,6 +28,11 @@ internal data class CandidateYaraRuleMatch(
     val matchedPatterns: List<CandidateYaraPatternMatch>
 )
 
+internal data class CandidateYaraStringDefinition(
+    val literal: String,
+    val caseInsensitive: Boolean
+)
+
 internal data class CandidateYaraScanResult(
     val state: String,
     val matches: List<CandidateYaraRuleMatch>
@@ -41,12 +46,14 @@ internal data class CandidateYaraScanResult(
  */
 internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
     private val rules: Rules
+    val rulePatternDefinitions: Map<String, Map<String, CandidateYaraStringDefinition>>
     val rulePatterns: Map<String, Set<String>>
 
     init {
         val source = assets.open(ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
         require(source.isNotBlank()) { "Candidate YARA source is empty." }
-        rulePatterns = parseRulePatterns(source)
+        rulePatternDefinitions = parseRulePatterns(source)
+        rulePatterns = rulePatternDefinitions.mapValues { (_, definitions) -> definitions.keys }
         require(rulePatterns.keys == EXPECTED_RULE_IDS) {
             "Candidate YARA rule inventory does not match the approved four-rule set."
         }
@@ -87,6 +94,43 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
                 .sortedWith(compareBy<CandidateYaraRuleMatch> { it.ruleId }.thenBy { it.componentName })
             CandidateYaraScanResult(if (ordered.isEmpty()) "NO_MATCH" else "MATCHES", ordered)
         }
+    }
+
+    /**
+     * Emit only per-pattern booleans for every candidate rule. This is a second
+     * bounded pass over the same manifest/DEX scope and never exports literals
+     * or component bytes. It runs for MATCHES and NO_MATCH samples so the
+     * aggregator can calculate complete per-string prevalence.
+     */
+    internal suspend fun inspectStringPresence(
+        apk: File
+    ): Map<String, Map<String, Boolean>> = withContext(Dispatchers.IO) {
+        val found = rulePatternDefinitions.mapValues { (_, definitions) ->
+            definitions.keys.associateWithTo(linkedMapOf()) { false }
+        }
+        val extraction = ApkContentExtractor().forEachComponent(
+            apk,
+            allowManifestOnly = true
+        ) { component ->
+            check(isAllowedComponentName(component.entryName)) {
+                "Candidate string probe received a component outside the bounded manifest/DEX scope."
+            }
+            for ((ruleId, definitions) in rulePatternDefinitions) {
+                val values = found[ruleId]!!
+                for ((patternId, definition) in definitions) {
+                    if (values[patternId] != true &&
+                        containsAscii(component.bytes, definition)
+                    ) {
+                        values[patternId] = true
+                    }
+                }
+            }
+            true
+        }
+        check(extraction is ApkExtractionOutcome.Complete) {
+            "Candidate string-presence pass did not complete."
+        }
+        found.toSortedMap().mapValues { (_, values) -> values.toSortedMap() }
     }
 
     override fun close() {
@@ -216,10 +260,12 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
         }
     }
 
-    private fun parseRulePatterns(source: String): Map<String, Set<String>> {
+    private fun parseRulePatterns(
+        source: String
+    ): Map<String, Map<String, CandidateYaraStringDefinition>> {
         val ruleRegex = Regex("""(?s)\brule\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{(.*?)\}""")
-        val patternRegex = Regex("""(?m)^\s*(\$\w+)\s*=\s*"([^"\r\n]+)"\s+ascii(?:\s+nocase)?\s*$""")
-        val parsed = linkedMapOf<String, Set<String>>()
+        val patternRegex = Regex("""(?m)^\s*(\$\w+)\s*=\s*"([^"\r\n]+)"\s+ascii(?:\s+(nocase))?\s*$""")
+        val parsed = linkedMapOf<String, Map<String, CandidateYaraStringDefinition>>()
         for (match in ruleRegex.findAll(source)) {
             val ruleId = match.groupValues[1]
             val body = match.groupValues[2]
@@ -227,13 +273,52 @@ internal class CandidateYaraXScanner(assets: AssetManager) : AutoCloseable {
                 "Candidate rule lacks a strings or condition section."
             }
             val section = body.substringAfter("strings:").substringBefore("condition:")
-            val ids = patternRegex.findAll(section).map { it.groupValues[1] }.toSet()
-            check(ids.isNotEmpty()) { "Candidate rule has no supported ASCII indicators." }
-            check(parsed.put(ruleId, ids) == null) { "Candidate rule identifier is duplicated." }
+            val definitions = linkedMapOf<String, CandidateYaraStringDefinition>()
+            for (pattern in patternRegex.findAll(section)) {
+                val patternId = pattern.groupValues[1]
+                val definition = CandidateYaraStringDefinition(
+                    literal = pattern.groupValues[2],
+                    caseInsensitive = pattern.groupValues[3].equals("nocase", ignoreCase = true)
+                )
+                check(definitions.put(patternId, definition) == null) {
+                    "Candidate pattern identifier is duplicated."
+                }
+            }
+            check(definitions.isNotEmpty()) { "Candidate rule has no supported ASCII indicators." }
+            check(parsed.put(ruleId, definitions.toSortedMap()) == null) {
+                "Candidate rule identifier is duplicated."
+            }
         }
         check(parsed.isNotEmpty()) { "No instrumentation candidate rules were parsed." }
         return parsed.toSortedMap()
     }
+
+    /** Exact ASCII indicator probe; honors candidate rule nocase modifiers. */
+    private fun containsAscii(
+        haystack: ByteArray,
+        definition: CandidateYaraStringDefinition
+    ): Boolean {
+        val needle = definition.literal.toByteArray(Charsets.US_ASCII)
+        if (needle.isEmpty() || needle.size > haystack.size) return false
+        for (start in 0..(haystack.size - needle.size)) {
+            var equal = true
+            for (offset in needle.indices) {
+                val actual = haystack[start + offset].toInt() and 0xff
+                val expected = needle[offset].toInt() and 0xff
+                val left = if (definition.caseInsensitive) foldAscii(actual) else actual
+                val right = if (definition.caseInsensitive) foldAscii(expected) else expected
+                if (left != right) {
+                    equal = false
+                    break
+                }
+            }
+            if (equal) return true
+        }
+        return false
+    }
+
+    private fun foldAscii(value: Int): Int =
+        if (value in 65..90) value + 32 else value
 
     private fun isAllowedComponentName(value: String): Boolean =
         value == "AndroidManifest.xml" || Regex("""classes(?:[0-9]+)?\.dex""").matches(value)
