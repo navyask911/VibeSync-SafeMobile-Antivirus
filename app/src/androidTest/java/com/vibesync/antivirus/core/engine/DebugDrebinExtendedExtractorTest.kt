@@ -152,6 +152,22 @@ class DebugDrebinExtendedExtractorTest {
     private fun collectBinary215Vectors(value: Any?, output: MutableList<IntArray>) {
         when (value) {
             is JSONObject -> {
+                if (value.length() == 215) {
+                    val bits = IntArray(215)
+                    var valid = true
+                    for (index in 0 until 215) {
+                        val item = value.opt(index.toString())
+                        if (item !is Number || item.toInt() !in 0..1) {
+                            valid = false
+                            break
+                        }
+                        bits[index] = item.toInt()
+                    }
+                    if (valid) {
+                        output += bits
+                        return
+                    }
+                }
                 val keys = value.keys()
                 while (keys.hasNext()) collectBinary215Vectors(value.get(keys.next()), output)
             }
