@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""Analysis-only, privacy-preserving DEX structure report. No APK code executes."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.metadata
+import json
+import multiprocessing
+import os
+from pathlib import Path
+import re
+import sys
+import time
+import zipfile
+from collections import Counter, defaultdict, deque
+from datetime import datetime, timezone
+
+SOURCE_RUN = 50075222629
+SAMPLE_RE = re.compile(r"^(?:fdroid-b|malware-m)\d{4}$")
+INVOKE_RE = re.compile(r"(L[^;\s,]+;)->([^\s(,]+)\(([^)]*)\)(\S+)?")
+STRING_RE = re.compile(r'"((?:\\.|[^"\\]){1,512})"')
+GLOBAL_LIMITATIONS = [
+    "static_call_graph_is_approximate",
+    "no_register_level_taint_or_argument_dataflow_proof",
+    "dynamic_dispatch_and_indirect_calls_may_be_unresolved",
+    "reflection_target_resolution_uses_literal_name_matches_only",
+    "native_code_and_jni_behavior_are_not_analyzed",
+    "obfuscated_identifiers_can_reduce_semantic_recovery",
+    "runtime_conditions_and_network_responses_are_not_observed",
+]
+FORBIDDEN_KEYS = {"apk_path", "dex_path", "sha256", "hash", "url", "domain", "ip",
+                  "package_name", "class_name", "method_name", "descriptor", "raw_dex",
+                  "raw_string", "literal", "file_path", "source_url", "bytes"}
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+def read_ids(path: Path) -> list[str]:
+    ids = [x.strip() for x in path.read_text(encoding="utf-8").splitlines()
+           if x.strip() and not x.lstrip().startswith("#")]
+    if len(ids) != 35 or len(ids) != len(set(ids)) or any(not SAMPLE_RE.fullmatch(x) for x in ids):
+        raise ValueError("subset_sample_id_contract_invalid")
+    return ids
+
+def load_plan(path: Path) -> dict[str, dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data.get("samples") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or len(rows) != 300:
+        raise ValueError("pinned_plan_must_contain_300_samples")
+    counts = Counter(x.get("label") for x in rows)
+    if counts != Counter({"benign": 200, "malicious": 100}):
+        raise ValueError("pinned_plan_label_counts_invalid")
+    result = {x["sample_id"]: x for x in rows}
+    if len(result) != 300:
+        raise ValueError("pinned_plan_ids_not_unique")
+    return result
+
+def _api_flags(target: str) -> set[str]:
+    s = target.lower()
+    flags = set()
+    def has(owner: str, *names: str) -> bool:
+        return owner in s and any("->" + n.lower() + "(" in s for n in names)
+    if any(x in s for x in ("ldalvik/system/dexclassloader;", "lpathclassloader;",
+                              "linmemorydexclassloader;", "lbaseclassloader;")) or has(
+                                  "ljava/lang/classloader;", "loadClass"):
+        flags.add("loader")
+    if has("ljava/lang/class;", "forName", "getDeclaredMethod", "getMethod") or \
+       has("ljava/lang/reflect/method;", "invoke") or "getdeclaredmethod(" in s:
+        flags.add("reflection")
+    if has("landroid/content/res/assetmanager;", "open", "openFd", "openNonAsset") or \
+       has("landroid/content/res/resources;", "openRawResource", "openRawResourceFd"):
+        flags.add("source_assets")
+    if has("landroid/content/context;", "getFilesDir", "getCacheDir", "openFileInput") or \
+       "ljava/io/fileinputstream;" in s or "ljava/io/randomaccessfile;" in s:
+        flags.add("source_local")
+    if has("ljava/net/url;", "openConnection", "openStream") or \
+       has("ljava/net/urlconnection;", "getInputStream") or \
+       has("ljava/net/httpurlconnection;", "getInputStream", "connect") or \
+       "lokhttp3/" in s and any("->"+n+"(" in s for n in ("execute","enqueue")):
+        flags.add("source_remote")
+    if any(x in s for x in ("lcipher;", "ljavax/crypto/cipher;")) and "->dofinal(" in s or \
+       "->decode(" in s and any(x in s for x in ("base64","decoder")) or \
+       any(x in s for x in ("linflater;", "lzipinputstream;", "lgzipinputstream;")):
+        flags.add("decoder")
+    if ("lsignature;" in s and "->verify(" in s) or \
+       ("lmessagedigest;" in s and "->isequal(" in s) or \
+       ("lcertificate;" in s and "->verify(" in s) or \
+       ("lpackagemanager;" in s and "->checksignatures(" in s):
+        flags.add("integrity")
+    if any(x in s for x in ("lcameramanager;", "lcameradevice;", "lcamera;", "laudiorecord;",
+                             "lmediaprojection;", "lclipboardmanager;")) or \
+       ("laccessibilitynodeinfo;" in s and any("->"+n+"(" in s for n in ("getText","getContentDescription"))):
+        flags.add("capture")
+    if any(x in s for x in ("lsocket;", "ldatagramsocket;", "lhttpurlconnection;",
+                             "lwebsocket;", "lokhttp3/")) and \
+       any("->"+n+"(" in s for n in ("getOutputStream","send","execute","enqueue","writeTo")):
+        flags.add("network_sink")
+    if has("lwindowmanager;", "addView"):
+        flags.add("overlay_create")
+    if any(x in s for x in ("lpackagemanager;", "lactivitymanager;")) and \
+       any("->"+n+"(" in s for n in ("getPackageInfo","getApplicationInfo","getInstalledPackages",
+                                     "queryIntentActivities","getRunningTasks","getRunningAppProcesses")):
+        flags.add("target_context")
+    if ("laccessibilitynodeinfo;" in s and any("->"+n+"(" in s for n in ("getText","getContentDescription"))) or \
+       "linputmethodmanager;" in s or "ltextwatcher;" in s:
+        flags.add("credential_semantics")
+    if any(x in s for x in ("lfileoutputstream;", "lrandomaccessfile;")) and \
+       any("->"+n+"(" in s for n in ("<init>","write","writeBytes")):
+        flags.add("payload_write")
+    if any(x in s for x in ("lpackageinstaller;", "ldexclassloader;", "lpathclassloader;",
+                             "linmemorydexclassloader;")) or "->loadclass(" in s:
+        flags.add("executable_load")
+    if any(x in s for x in ("->getinputstream(", "->openconnection(", "->openstream(")):
+        flags.add("config_retrieval")
+    return flags
+
+def _components(graph: dict[str, set[str]]) -> dict[str, int]:
+    component, n = {}, 0
+    for node in graph:
+        if node in component:
+            continue
+        queue, component[node] = deque([node]), n
+        while queue:
+            cur = queue.popleft()
+            for nxt in graph[cur]:
+                if nxt not in component:
+                    component[nxt] = n
+                    queue.append(nxt)
+        n += 1
+    return component
+
+def build_findings(records: list[dict], defined_names: set[str] | None = None) -> dict:
+    defined_names = defined_names or set()
+    by_key = {r["key"]: r for r in records}
+    graph = {r["key"]: set() for r in records}
+    for r in records:
+        for dst in r["calls"]:
+            if dst in graph:
+                graph[r["key"]].add(dst)
+                graph[dst].add(r["key"])
+    components = _components(graph)
+    all_flags = set().union(*(r["flags"] for r in records)) if records else set()
+    literal_names = set().union(*(r["strings"] for r in records)) if records else set()
+    reflection = "reflection" in all_flags
+    loader = "loader" in all_flags
+    source_cats = set()
+    for r in records:
+        source_cats.update(x for x in r["flags"] if x.startswith("source_"))
+    if "source_remote" in source_cats:
+        source = "remote"
+    elif "source_assets" in source_cats:
+        source = "assets"
+    elif "source_local" in source_cats:
+        source = "local_storage"
+    else:
+        source = "unknown"
+    source_methods = [r["key"] for r in records if "capture" in r["flags"]]
+    sink_methods = [r["key"] for r in records if "network_sink" in r["flags"]]
+    reachable = any(components.get(x) == components.get(y) for x in source_methods for y in sink_methods)
+    config_methods = [r["key"] for r in records if "config_retrieval" in r["flags"]]
+    write_methods = [r["key"] for r in records if "payload_write" in r["flags"]]
+    exec_methods = [r["key"] for r in records if "executable_load" in r["flags"]]
+    overlay_methods = [r["key"] for r in records if "overlay_create" in r["flags"]]
+    target_methods = [r["key"] for r in records if "target_context" in r["flags"]]
+    credential_methods = [r["key"] for r in records if "credential_semantics" in r["flags"]]
+    config = bool(config_methods)
+    write = bool(write_methods)
+    execute = bool(exec_methods)
+    overlay = bool(overlay_methods)
+    target = bool(target_methods)
+    creds = bool(credential_methods)
+    overlay_semantics = any(components.get(a) == components.get(b) == components.get(c)
+                            for a in overlay_methods for b in target_methods for c in credential_methods)
+    config_chain = any(components.get(a) == components.get(b) == components.get(c)
+                       for a in config_methods for b in write_methods for c in exec_methods)
+    reflection_literals = set().union(*(r["strings"] for r in records if "reflection" in r["flags"])) if reflection else set()
+    reflection_resolved = bool(reflection_literals & defined_names) if reflection else False
+    confidence_path = "medium" if reachable else ("low" if source_methods and sink_methods else "low")
+    return {
+      "dynamic_loading": {
+        "source_category": source,
+        "source_categories_observed": sorted(source_cats),
+        "loader_api_present": loader,
+        "reflection_api_present": reflection,
+        "reflection_targets_resolved": reflection_resolved,
+        "payload_decoded": "decoder" in all_flags,
+        "integrity_verified": "integrity" in all_flags,
+        "confidence": "medium" if loader and source != "unknown" else ("low" if loader or reflection else "none"),
+        "limitations": ["source_category_is_api_context_not_verified_payload_origin",
+                        "reflection_target_resolution_is_literal_name_matching_only"]
+      },
+      "capture_to_network": {
+        "capture_api_present": "capture" in all_flags,
+        "sink_api_present": "network_sink" in all_flags,
+        "reachable_path_approx": reachable,
+        "path_kind": "same_call_graph_component" if reachable else "not_observed",
+        "confidence": confidence_path,
+        "limitations": ["call_graph_component_does_not_prove_source_to_sink_dataflow",
+                        "native_and_reflective_edges_may_be_missing"]
+      },
+      "overlay": {
+        "overlay_created_evidence": overlay,
+        "target_app_context": target,
+        "credential_interception_semantics": overlay_semantics,
+        "confidence": "medium" if overlay_semantics else ("low" if overlay else "none"),
+        "limitations": ["api_presence_does_not_prove_visible_overlay_or_impersonation",
+                       "target_application_identity_is_intentionally_not_exported"]
+      },
+      "config_to_execution": {
+        "config_retrieval": config,
+        "payload_write": write,
+        "executable_load_or_install": execute,
+        "confidence": "medium" if config_chain else ("low" if config or write or execute else "none"),
+        "limitations": ["static_api_chain_is_not_proof_of_executed_payload"]
+      },
+      "structural_metrics": {
+        "method_count": len(records),
+        "internal_call_edge_count": sum(len(x) for x in graph.values()) // 2,
+        "obfuscation_indicator": any(len(name) <= 2 for name in defined_names),
+      },
+      "limitations": list(GLOBAL_LIMITATIONS)
+    }
+
+def _empty_findings() -> dict:
+    return build_findings([])
+
+def _parse_worker(conn, apk_path: str):
+    try:
+        if os.name != "nt":
+            try:
+                import resource
+                resource.setrlimit(resource.RLIMIT_CPU, (120, 121))
+                resource.setrlimit(resource.RLIMIT_AS, (2 * 1024 * 1024 * 1024,
+                                                        2 * 1024 * 1024 * 1024))
+            except (ImportError, OSError, ValueError):
+                pass
+        try:
+            import logging
+            logging.getLogger("androguard").setLevel(logging.ERROR)
+            from loguru import logger
+            logger.remove()
+            logger.add(sys.stderr, level="CRITICAL")
+        except Exception:
+            pass
+        from androguard.misc import AnalyzeAPK
+        apk, dexes, _ = AnalyzeAPK(apk_path)
+        if not apk.is_valid_APK() or not dexes:
+            conn.send({"ok": False, "error": "apk_or_dex_invalid"})
+            return
+        records, defined = [], set()
+        native = False
+        with zipfile.ZipFile(apk_path) as z:
+            native = any(x.filename.startswith("lib/") and x.filename.endswith(".so") for x in z.infolist())
+        for dex in dexes:
+            for cls in dex.get_classes():
+                owner = cls.get_name()
+                defined.add(owner)
+                for method in cls.get_methods():
+                    name, desc = method.get_name(), method.get_descriptor()
+                    defined.add(name)
+                    key = owner + "->" + name + desc
+                    row = {"key": key, "calls": set(), "flags": set(), "strings": set()}
+                    try:
+                        for ins in method.get_instructions():
+                            op, out = ins.get_name(), ins.get_output() or ""
+                            if op.startswith("invoke-"):
+                                m = INVOKE_RE.search(out)
+                                if m:
+                                    target = m.group(1) + "->" + m.group(2) + "(" + m.group(3) + ")" + (m.group(4) or "")
+                                    row["calls"].add(target)
+                                    row["flags"].update(_api_flags(target))
+                            if op.startswith("const-string"):
+                                row["strings"].update(STRING_RE.findall(out))
+                    except Exception:
+                        pass
+                    for literal in row["strings"]:
+                        lower = literal.lower()
+                        if lower.startswith(("https://", "http://")) or any(
+                          term in lower for term in ("socket", "websocket", "config", "command")):
+                            if lower.startswith(("https://", "http://")):
+                                row["flags"].add("source_remote")
+                        if any(term in lower for term in ("decrypt", "base64", "cipher", "inflate", "payload")):
+                            row["flags"].add("decoder")
+                    records.append(row)
+        # Add call edges only for methods defined in the same APK.
+        keys = {x["key"] for x in records}
+        for row in records:
+            row["calls"] = {x for x in row["calls"] if x in keys}
+        result = build_findings(records, defined)
+        result["structural_metrics"]["native_library_present"] = native
+        conn.send({"ok": True, "findings": result})
+    except BaseException as exc:
+        conn.send({"ok": False, "error": type(exc).__name__})
+    finally:
+        conn.close()
+
+def parse_one(path: Path, timeout: int = 120) -> dict:
+    parent, child = multiprocessing.Pipe(duplex=False)
+    proc = multiprocessing.get_context("spawn").Process(target=_parse_worker, args=(child, str(path)))
+    proc.start()
+    child.close()
+    start = time.monotonic()
+    result = None
+    while proc.is_alive():
+        if parent.poll(0.1):
+            result = parent.recv()
+            break
+        if time.monotonic() - start > timeout:
+            proc.terminate()
+            result = {"ok": False, "error": "analysis_timeout"}
+            break
+    proc.join(timeout=2)
+    if result is None and parent.poll():
+        result = parent.recv()
+    parent.close()
+    return result or {"ok": False, "error": "parser_worker_no_result"}
+
+def privacy_check(value, key=""):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k.lower() in FORBIDDEN_KEYS or any(x in k.lower() for x in ("path", "sha256", "package_id")):
+                raise ValueError("privacy_forbidden_field")
+            privacy_check(v, k)
+    elif isinstance(value, list):
+        for x in value:
+            privacy_check(x, key)
+    elif isinstance(value, str):
+        if re.search(r"(?i)https?://|wss?://|[0-9a-f]{64}|L[a-zA-Z0-9_/$]+;->|(?:com|org|net)\.[A-Za-z0-9_.]{4,}", value):
+            raise ValueError("privacy_sensitive_value_detected")
+
+def run(args):
+    if args.source_plan_run_id != SOURCE_RUN:
+        raise ValueError("unexpected_source_plan_run_id")
+    ids = read_ids(args.sample_ids_file)
+    plan = load_plan(args.plan_json)
+    selected = []
+    for sid in ids:
+        row = plan.get(sid)
+        if not row:
+            raise ValueError("selected_sample_missing_from_plan")
+        label = row.get("label")
+        if label not in ("benign", "malicious"):
+            raise ValueError("selected_sample_label_invalid")
+        path = args.apk_root / (sid + ".apk")
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("selected_apk_missing_or_symlink")
+        digest = _sha256(path)
+        if digest != str(row.get("sha256", "")).lower():
+            raise ValueError("pinned_apk_digest_mismatch")
+        selected.append((sid, label, path))
+    counts = Counter(x[1] for x in selected)
+    if len(selected) != 35 or counts != Counter({"benign": 13, "malicious": 22}):
+        raise ValueError("selected_sample_cohort_invalid")
+    samples = []
+    for sid, label, path in selected:
+        parsed = parse_one(path)
+        item = {"sample_id": sid, "label": label,
+                "analysis_status": "COMPLETE" if parsed.get("ok") else "PARSER_ERROR"}
+        if parsed.get("ok"):
+            item.update(parsed["findings"])
+        else:
+            item.update(_empty_findings())
+            item["analysis_error_code"] = parsed.get("error", "unknown")
+        samples.append(item)
+    payload = {
+        "schema_version": "1.0",
+        "source_plan_run_id": args.source_plan_run_id,
+        "diagnostic_run_id": args.diagnostic_run_id,
+        "parser_version": importlib.metadata.version("androguard"),
+        "selected_sample_count": len(samples),
+        "label_counts": dict(counts),
+        "analysis_status": "COMPLETE" if all(x["analysis_status"] == "COMPLETE" for x in samples) else "COMPLETE_WITH_ERRORS",
+        "privacy": {"apk_downloaded_to_ephemeral_runner": True, "apk_uploaded": False,
+                    "raw_dex_uploaded": False, "hashes_exported": False,
+                    "package_identifiers_exported": False, "raw_strings_or_method_names_exported": False,
+                    "urls_or_file_paths_exported": False, "user_data_collected": False,
+                    "apk_installed_or_executed": False, "analyzer_network_access": False},
+        "samples": samples
+    }
+    privacy_check(payload)
+    args.output_json.parent.mkdir(parents=True, exist_ok=True)
+    args.output_json.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    lines = ["# DEX structural analysis — Phase 1", "",
+             f"- Source plan run: {args.source_plan_run_id}",
+             f"- Diagnostic run: {args.diagnostic_run_id}",
+             f"- Samples: {len(samples)} ({counts['benign']} benign, {counts['malicious']} malicious)",
+             f"- Status: {payload['analysis_status']}", "",
+             "Only normalized categories and booleans are exported. APK and DEX bytes, hashes, package identifiers, class/method names, descriptors, raw strings, URLs and local paths are excluded.", "",
+             "| Sample | Label | DCL loader | Remote source | Capture-to-network approx | Overlay evidence | Config-to-execution |",
+             "|---|---|---:|---:|---:|---:|---:|"]
+    for x in samples:
+        d, c, o, e = x["dynamic_loading"], x["capture_to_network"], x["overlay"], x["config_to_execution"]
+        lines.append(f"| {x['sample_id']} | {x['label']} | {d['loader_api_present']} | {d['source_category']} | {c['reachable_path_approx']} | {o['overlay_created_evidence']} | {e['confidence']} |")
+    lines += ["", "## Interpretation limits", "",
+              "A call-graph component is only an approximation; it is not register-level taint analysis and does not prove data reaches a network sink. Reflection, dynamic dispatch, native/JNI methods, obfuscation and runtime state can hide edges. Reflection resolution is literal-name comparison only. Corpus labels are not independent ground truth.", "",
+              "## Production boundary", "",
+              "This report is research-only. No production YARA, hash database, ML guard, threshold or model flag is read or changed."]
+    args.output_markdown.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return payload
+
+def main():
+    p = argparse.ArgumentParser(description="Static, normalized-only DEX analysis; never installs or executes APKs.")
+    p.add_argument("--plan-json", type=Path, required=True)
+    p.add_argument("--apk-root", type=Path, required=True)
+    p.add_argument("--sample-ids-file", type=Path, required=True)
+    p.add_argument("--source-plan-run-id", type=int, required=True)
+    p.add_argument("--diagnostic-run-id", type=int, required=True)
+    p.add_argument("--output-json", type=Path, required=True)
+    p.add_argument("--output-markdown", type=Path, required=True)
+    args = p.parse_args()
+    try:
+        payload = run(args)
+    except Exception as exc:
+        print("SAFE STOP: " + (str(exc) if str(exc).isidentifier() else type(exc).__name__), file=sys.stderr)
+        return 2
+    print("Completed normalized DEX analysis for " + str(payload["selected_sample_count"]) + " samples; status=" + payload["analysis_status"])
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
