@@ -140,15 +140,38 @@ def _component_descriptors(apk,package_name):
             result.add(norm_class(name))
     return result
 def _bounded_paths(graph,starts,ends,limit=16):
-    out=[]; endset=set(ends)
-    for start in sorted(set(starts)):
-        q=deque([(start,[start])]); seen={start}
-        while q and len(out)<limit:
+    out=[]
+    endset=set(ends)
+    if not endset or not starts:
+        return out
+    reverse=defaultdict(set)
+    for node,targets in graph.items():
+        for target in targets:
+            reverse[target].add(node)
+    can_reach=set(endset)
+    q=deque(sorted(endset))
+    while q:
+        node=q.popleft()
+        for parent in sorted(reverse.get(node,())):
+            if parent not in can_reach:
+                can_reach.add(parent)
+                q.append(parent)
+    for start in sorted(set(starts)&can_reach):
+        if len(out)>=limit:
+            break
+        q=deque([(start,[start])])
+        seen={start}
+        while q:
             node,path=q.popleft()
-            if node in endset: out.append(path); break
+            if node in endset:
+                out.append(path)
+                break
             for nxt in sorted(graph.get(node,())):
-                if nxt not in seen: seen.add(nxt); q.append((nxt,path+[nxt]))
+                if nxt in can_reach and nxt not in seen:
+                    seen.add(nxt)
+                    q.append((nxt,path+[nxt]))
     return out
+
 def _normalize_records(records,package_name,components,string_pool_presence,native_present,defined_class_descriptors=None,dex_count=None,parser_error_count=0):
     bykey={r["key"]:r for r in records}
     graph={k:set() for k in bykey}
