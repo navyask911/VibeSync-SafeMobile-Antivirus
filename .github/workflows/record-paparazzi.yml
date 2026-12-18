@@ -89,3 +89,5 @@ jobs:
           # Explicitly queue the full Android verification against the updated snapshots.
           echo "Dispatching Android CI for ${TARGET_BRANCH} after Paparazzi goldens were updated."
           gh workflow run android-ci.yml --ref "${TARGET_BRANCH}"
+          env:
+            GH_TOKEN: ${{ github.token }}

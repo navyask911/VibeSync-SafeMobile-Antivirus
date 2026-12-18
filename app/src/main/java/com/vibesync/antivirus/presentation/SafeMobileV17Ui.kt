@@ -110,7 +110,7 @@ private fun v17Colors(dark: Boolean): V17Colors {
         surface = scheme.surface,
         elevated = scheme.surfaceVariant,
         text = scheme.onSurface,
-        muted = scheme.onSurfaceVariant,
+        muted = if (dark) scheme.onSurfaceVariant else SecurityTokens.mutedText,
         accent = scheme.primary,
         green = if (dark) Color(0xFF34D399) else SecurityTokens.brandGreen,
         amber = scheme.tertiary,

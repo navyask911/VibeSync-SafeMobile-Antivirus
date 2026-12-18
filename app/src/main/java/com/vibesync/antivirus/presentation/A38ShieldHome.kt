@@ -98,7 +98,7 @@ internal fun A38ShieldHome(
 ) {
     val scheme = MaterialTheme.colorScheme
     val foreground = scheme.onSurface
-    val muted = scheme.onSurfaceVariant
+    val muted = if (isDark) scheme.onSurfaceVariant else SecurityTokens.mutedText
     val green = if (isDark) Color(0xFF34D399) else SecurityTokens.brandGreen
     val mintBackground = if (isDark) green.copy(alpha = 0.16f) else SecurityTokens.mintBackground
     val mintForeground = if (isDark) Color(0xFFBBF7D0) else SecurityTokens.mintForeground
@@ -223,6 +223,7 @@ internal fun A38ShieldHome(
                         onClick = onStartScan,
                         enabled = !isScanning,
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
                             horizontal = 18.dp,
                             vertical = 14.dp
@@ -414,7 +415,7 @@ internal fun A38ShieldHome(
                                 color = muted
                             )
                         }
-                        OutlinedButton(onClick = onOpenSetup) {
+                        OutlinedButton(onClick = onOpenSetup, shape = RoundedCornerShape(12.dp)) {
                             Text(stringResource(R.string.ui_sentinel_setup))
                         }
                     }
