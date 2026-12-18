@@ -101,6 +101,22 @@ def _api_category(owner,name):
     if "llocationmanager;" in lo and mn in ("getlastknownlocation","requestlocationupdates","getcurrentlocation"): return "location_api"
     if "fusedlocationproviderclient" in lo and mn in ("getlastlocation","getcurrentlocation","requestlocationupdates"): return "location_api"
     return None
+def _source_category(category):
+    if category.startswith("capture_"): return "capture"
+    if category=="accessibility_api": return "accessibility"
+    if category=="clipboard_api": return "clipboard"
+    if category=="location_api": return "location"
+    if category in ("credential_input_api","notification_api","package_introspection_api","device_admin_api"): return "other"
+    return None
+
+def _sink_category(category):
+    if category in ("network_http_sink","network_library_sink"): return "http_request_body"
+    if category in ("network_socket_sink","network_websocket_sink"): return "socket_write"
+    if category=="file_write_api": return "file_write"
+    if category=="process_execution_api": return "process_exec"
+    if category in ("network_socket_endpoint","network_http_endpoint","network_http_request_config","network_websocket_endpoint"): return "config_endpoint"
+    return None
+
 def _component_descriptors(apk,package_name):
     result=set()
     for accessor in ("get_application","get_activities","get_services","get_receivers","get_providers"):
