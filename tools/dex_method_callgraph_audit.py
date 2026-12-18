@@ -197,7 +197,7 @@ def _normalize_records(records,package_name,components,string_pool_presence,nati
         if prefix!="L/" and desc.startswith(prefix):
             return "app"
         low=desc.lower()
-        if low.startswith(("Ljava/","Ljavax/","Landroid/","Ldalvik/","Ljdk/","Lsun/")):
+        if low.startswith(("Ljava/".lower(),"Ljavax/".lower(),"Landroid/".lower(),"Ldalvik/".lower(),"Ljdk/".lower(),"Lsun/".lower())):
             return "platform"
         return "library"
 
