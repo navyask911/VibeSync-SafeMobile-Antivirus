@@ -153,7 +153,7 @@ class DebugDrebinExtendedExtractorJvmTest {
         report.put("results", results)
 
         val output = projectRoot.resolve("a42-extended-dex-diagnostics.json")
-        Files.writeString(output, report.toString(2), Charsets.UTF_8)
+        output.toFile().writeText(report.toString(2), Charsets.UTF_8)
         assertTrue("A42 JSON report was not written: $output", Files.isRegularFile(output))
         assertTrue("A42 JSON report is empty: $output", Files.size(output) > 0L)
     }
