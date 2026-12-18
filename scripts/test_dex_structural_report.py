@@ -129,6 +129,16 @@ class StructuralReportTests(unittest.TestCase):
         self.assertIn("credential_interception_semantics", result["overlay"])
         self.assertIn("executable_load_or_install", result["config_to_execution"])
 
+    def test_worker_eof_is_accounted_as_parser_error(self):
+        class ClosedPipe:
+            def recv(self):
+                raise EOFError()
+
+        self.assertEqual(
+            module._read_worker_result(ClosedPipe()),
+            {"ok": False, "error": "parser_worker_no_result"},
+        )
+
 
     def test_complete_normalized_report_allows_privacy_assertion_fields(self):
         sample = module.build_findings([])
@@ -157,6 +167,45 @@ class StructuralReportTests(unittest.TestCase):
             "samples": [sample],
         }
         module.privacy_check(payload)
+
+    def test_android_status_map_accepts_only_complete_sample_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "status.json"
+            path.write_text('{"samples":[{"sample_id":"fdroid-b0001","android_status":"FEATURES"},'
+                            '{"sample_id":"malware-m0001","android_status":"UNSCANNABLE"}]}')
+            result = module.load_android_status(path, {"fdroid-b0001", "malware-m0001"})
+        self.assertEqual(result, {"fdroid-b0001": "FEATURES",
+                                  "malware-m0001": "UNSCANNABLE"})
+
+    def test_android_status_map_rejects_unexpected_or_missing_samples(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "status.json"
+            path.write_text('{"samples":[{"sample_id":"fdroid-b0001","android_status":"FEATURES"}]}')
+            with self.assertRaises(ValueError):
+                module.load_android_status(path, {"fdroid-b0001", "malware-m0001"})
+
+    def test_prevalence_is_split_by_class_and_android_status_and_excludes_errors(self):
+        benign = module._empty_findings()
+        benign.update({"sample_id": "fdroid-b0001", "label": "benign",
+                       "analysis_status": "COMPLETE", "android_status": "FEATURES"})
+        benign["dynamic_loading"]["loader_api_present"] = True
+        malicious = module._empty_findings()
+        malicious.update({"sample_id": "malware-m0001", "label": "malicious",
+                          "analysis_status": "COMPLETE", "android_status": "UNSCANNABLE"})
+        malicious["dynamic_loading"]["loader_api_present"] = True
+        failed = module._empty_findings()
+        failed.update({"sample_id": "malware-m0002", "label": "malicious",
+                       "analysis_status": "PARSER_ERROR", "android_status": "FEATURES"})
+        result = module.aggregate_prevalence([benign, malicious, failed])
+        self.assertEqual(result["prevalence_by_class"]["loader_api_present"]["benign"],
+                         {"positive": 1, "n": 1, "pct": 100.0})
+        self.assertEqual(result["prevalence_by_class"]["loader_api_present"]["malicious"],
+                         {"positive": 1, "n": 1, "pct": 100.0})
+        self.assertEqual(result["prevalence_by_android_status"]["loader_api_present"]["FEATURES"],
+                         {"positive": 1, "n": 1, "pct": 100.0})
+        self.assertEqual(result["prevalence_by_class_and_android_status"]
+                         ["loader_api_present"]["malicious"]["UNSCANNABLE"],
+                         {"positive": 1, "n": 1, "pct": 100.0})
 
     def test_subset_contains_a29_rat_positive_malicious_control(self):
         ids = module.read_ids(ROOT / "tools" / "dex_structural_subset.sample_ids.txt")

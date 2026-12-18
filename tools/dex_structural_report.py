@@ -60,6 +60,91 @@ def load_plan(path: Path) -> dict[str, dict]:
         raise ValueError("pinned_plan_ids_not_unique")
     return result
 
+
+def load_android_status(path: Path, expected_ids: set[str]) -> dict[str, str]:
+    """Load only sample IDs and coarse Android scan status from benchmark shards."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data.get("samples") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("android_status_schema_invalid")
+    status_by_id = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("android_status_record_invalid")
+        sid, status = row.get("sample_id"), row.get("android_status")
+        if sid not in expected_ids or status not in ("FEATURES", "UNSCANNABLE") or sid in status_by_id:
+            raise ValueError("android_status_record_invalid")
+        status_by_id[sid] = status
+    if set(status_by_id) != expected_ids:
+        raise ValueError("android_status_inventory_mismatch")
+    return status_by_id
+
+
+def _indicator_values(sample: dict) -> dict[str, bool]:
+    d = sample["dynamic_loading"]
+    c = sample["capture_to_network"]
+    o = sample["overlay"]
+    e = sample["config_to_execution"]
+    return {
+        "loader_api_present": bool(d["loader_api_present"]),
+        "reflection_api_present": bool(d["reflection_api_present"]),
+        "reflection_literal_candidate": bool(d["reflection_target_literal_candidate_present"]),
+        "reflection_targets_resolved": bool(d["reflection_targets_resolved"]),
+        "remote_source_api_in_loader_component": d["source_category"] == "remote",
+        "decoder_api_in_loader_component": bool(d["payload_decoded"]),
+        "integrity_verification_in_loader_component": bool(d["integrity_verified"]),
+        "capture_api_present": bool(c["capture_api_present"]),
+        "network_sink_api_present": bool(c["sink_api_present"]),
+        "approximate_capture_to_network_path": bool(c["reachable_path_approx"]),
+        "overlay_creation_evidence": bool(o["overlay_created_evidence"]),
+        "target_app_context": bool(o["target_app_context"]),
+        "config_retrieval": bool(e["config_retrieval"]),
+        "payload_write": bool(e["payload_write"]),
+        "executable_load_or_install": bool(e["executable_load_or_install"]),
+    }
+
+
+def aggregate_prevalence(samples: list[dict]) -> dict:
+    """Compute prevalence on COMPLETE parses only; retain attempted/error counts elsewhere."""
+    complete = [x for x in samples if x.get("analysis_status") == "COMPLETE"]
+    labels = ("benign", "malicious")
+    statuses = ("FEATURES", "UNSCANNABLE")
+    names = list(_indicator_values(_empty_findings()).keys())
+
+    def rate(rows: list[dict], indicator: str) -> dict:
+        positive = sum(_indicator_values(x)[indicator] for x in rows)
+        n = len(rows)
+        return {"positive": positive, "n": n,
+                "pct": round(100.0 * positive / n, 2) if n else None}
+
+    by_class = {
+        name: {label: rate([x for x in complete if x["label"] == label], name)
+               for label in labels}
+        for name in names
+    }
+    by_status = {
+        name: {status: rate([x for x in complete if x.get("android_status") == status], name)
+               for status in statuses}
+        for name in names
+    }
+    by_class_status = {
+        name: {
+            label: {
+                status: rate([x for x in complete
+                              if x["label"] == label and x.get("android_status") == status], name)
+                for status in statuses
+            }
+            for label in labels
+        }
+        for name in names
+    }
+    return {
+        "prevalence_denominator_policy": "COMPLETE parser results only; PARSER_ERROR records are excluded from indicator denominators.",
+        "prevalence_by_class": by_class,
+        "prevalence_by_android_status": by_status,
+        "prevalence_by_class_and_android_status": by_class_status,
+    }
+
 def _api_flags(target: str) -> set[str]:
     s = target.lower()
     flags = set()
@@ -262,16 +347,22 @@ def _parse_worker(conn, apk_path: str):
             logger.add(sys.stderr, level="CRITICAL")
         except Exception:
             pass
-        from androguard.misc import AnalyzeAPK
-        apk, dexes, _ = AnalyzeAPK(apk_path)
-        if not apk.is_valid_APK() or not dexes:
-            conn.send({"ok": False, "error": "apk_or_dex_invalid"})
+        # Parse APK/DEX directly. AnalyzeAPK() also builds a full cross-reference
+        # graph (Analysis.create_xref), which this report does not use and which
+        # caused avoidable memory exhaustion on large samples.
+        from androguard.core.apk import APK
+        from androguard.core.dex import DEX
+        apk = APK(apk_path)
+        dex_names = list(apk.get_dex_names())
+        if not apk.is_valid_APK() or not dex_names:
+            _send_worker_result(conn, {"ok": False, "error": "apk_or_dex_invalid"})
             return
         records, defined = [], set()
         native = False
         with zipfile.ZipFile(apk_path) as z:
             native = any(x.filename.startswith("lib/") and x.filename.endswith(".so") for x in z.infolist())
-        for dex in dexes:
+        for dex_name in dex_names:
+            dex = DEX(apk.get_file(dex_name), using_api=apk.get_target_sdk_version())
             for cls in dex.get_classes():
                 owner = cls.get_name()
                 defined.add(owner)
@@ -305,17 +396,34 @@ def _parse_worker(conn, apk_path: str):
                     ):
                         row["flags"].add("config_retrieval")
                     records.append(row)
+            del dex
         # Add call edges only for methods defined in the same APK.
         keys = {x["key"] for x in records}
         for row in records:
             row["calls"] = {x for x in row["calls"] if x in keys}
         result = build_findings(records, defined)
         result["structural_metrics"]["native_library_present"] = native
-        conn.send({"ok": True, "findings": result})
+        _send_worker_result(conn, {"ok": True, "findings": result})
+    except MemoryError:
+        _send_worker_result(conn, {"ok": False, "error": "memory_limit_exceeded"})
     except BaseException as exc:
-        conn.send({"ok": False, "error": type(exc).__name__})
+        _send_worker_result(conn, {"ok": False, "error": type(exc).__name__})
     finally:
         conn.close()
+
+def _send_worker_result(conn, payload: dict) -> None:
+    """Best-effort tiny IPC message; a worker can die while under memory pressure."""
+    try:
+        conn.send(payload)
+    except (BrokenPipeError, EOFError, OSError, MemoryError):
+        pass
+
+def _read_worker_result(conn) -> dict:
+    """Convert an abruptly terminated child into an explicit per-sample parser error."""
+    try:
+        return conn.recv()
+    except (EOFError, OSError):
+        return {"ok": False, "error": "parser_worker_no_result"}
 
 def parse_one(path: Path, timeout: int = 120) -> dict:
     parent, child = multiprocessing.Pipe(duplex=False)
@@ -326,7 +434,7 @@ def parse_one(path: Path, timeout: int = 120) -> dict:
     result = None
     while proc.is_alive():
         if parent.poll(0.1):
-            result = parent.recv()
+            result = _read_worker_result(parent)
             break
         if time.monotonic() - start > timeout:
             proc.terminate()
@@ -334,7 +442,7 @@ def parse_one(path: Path, timeout: int = 120) -> dict:
             break
     proc.join(timeout=2)
     if result is None and parent.poll():
-        result = parent.recv()
+        result = _read_worker_result(parent)
     parent.close()
     return result or {"ok": False, "error": "parser_worker_no_result"}
 
@@ -355,8 +463,19 @@ def privacy_check(value, key=""):
 def run(args):
     if args.source_plan_run_id != SOURCE_RUN:
         raise ValueError("unexpected_source_plan_run_id")
-    ids = read_ids(args.sample_ids_file)
     plan = load_plan(args.plan_json)
+    all_samples = bool(getattr(args, "all_samples", False))
+    if all_samples:
+        ids = list(plan)
+    else:
+        if getattr(args, "sample_ids_file", None) is None:
+            raise ValueError("sample_ids_file_required_for_subset")
+        ids = read_ids(args.sample_ids_file)
+    status_path = getattr(args, "android_status_json", None)
+    status_by_id = load_android_status(status_path, set(plan)) if status_path else {}
+    if all_samples and not status_by_id:
+        raise ValueError("full_corpus_requires_android_status_map")
+
     selected = []
     for sid in ids:
         row = plan.get(sid)
@@ -373,27 +492,51 @@ def run(args):
             raise ValueError("pinned_apk_digest_mismatch")
         selected.append((sid, label, path))
     counts = Counter(x[1] for x in selected)
-    if len(selected) != 35 or counts != Counter({"benign": 13, "malicious": 22}):
+    if all_samples:
+        if len(selected) != 300 or counts != Counter({"benign": 200, "malicious": 100}):
+            raise ValueError("full_corpus_inventory_invalid")
+    elif len(selected) != 35 or counts != Counter({"benign": 13, "malicious": 22}):
         raise ValueError("selected_sample_cohort_invalid")
+
     samples = []
     for sid, label, path in selected:
         parsed = parse_one(path)
         item = {"sample_id": sid, "label": label,
                 "analysis_status": "COMPLETE" if parsed.get("ok") else "PARSER_ERROR"}
+        if status_by_id:
+            item["android_status"] = status_by_id[sid]
         if parsed.get("ok"):
             item.update(parsed["findings"])
         else:
             item.update(_empty_findings())
             item["analysis_error_code"] = parsed.get("error", "unknown")
         samples.append(item)
+
+    parser_error_samples = [x for x in samples if x["analysis_status"] == "PARSER_ERROR"]
+    parser_error_codes = Counter(x.get("analysis_error_code", "unknown")
+                                 for x in parser_error_samples)
+    android_status_counts = Counter(x.get("android_status") for x in samples
+                                    if x.get("android_status"))
+    android_status_by_label = {
+        label: dict(Counter(x["android_status"] for x in samples
+                            if x["label"] == label and x.get("android_status")))
+        for label in ("benign", "malicious")
+    }
     payload = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "source_plan_run_id": args.source_plan_run_id,
         "diagnostic_run_id": args.diagnostic_run_id,
         "parser_version": importlib.metadata.version("androguard"),
         "selected_sample_count": len(samples),
+        "samples_attempted": len(samples),
+        "samples_parsed": len(samples) - len(parser_error_samples),
+        "parser_errors": len(parser_error_samples),
+        "parser_error_samples": [x["sample_id"] for x in parser_error_samples],
+        "parser_error_counts_by_code": dict(parser_error_codes),
         "label_counts": dict(counts),
-        "analysis_status": "COMPLETE" if all(x["analysis_status"] == "COMPLETE" for x in samples) else "COMPLETE_WITH_ERRORS",
+        "android_status_counts": dict(android_status_counts),
+        "android_status_counts_by_label": android_status_by_label,
+        "analysis_status": "COMPLETE" if not parser_error_samples else "COMPLETE_WITH_ERRORS",
         "privacy": {"apk_downloaded_to_ephemeral_runner": True, "apk_uploaded": False,
                     "raw_dex_uploaded": False, "hashes_exported": False,
                     "package_identifiers_exported": False, "raw_strings_or_method_names_exported": False,
@@ -401,24 +544,60 @@ def run(args):
                     "apk_installed_or_executed": False, "analyzer_network_access": False},
         "samples": samples
     }
+    payload.update(aggregate_prevalence(samples))
     privacy_check(payload)
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    lines = ["# DEX structural analysis — Phase 1", "",
+
+    def fmt(rate: dict) -> str:
+        return f'{rate["pct"]:.2f}% ({rate["positive"]}/{rate["n"]})' if rate["n"] else "N/A"
+
+    lines = ["# DEX structural analysis — " +
+             ("Phase 2 Option B (full 300-sample corpus)" if all_samples else "Phase 1 representative subset"), "",
              f"- Source plan run: {args.source_plan_run_id}",
              f"- Diagnostic run: {args.diagnostic_run_id}",
-             f"- Samples: {len(samples)} ({counts['benign']} benign, {counts['malicious']} malicious)",
+             f"- Samples attempted: {len(samples)} ({counts['benign']} benign, {counts['malicious']} malicious)",
+             f"- Samples parsed: {payload['samples_parsed']}",
+             f"- Parser errors: {payload['parser_errors']}",
+             f"- Android status counts: {dict(android_status_counts)}",
+             f"- Status by label: {android_status_by_label}",
              f"- Status: {payload['analysis_status']}", "",
-             "Only normalized categories and booleans are exported. APK and DEX bytes, hashes, package identifiers, class/method names, descriptors, raw strings, URLs and local paths are excluded.", "",
-             "| Sample | Label | DCL loader | Remote source | Capture-to-network approx | Overlay evidence | Config-to-execution |",
-             "|---|---|---:|---:|---:|---:|---:|"]
+             "Indicator prevalence uses successfully parsed samples only; parser errors are excluded from each denominator.", "",
+             "## Prevalence by source label", "",
+             "| Indicator | Benign | Malicious |",
+             "|---|---:|---:|"]
+    for name, by_label in payload["prevalence_by_class"].items():
+        lines.append(f"| {name} | {fmt(by_label['benign'])} | {fmt(by_label['malicious'])} |")
+    lines += ["", "## Prevalence by Android scan status", "",
+              "| Indicator | FEATURES | UNSCANNABLE |",
+              "|---|---:|---:|"]
+    for name, by_status in payload["prevalence_by_android_status"].items():
+        lines.append(f"| {name} | {fmt(by_status['FEATURES'])} | {fmt(by_status['UNSCANNABLE'])} |")
+    lines += ["", "## Label × Android scan-status breakdown", "",
+              "| Indicator | Benign FEATURES | Malicious FEATURES | Benign UNSCANNABLE | Malicious UNSCANNABLE |",
+              "|---|---:|---:|---:|---:|"]
+    for name, matrix in payload["prevalence_by_class_and_android_status"].items():
+        lines.append("| " + name + " | " + " | ".join([
+            fmt(matrix["benign"]["FEATURES"]),
+            fmt(matrix["malicious"]["FEATURES"]),
+            fmt(matrix["benign"]["UNSCANNABLE"]),
+            fmt(matrix["malicious"]["UNSCANNABLE"]),
+        ]) + " |")
+    lines += ["", "## Sample-level normalized findings", "",
+              "| Sample | Label | Android status | Parse | DEX loader | Remote source | Capture-to-network approx | Overlay evidence | Config retrieval |",
+              "|---|---|---|---|---:|---|---:|---:|---:|"]
     for x in samples:
         d, c, o, e = x["dynamic_loading"], x["capture_to_network"], x["overlay"], x["config_to_execution"]
-        lines.append(f"| {x['sample_id']} | {x['label']} | {d['loader_api_present']} | {d['source_category']} | {c['reachable_path_approx']} | {o['overlay_created_evidence']} | {e['confidence']} |")
+        lines.append(f"| {x['sample_id']} | {x['label']} | {x.get('android_status', 'not-supplied')} | {x['analysis_status']} | {d['loader_api_present']} | {d['source_category']} | {c['reachable_path_approx']} | {o['overlay_created_evidence']} | {e['config_retrieval']} |")
+    if parser_error_samples:
+        lines += ["", "## Parser errors", "",
+                  "Unparsed normalized sample IDs: " + ", ".join(x["sample_id"] for x in parser_error_samples),
+                  "Error codes: " + str(dict(parser_error_codes))]
     lines += ["", "## Interpretation limits", "",
-              "A call-graph component is only an approximation; it is not register-level taint analysis and does not prove data reaches a network sink. Reflection, dynamic dispatch, native/JNI methods, obfuscation and runtime state can hide edges. Reflection resolution is literal-name comparison only. Corpus labels are not independent ground truth.", "",
+              "A call-graph component is only an approximation; it is not register-level taint analysis and does not prove data reaches a network sink. Reflection, dynamic dispatch, native/JNI methods, obfuscation and runtime state can hide edges. Reflection resolution is literal-name comparison only. Corpus labels are source-derived and are not independently adjudicated ground truth.", "",
               "## Production boundary", "",
-              "This report is research-only. No production YARA, hash database, ML guard, threshold or model flag is read or changed."]
+              "This report is research-only. No production YARA, hash database, ML guard, threshold or model flag is read or changed.", "",
+              "APK acquisition uses network access only in the separate staging step. The analyzer itself has no network access; APKs are not installed or executed. Only this normalized JSON/Markdown report is uploaded."]
     args.output_markdown.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return payload
 
@@ -426,7 +605,10 @@ def main():
     p = argparse.ArgumentParser(description="Static, normalized-only DEX analysis; never installs or executes APKs.")
     p.add_argument("--plan-json", type=Path, required=True)
     p.add_argument("--apk-root", type=Path, required=True)
-    p.add_argument("--sample-ids-file", type=Path, required=True)
+    cohort = p.add_mutually_exclusive_group(required=True)
+    cohort.add_argument("--sample-ids-file", type=Path)
+    cohort.add_argument("--all-samples", action="store_true")
+    p.add_argument("--android-status-json", type=Path)
     p.add_argument("--source-plan-run-id", type=int, required=True)
     p.add_argument("--diagnostic-run-id", type=int, required=True)
     p.add_argument("--output-json", type=Path, required=True)
