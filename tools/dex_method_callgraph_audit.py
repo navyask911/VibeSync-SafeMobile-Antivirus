@@ -239,6 +239,17 @@ def _parse_apk(apk_path,rules):
             else: updated.append(site)
         row["api_sites"]=updated
     return _normalize_records(records,package,components,pool,native,defined)
+def privacy_check_markdown(markdown,patterns):
+    """Allow approved $pattern_id labels while rejecting their raw literals."""
+    safe_text=markdown
+    for pattern_ids in patterns.values():
+        for pattern_id in sorted(pattern_ids,key=len,reverse=True):
+            safe_text=safe_text.replace(pattern_id,"<approved-pattern-id>")
+    for values in patterns.values():
+        for literal in values.values():
+            if literal and literal in safe_text:
+                fail("privacy_raw_candidate_literal_in_markdown")
+
 def privacy_check(value,forbidden_literals=(),field_name=""):
     keys={"apk_path","dex_path","sha256","apk_sha256","hash","url","path","package_name","package_id","class_name","method_name","descriptor","raw_string","raw_dex","apk_bytes","signer","certificate","user_data","literal","source_url","dex_entry_name"}
     if isinstance(value,dict):
@@ -295,14 +306,7 @@ def audit(args):
         if d["loader_sites"] or d["reflection_sites"]: lines.append(f"- {x['sample_id']}: loader sites={len(d['loader_sites'])}; reflection sites={len(d['reflection_sites'])}; resolved target candidates={len(d['reflection_target_call_candidates'])}")
     lines += ["","## Interpretation limits","","Manifest lifecycle roots are approximate. Reflection, dynamic dispatch, framework callbacks outside the root set, JNI/native code and runtime-loaded DEX may hide edges. Non-app namespace does not prove third-party origin; unreached code is not proof of unused code.","","## YARA-X sufficiency","","Flat YARA-X byte-string rules cannot bind occurrences to method definitions, resolve call-graph edges, distinguish reachable code from bundled libraries, or prove capture-to-network data flow. A separate DEX structural analyzer or precomputed structural feature layer/custom module is required.","","## Privacy and production boundary","","Only sample IDs, source labels, Android status, approved rule/pattern IDs, categorical API/reachability values, structural hashes, counts and booleans are exported. Raw descriptors, class/method names, DEX strings, paths, APK hashes/bytes, signer data and user data are excluded. No production scanner or ML code is touched."]
     md="\n".join(lines)+"\n"
-    # Pattern IDs are an explicitly allowed export field; mask only those
-    # exact tokens before checking Markdown for raw string literals.
-    privacy_md = md
-    for pattern_ids in patterns.values():
-        for pattern_id in sorted(pattern_ids, key=len, reverse=True):
-            privacy_md = privacy_md.replace(pattern_id, "<approved-pattern-id>")
-    if any(lit and lit in privacy_md for lit in literals):
-        fail("privacy_raw_candidate_literal_in_markdown")
+    privacy_check_markdown(md, patterns)
     args.output_markdown.write_text(md,encoding="utf-8")
     return payload
 def main():
