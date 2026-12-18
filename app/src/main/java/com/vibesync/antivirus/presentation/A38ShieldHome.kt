@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +47,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -289,7 +287,7 @@ internal fun A38ShieldHome(
             A38FeatureCard(
                 title = stringResource(R.string.a38_posture_title),
                 description = stringResource(R.string.a38_posture_description),
-                badge = posturePassed?.let { stringResource(R.string.a38_badge_observed, it) } ?: stringResource(R.string.a38_badge_check),
+                badge = if (posturePassed != null) stringResource(R.string.a38_badge_report_ready) else stringResource(R.string.a38_badge_check),
                 icon = Icons.Outlined.Smartphone,
                 tint = scheme.secondary,
                 isDark = isDark,
@@ -297,15 +295,11 @@ internal fun A38ShieldHome(
             )
             A38FeatureCard(
                 title = stringResource(R.string.a38_engine_title),
-                description = buildString {
-                    append(stringResource(R.string.a38_engine_description))
-                    append(" ")
-                    append(if (hashDatabaseActive) stringResource(R.string.a38_hash_db_active, activeIndicators) else stringResource(R.string.a38_hash_db_inactive))
-                    append(" · ")
-                    append(if (yaraEngineActive) stringResource(R.string.a38_yara_active, activeYaraRules) else stringResource(R.string.a38_yara_inactive))
-                    append(" · ")
-                    append(mlReadinessLabel)
-                },
+                description = stringResource(R.string.a38_engine_description) + " " +
+                    (if (hashDatabaseActive) stringResource(R.string.a38_hash_db_active, activeIndicators) else stringResource(R.string.a38_hash_db_inactive)) +
+                    " · " +
+                    (if (yaraEngineActive) stringResource(R.string.a38_yara_active, activeYaraRules) else stringResource(R.string.a38_yara_inactive)) +
+                    " · " + mlReadinessLabel,
                 badge = mlReadinessBadge,
                 icon = Icons.Outlined.Psychology,
                 tint = scheme.secondary,

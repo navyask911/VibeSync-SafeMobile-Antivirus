@@ -268,11 +268,18 @@ internal fun V17TopBar(
             }
             Surface(
                 modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onProClick),
-                color = Color(0xFFF97316),
+                color = Color.Transparent,
                 shape = CircleShape
             ) {
                 Row(
-                    Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                    Modifier
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(SecurityTokens.proOrangeStart, SecurityTokens.proOrangeEnd)
+                            ),
+                            CircleShape
+                        )
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {

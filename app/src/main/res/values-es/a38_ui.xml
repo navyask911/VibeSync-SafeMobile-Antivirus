@@ -43,6 +43,7 @@
     <string name="a38_badge_on_demand">ON-DEMAND</string>
     <string name="a38_badge_check">CHECK</string>
     <string name="a38_badge_observed">%1$d / 8 OBSERVED</string>
+    <string name="a38_badge_report_ready">REPORT READY</string>
     <string name="a38_badge_ml_research">ML RESEARCH ONLY</string>
     <string name="a38_badge_ml_advisory">ML ADVISORY</string>
     <string name="a38_badge_ml_production">ML PRODUCTION</string>
