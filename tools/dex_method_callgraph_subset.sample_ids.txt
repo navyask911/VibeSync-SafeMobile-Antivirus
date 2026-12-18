@@ -1,0 +1,31 @@
+# Six historic benign RAT candidate false-positive examples.
+fdroid-b0016
+fdroid-b0028
+fdroid-b0103
+fdroid-b0126
+fdroid-b0165
+fdroid-b0183
+# Five malicious FEATURES samples with the DCL loader indicator and a failed DCL conjunction.
+malware-m0020
+malware-m0022
+malware-m0052
+malware-m0056
+malware-m0067
+# Five representative malicious FEATURES partial samples with the HTTP request-method indicator.
+malware-m0001
+malware-m0002
+malware-m0008
+malware-m0009
+malware-m0011
+# Eleven malicious FEATURES samples with no candidate-rule indicators in the preceding replay.
+malware-m0004
+malware-m0005
+malware-m0016
+malware-m0018
+malware-m0034
+malware-m0040
+malware-m0042
+malware-m0057
+malware-m0058
+malware-m0065
+malware-m0099
