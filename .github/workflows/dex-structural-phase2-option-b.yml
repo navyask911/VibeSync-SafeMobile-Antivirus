@@ -1,6 +1,13 @@
 name: DEX Structural Diagnostic (Phase 2 Option B — Full 300)
 
 on:
+  push:
+    branches: [research/phase2-option-b-full300]
+    paths:
+      - ".github/workflows/dex-structural-phase2-option-b.yml"
+      - "tools/dex_structural_report.py"
+      - "tools/README_DEX_STRUCTURAL_REPORT.md"
+      - "scripts/test_dex_structural_report.py"
   pull_request:
     branches: [main]
     paths:
