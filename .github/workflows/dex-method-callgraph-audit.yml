@@ -9,6 +9,7 @@ on:
       - "tools/stage_dex_method_graph_apks.py"
       - "tools/test_dex_method_callgraph_audit.py"
       - "tools/dex_method_callgraph_subset.sample_ids.txt"
+      - "tools/dex_method_callgraph_full.sample_ids.txt"
       - "tools/README_DEX_METHOD_CALLGRAPH_AUDIT.md"
       - "tools/requirements-static-dex-audit.txt"
       - "app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar"
@@ -25,7 +26,7 @@ jobs:
   audit:
     name: Inspect selected DEX methods and call graph (research-only)
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 360
     env:
       SOURCE_PLAN_RUN_ID: "50075222629"
       PRIVATE_ROOT: "${{ github.workspace }}/.private-dex-method-audit"
@@ -102,14 +103,25 @@ jobs:
           }, "pinned_android_label_status_counts_changed"
           selected = [x.strip() for x in ids_path.read_text(encoding="utf-8").splitlines()
                       if x.strip() and not x.lstrip().startswith("#")]
-          assert len(selected) == 27 and len(set(selected)) == 27
+          assert len(selected) == 300 and len(set(selected)) == 300
+          assert set(selected) == set(expected)
           assert all(sid in statuses for sid in selected)
+          assert collections.Counter(expected.values()) == {"benign": 200, "malicious": 100}
           output_path.write_text(json.dumps({"samples": [{"sample_id": sid, "android_status": statuses[sid]}
                                               for sid in sorted(selected)]}, separators=(",", ":")) + "\n",
                                  encoding="utf-8")
           selected_counts = collections.Counter(statuses[sid] for sid in selected)
-          print(f"Validated pinned 300-sample status inventory: {dict(all_counts)}")
-          print(f"Reduced selected 27-sample status metadata: {dict(selected_counts)}")
+          by_label = {
+              label: dict(collections.Counter(statuses[sid] for sid in selected if expected[sid] == label))
+              for label in ("benign", "malicious")
+          }
+          assert selected_counts == {"FEATURES": 204, "UNSCANNABLE": 96}
+          assert by_label == {
+              "benign": {"FEATURES": 112, "UNSCANNABLE": 88},
+              "malicious": {"FEATURES": 92, "UNSCANNABLE": 8},
+          }
+          print(f"Validated exact pinned 300-sample inventory and label split: {dict(all_counts)}")
+          print(f"Reduced full-cohort Android status metadata: {dict(selected_counts)}")
           PY
 
       - name: Download and SHA-256 verify selected APKs (ephemeral)
@@ -145,17 +157,35 @@ jobs:
           report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           ids = [x.strip() for x in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()
                  if x.strip() and not x.lstrip().startswith("#")]
-          assert report["selected_sample_count"] == 27
-          assert report["label_counts"] == {"benign": 6, "malicious": 21}
-          assert {x["sample_id"] for x in report["samples"]} == set(ids)
-          zero_expected = {
-              "malware-m0004", "malware-m0005", "malware-m0016", "malware-m0018",
-              "malware-m0034", "malware-m0040", "malware-m0042", "malware-m0057",
-              "malware-m0058", "malware-m0065", "malware-m0099",
+          assert report["schema_version"] == "2.0"
+          assert report["selected_sample_count"] == 300
+          assert report["label_counts"] == {"benign": 200, "malicious": 100}
+          assert report["android_status_counts"] == {"FEATURES": 204, "UNSCANNABLE": 96}
+          assert report["cohort"] == {
+              "total": 300,
+              "benign_features": 112,
+              "malicious_features": 92,
+              "benign_unscannable": 88,
+              "malicious_unscannable": 8,
           }
-          zero_actual = {x["sample_id"] for x in report["samples"]
-                         if x["metrics"]["zero_candidate_indicator_sample"]}
-          assert zero_actual == zero_expected, "zero_candidate_indicator_sample_set_changed"
+          assert {x["sample_id"] for x in report["samples"]} == set(ids)
+          assert set(report["evaluation"]["per_condition_results"]) == {
+              "whole_dex_string_candidate", "reachability_filtered_api_match",
+              "loader_reflection_motif", "source_to_sink_chain",
+          }
+          split = report["evaluation"]["development_validation_split"]
+          assert split["threshold_tuning_performed"] is False
+          assert split["held_out_validation_used_for_tuning"] is False
+          for sample in report["samples"]:
+              if sample["analysis_status"] == "COMPLETE":
+                  assert set(sample["condition_evidence"]) == {
+                      "whole_dex_string_candidate", "reachability_filtered_api_match",
+                      "loader_reflection_motif", "source_to_sink_chain",
+                  }
+                  assert "method_telemetry" in sample
+                  assert "source_to_sink_paths" in sample
+                  assert "constructor_invocation_count" in sample["dynamic_loading"]
+                  assert "unresolved_reflection_case_count" in sample["dynamic_loading"]
           privacy_check(report)
           assert report["privacy"]["apk_uploaded"] is False
           assert report["privacy"]["raw_dex_uploaded"] is False
