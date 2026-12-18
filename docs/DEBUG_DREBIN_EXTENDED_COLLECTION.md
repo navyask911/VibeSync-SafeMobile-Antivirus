@@ -10,11 +10,13 @@ This diagnostic is deliberately isolated from production.
 
 ## Stage local samples on a connected Android device
 
+The `offlineDebug` variant uses application ID `com.vibesync.antivirus.debug` (the debug build type appends `.debug`). The path below must use that ID.
+
 PowerShell (adjust only the input directory if the files are elsewhere):
 
 ```powershell
 $sampleRoot = 'C:\Users\Admin\Downloads\SafeMobile-Step1-143-Pair\step1-recovered-apks-20261218T122903Z'
-$deviceDir = '/sdcard/Android/data/com.vibesync.antivirus/files/a42-dex-refs'
+$deviceDir = '/sdcard/Android/data/com.vibesync.antivirus.debug/files/a42-dex-refs'
 
 adb shell "mkdir -p $deviceDir"
 adb push "$sampleRoot\b0000.apk" "$deviceDir/b0000.apk"
