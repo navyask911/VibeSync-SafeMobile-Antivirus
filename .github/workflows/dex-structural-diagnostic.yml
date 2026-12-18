@@ -1,0 +1,176 @@
+name: DEX Structural Diagnostic (Phase 1)
+
+on:
+  push:
+    branches:
+      - "fix/2026-12-18-dex-structural-phase1"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/dex-structural-diagnostic.yml"
+      - "tools/dex_structural_report.py"
+      - "tools/dex_structural_subset.sample_ids.txt"
+      - "tools/README_DEX_STRUCTURAL_REPORT.md"
+      - "scripts/test_dex_structural_report.py"
+      - "tools/requirements-static-dex-audit.txt"
+  workflow_dispatch:
+    inputs:
+      source_plan_run_id:
+        description: "Pinned benchmark plan run; only 50075222629 is supported"
+        required: true
+        type: string
+        default: "50075222629"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: dex-structural-phase1-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    name: Analyze normalized DEX structure for representative subset
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SOURCE_PLAN_RUN_ID: "${{ github.event.inputs.source_plan_run_id || '50075222629' }}"
+    steps:
+      - name: Checkout analysis scaffold
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set private working directory
+        shell: bash
+        run: echo "PRIVATE_ROOT=$RUNNER_TEMP/dex-structural-phase1" >> "$GITHUB_ENV"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/requirements-static-dex-audit.txt
+
+      - name: Install pinned private static-analysis dependencies
+        run: python -m pip install --disable-pip-version-check -r tools/requirements-static-dex-audit.txt
+
+      - name: Run offline schema and privacy tests
+        run: python -m unittest scripts.test_dex_structural_report -v
+
+      - name: Download immutable source benchmark plan (metadata only)
+        uses: actions/download-artifact@v4
+        with:
+          name: industry-benchmark-plan-${{ env.SOURCE_PLAN_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_PLAN_RUN_ID }}
+          path: ${{ env.PRIVATE_ROOT }}/source
+
+      - name: Download and verify representative APK subset
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PRIVATE_ROOT/apks"
+          python - "$PRIVATE_ROOT/source/plan.json" tools/dex_structural_subset.sample_ids.txt "$PRIVATE_ROOT/apks" <<'PY'
+          import concurrent.futures, hashlib, json, re, sys, urllib.request
+          from pathlib import Path
+          plan_path, ids_path, root = map(Path, sys.argv[1:])
+          plan = json.loads(plan_path.read_text(encoding="utf-8"))
+          rows = plan.get("samples")
+          assert isinstance(rows, list) and len(rows) == 300
+          by_id = {x["sample_id"]: x for x in rows}
+          assert len(by_id) == 300
+          ids = [x.strip() for x in ids_path.read_text().splitlines()
+                 if x.strip() and not x.lstrip().startswith("#")]
+          assert len(ids) == 35 and len(set(ids)) == 35
+          selected = [by_id[x] for x in ids]
+          counts = {k: sum(x.get("label") == k for x in selected)
+                    for k in ("benign", "malicious")}
+          assert counts == {"benign": 13, "malicious": 22}
+          f_prefix = "https://f-droid.org/repo/"
+          m_prefix = "https://raw.githubusercontent.com/MalwareSamples/Android-Malware-Samples/cf802c63baf8d435e8d4e663a24187056be3918a/"
+          max_apk, max_total = 100 * 1024 * 1024, 800 * 1024 * 1024
+
+          def stage(row):
+              sid, url = row["sample_id"], str(row["url"])
+              expected = str(row["sha256"]).lower()
+              assert re.fullmatch(r"[a-f0-9]{64}", expected)
+              assert url.startswith(f_prefix) or url.startswith(m_prefix)
+              request = urllib.request.Request(url, headers={"User-Agent":"SafeMobile-Static-Research/1.0"})
+              target, partial = root / (sid + ".apk"), root / ("." + sid + ".partial")
+              err = None
+              for attempt in range(3):
+                  digest, size = hashlib.sha256(), 0
+                  try:
+                      with urllib.request.urlopen(request, timeout=90) as response, partial.open("wb") as out:
+                          assert response.status == 200
+                          while True:
+                              block = response.read(1024 * 1024)
+                              if not block: break
+                              size += len(block)
+                              if size > max_apk: raise RuntimeError("apk_size_limit_exceeded")
+                              digest.update(block); out.write(block)
+                      if digest.hexdigest() != expected: raise RuntimeError("pinned_digest_mismatch")
+                      partial.replace(target)
+                      return size
+                  except Exception as exc:
+                      err = type(exc).__name__
+                      partial.unlink(missing_ok=True)
+                      if attempt == 2: raise RuntimeError("sample_stage_failed:" + sid + ":" + err)
+              raise RuntimeError("sample_stage_failed")
+          total = 0
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              for size in pool.map(stage, selected):
+                  total += size
+                  if total > max_total: raise RuntimeError("subset_total_size_limit_exceeded")
+          assert len(list(root.glob("*.apk"))) == 35
+          print("Verified 35 pinned APKs (13 benign, 22 malicious); bytes and hashes remain ephemeral.")
+          PY
+
+      - name: Generate normalized-only structural report
+        run: |
+          set -euo pipefail
+          mkdir -p "$PRIVATE_ROOT/output"
+          python tools/dex_structural_report.py \
+            --plan-json "$PRIVATE_ROOT/source/plan.json" \
+            --apk-root "$PRIVATE_ROOT/apks" \
+            --sample-ids-file tools/dex_structural_subset.sample_ids.txt \
+            --source-plan-run-id "$SOURCE_PLAN_RUN_ID" \
+            --diagnostic-run-id "$GITHUB_RUN_ID" \
+            --output-json "$PRIVATE_ROOT/output/dex-structural-report.json" \
+            --output-markdown "$PRIVATE_ROOT/output/DEX_STRUCTURAL_REPORT.md"
+
+      - name: Verify schema, provenance and privacy boundary
+        run: |
+          python - "$PRIVATE_ROOT/output/dex-structural-report.json" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from tools.dex_structural_report import privacy_check
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert report["source_plan_run_id"] == 50075222629
+          assert report["diagnostic_run_id"] == int(os.environ["GITHUB_RUN_ID"])
+          assert report["selected_sample_count"] == 35
+          assert report["label_counts"] == {"benign": 13, "malicious": 22}
+          assert len(report["samples"]) == 35
+          assert all(x["analysis_status"] in ("COMPLETE", "PARSER_ERROR") for x in report["samples"])
+          assert report["analysis_status"] in ("COMPLETE", "COMPLETE_WITH_ERRORS")
+          privacy_check(report)
+          print("Verified 35 normalized records; parser errors, if any, remain explicit and no raw APK/DEX, hashes, package IDs, URLs, strings or paths are exported.")
+          PY
+
+      - name: Upload normalized structural findings only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dex-structural-phase1-${{ github.run_id }}
+          path: |
+            ${{ env.PRIVATE_ROOT }}/output/dex-structural-report.json
+            ${{ env.PRIVATE_ROOT }}/output/DEX_STRUCTURAL_REPORT.md
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove private samples and source plan
+        if: always()
+        run: rm -rf "$PRIVATE_ROOT"

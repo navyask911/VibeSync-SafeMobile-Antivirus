@@ -1,0 +1,39 @@
+# Benign DCL-reflection candidate hits (10)
+fdroid-b0033
+fdroid-b0041
+fdroid-b0051
+fdroid-b0056
+fdroid-b0059
+fdroid-b0062
+fdroid-b0080
+fdroid-b0161
+fdroid-b0176
+fdroid-b0182
+# Malicious DCL-reflection candidate hits (20)
+malware-m0000
+malware-m0001
+malware-m0006
+malware-m0015
+malware-m0017
+malware-m0019
+malware-m0027
+malware-m0028
+malware-m0029
+malware-m0033
+malware-m0037
+malware-m0039
+malware-m0045
+malware-m0046
+malware-m0053
+malware-m0055
+malware-m0066
+malware-m0083
+malware-m0091
+malware-m0096
+# Additional benign RAT candidate hits (3)
+fdroid-b0024
+fdroid-b0040
+fdroid-b0061
+# Additional malicious RAT candidate hits (5; three overlap DCL cohort)
+malware-m0003
+malware-m0081
