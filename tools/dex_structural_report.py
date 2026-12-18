@@ -347,16 +347,22 @@ def _parse_worker(conn, apk_path: str):
             logger.add(sys.stderr, level="CRITICAL")
         except Exception:
             pass
-        from androguard.misc import AnalyzeAPK
-        apk, dexes, _ = AnalyzeAPK(apk_path)
-        if not apk.is_valid_APK() or not dexes:
-            conn.send({"ok": False, "error": "apk_or_dex_invalid"})
+        # Parse APK/DEX directly. AnalyzeAPK() also builds a full cross-reference
+        # graph (Analysis.create_xref), which this report does not use and which
+        # caused avoidable memory exhaustion on large samples.
+        from androguard.core.apk import APK
+        from androguard.core.dex import DEX
+        apk = APK(apk_path)
+        dex_names = list(apk.get_dex_names())
+        if not apk.is_valid_APK() or not dex_names:
+            _send_worker_result(conn, {"ok": False, "error": "apk_or_dex_invalid"})
             return
         records, defined = [], set()
         native = False
         with zipfile.ZipFile(apk_path) as z:
             native = any(x.filename.startswith("lib/") and x.filename.endswith(".so") for x in z.infolist())
-        for dex in dexes:
+        for dex_name in dex_names:
+            dex = DEX(apk.get_file(dex_name), using_api=apk.get_target_sdk_version())
             for cls in dex.get_classes():
                 owner = cls.get_name()
                 defined.add(owner)
@@ -390,17 +396,34 @@ def _parse_worker(conn, apk_path: str):
                     ):
                         row["flags"].add("config_retrieval")
                     records.append(row)
+            del dex
         # Add call edges only for methods defined in the same APK.
         keys = {x["key"] for x in records}
         for row in records:
             row["calls"] = {x for x in row["calls"] if x in keys}
         result = build_findings(records, defined)
         result["structural_metrics"]["native_library_present"] = native
-        conn.send({"ok": True, "findings": result})
+        _send_worker_result(conn, {"ok": True, "findings": result})
+    except MemoryError:
+        _send_worker_result(conn, {"ok": False, "error": "memory_limit_exceeded"})
     except BaseException as exc:
-        conn.send({"ok": False, "error": type(exc).__name__})
+        _send_worker_result(conn, {"ok": False, "error": type(exc).__name__})
     finally:
         conn.close()
+
+def _send_worker_result(conn, payload: dict) -> None:
+    """Best-effort tiny IPC message; a worker can die while under memory pressure."""
+    try:
+        conn.send(payload)
+    except (BrokenPipeError, EOFError, OSError, MemoryError):
+        pass
+
+def _read_worker_result(conn) -> dict:
+    """Convert an abruptly terminated child into an explicit per-sample parser error."""
+    try:
+        return conn.recv()
+    except (EOFError, OSError):
+        return {"ok": False, "error": "parser_worker_no_result"}
 
 def parse_one(path: Path, timeout: int = 120) -> dict:
     parent, child = multiprocessing.Pipe(duplex=False)
@@ -411,7 +434,7 @@ def parse_one(path: Path, timeout: int = 120) -> dict:
     result = None
     while proc.is_alive():
         if parent.poll(0.1):
-            result = parent.recv()
+            result = _read_worker_result(parent)
             break
         if time.monotonic() - start > timeout:
             proc.terminate()
@@ -419,7 +442,7 @@ def parse_one(path: Path, timeout: int = 120) -> dict:
             break
     proc.join(timeout=2)
     if result is None and parent.poll():
-        result = parent.recv()
+        result = _read_worker_result(parent)
     parent.close()
     return result or {"ok": False, "error": "parser_worker_no_result"}
 
