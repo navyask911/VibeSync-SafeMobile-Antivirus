@@ -228,8 +228,12 @@ rule Takopii_Dropper_Config_DEX {
             {"category": "loader_load_class", "owner": "Ljava/lang/ClassLoader;", "target": "Ljava/lang/ClassLoader;->loadClass(Ljava/lang/String;)Ljava/lang/Class;"},
             {"category": "reflection_invoke", "owner": "Ljava/lang/reflect/Method;", "target": "Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;"},
         ]
+        modified_records = [
+            row if item["key"] == row["key"] else item
+            for item in self.records
+        ]
         report = audit._normalize_records(
-            self.records + [row], "org.example.app", {self.root}, set(), False
+            modified_records, "org.example.app", {self.root}, set(), False
         )
         method_id = audit.stable_id(row["key"], "m_")
         record = next(x for x in report["method_telemetry"] if x["method_id"] == method_id)
