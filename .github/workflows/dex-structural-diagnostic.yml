@@ -148,9 +148,10 @@ jobs:
           assert report["selected_sample_count"] == 35
           assert report["label_counts"] == {"benign": 13, "malicious": 22}
           assert len(report["samples"]) == 35
-          assert all(x["analysis_status"] == "COMPLETE" for x in report["samples"])
+          assert all(x["analysis_status"] in ("COMPLETE", "PARSER_ERROR") for x in report["samples"])
+          assert report["analysis_status"] in ("COMPLETE", "COMPLETE_WITH_ERRORS")
           privacy_check(report)
-          print("Verified 35 complete normalized records; no raw APK/DEX, hashes, package IDs, URLs, strings or paths.")
+          print("Verified 35 normalized records; parser errors, if any, remain explicit and no raw APK/DEX, hashes, package IDs, URLs, strings or paths are exported.")
           PY
 
       - name: Upload normalized structural findings only

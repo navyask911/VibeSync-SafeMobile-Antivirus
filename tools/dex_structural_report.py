@@ -378,7 +378,7 @@ def run(args):
         "privacy": {"apk_downloaded_to_ephemeral_runner": True, "apk_uploaded": False,
                     "raw_dex_uploaded": False, "hashes_exported": False,
                     "package_identifiers_exported": False, "raw_strings_or_method_names_exported": False,
-                    "urls_or_file_paths_exported": False, "user_data_collected": False,
+                    "network_identifiers_exported": False, "user_data_collected": False,
                     "apk_installed_or_executed": False, "analyzer_network_access": False},
         "samples": samples
     }
