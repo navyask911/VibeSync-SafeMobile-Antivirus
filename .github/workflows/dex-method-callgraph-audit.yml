@@ -129,7 +129,7 @@ jobs:
           set -euo pipefail
           python tools/stage_dex_method_graph_apks.py \
             --plan-json "$PRIVATE_ROOT/source/plan.json" \
-            --sample-ids-file tools/dex_method_callgraph_subset.sample_ids.txt \
+            --sample-ids-file tools/dex_method_callgraph_full.sample_ids.txt \
             --output-dir "$PRIVATE_ROOT/apks" \
             --source-plan-run-id "$SOURCE_PLAN_RUN_ID"
 
@@ -140,7 +140,7 @@ jobs:
           python tools/dex_method_callgraph_audit.py \
             --plan-json "$PRIVATE_ROOT/source/plan.json" \
             --apk-root "$PRIVATE_ROOT/apks" \
-            --sample-ids-file tools/dex_method_callgraph_subset.sample_ids.txt \
+            --sample-ids-file tools/dex_method_callgraph_full.sample_ids.txt \
             --android-status-json "$PRIVATE_ROOT/android-status.json" \
             --rules-source app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar \
             --source-plan-run-id "$SOURCE_PLAN_RUN_ID" \
