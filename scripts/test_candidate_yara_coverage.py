@@ -12,6 +12,13 @@ ROOT = Path(__file__).resolve().parent.parent
 RULE_SOURCE = ROOT / "app/src/androidTest/assets/yara/safemobile_android_dex_candidate.yar"
 
 
+def empty_string_presence(patterns):
+    return {
+        rule_id: {pattern_id: False for pattern_id in sorted(pattern_ids)}
+        for rule_id, pattern_ids in patterns.items()
+    }
+
+
 class CandidateYaraCoverageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -37,6 +44,7 @@ class CandidateYaraCoverageTests(unittest.TestCase):
             "android_status": "FEATURES",
             "candidate_yara_state": "NO_MATCH",
             "candidate_yara_rule_matches": [],
+            "candidate_yara_string_presence": empty_string_presence(self.patterns),
         }
         accepted = candidate.validate_record(row, expected, self.patterns)
         self.assertEqual(accepted["sample_id"], "fdroid-b0000")
@@ -59,6 +67,9 @@ class CandidateYaraCoverageTests(unittest.TestCase):
 
         actual_match = dict(row)
         actual_match["candidate_yara_state"] = "MATCHES"
+        actual_match["candidate_yara_string_presence"] = empty_string_presence(self.patterns)
+        actual_match["candidate_yara_string_presence"]["Takopii_DCL_Reflection_Indicator"]["$dcl"] = True
+        actual_match["candidate_yara_string_presence"]["Takopii_DCL_Reflection_Indicator"]["$method"] = True
         actual_match["candidate_yara_rule_matches"] = [{
             "rule_id": "Takopii_DCL_Reflection_Indicator",
             "component_name": "classes.dex",
@@ -109,6 +120,7 @@ class CandidateYaraCoverageTests(unittest.TestCase):
         results = {}
         for index, row in enumerate(benign):
             matches = []
+            presence = empty_string_presence(self.patterns)
             if index == 0:
                 matches = [{
                     "rule_id": "Takopii_Overlay_Banker_DEX",
@@ -122,15 +134,23 @@ class CandidateYaraCoverageTests(unittest.TestCase):
                          "locations": [{"offset": 60, "length": 8}]},
                     ],
                 }]
+            for match in matches:
+                for pattern in match["matched_patterns"]:
+                    presence[match["rule_id"]][pattern["pattern_id"]] = True
+            if index == 1:
+                # A benign app contains one overlay indicator, but not the full conjunction.
+                presence["Takopii_Overlay_Banker_DEX"]["$a11y"] = True
             results[row["sample_id"]] = {
                 "sample_id": row["sample_id"],
                 "label": "benign",
                 "android_status": "FEATURES" if index < 112 else "UNSCANNABLE",
                 "candidate_yara_state": "MATCHES" if matches else "NO_MATCH",
                 "candidate_yara_rule_matches": matches,
+                "candidate_yara_string_presence": presence,
             }
         for index, row in enumerate(malicious):
             matches = []
+            presence = empty_string_presence(self.patterns)
             if index == 0:
                 matches = [{
                     "rule_id": "Takopii_DCL_Reflection_Indicator",
@@ -155,12 +175,19 @@ class CandidateYaraCoverageTests(unittest.TestCase):
                          "locations": [{"offset": 50, "length": 10}]},
                     ],
                 }]
+            for match in matches:
+                for pattern in match["matched_patterns"]:
+                    presence[match["rule_id"]][pattern["pattern_id"]] = True
+            if index == 2:
+                # A malware sample has one dropper indicator but the conjunction fails.
+                presence["Takopii_Dropper_Config_DEX"]["$connection"] = True
             results[row["sample_id"]] = {
                 "sample_id": row["sample_id"],
                 "label": "malicious",
                 "android_status": "FEATURES" if index < 92 else "UNSCANNABLE",
                 "candidate_yara_state": "MATCHES" if matches else "NO_MATCH",
                 "candidate_yara_rule_matches": matches,
+                "candidate_yara_string_presence": presence,
             }
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -182,6 +209,22 @@ class CandidateYaraCoverageTests(unittest.TestCase):
             self.assertTrue(all(not item["candidate_any_rule_match"]
                                 for item in report["known_benign_fp_regression_samples"]))
             self.assertEqual(len(report["malicious_features_sample_results"]), 92)
+            self.assertEqual(report["android_status_counts"], {"FEATURES": 204, "UNSCANNABLE": 96})
+            overlay = report["individual_string_presence"]["Takopii_Overlay_Banker_DEX"]
+            self.assertIn("fdroid-b0001", [
+                item["sample_id"] for item in overlay["benign_samples_with_any_indicator"]
+            ])
+            self.assertFalse(next(
+                item["rule_matched"] for item in overlay["benign_samples_with_any_indicator"]
+                if item["sample_id"] == "fdroid-b0001"
+            ))
+            dropper = report["individual_string_presence"]["Takopii_Dropper_Config_DEX"]
+            self.assertIn("malware-m0002", [
+                item["sample_id"]
+                for item in dropper["malicious_samples_with_indicators_but_rule_unmatched"]
+            ])
+            self.assertEqual(dropper["patterns"]["$connection"]["counts"]["malicious"]["present"], 2)
+            self.assertIn("Individual string indicators by rule", output_md.read_text(encoding="utf-8"))
             self.assertTrue(output_md.is_file())
 
     def test_plan_requires_exact_200_plus_100_corpus(self):
