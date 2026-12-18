@@ -129,6 +129,16 @@ class StructuralReportTests(unittest.TestCase):
         self.assertIn("credential_interception_semantics", result["overlay"])
         self.assertIn("executable_load_or_install", result["config_to_execution"])
 
+    def test_worker_eof_is_accounted_as_parser_error(self):
+        class ClosedPipe:
+            def recv(self):
+                raise EOFError()
+
+        self.assertEqual(
+            module._read_worker_result(ClosedPipe()),
+            {"ok": False, "error": "parser_worker_no_result"},
+        )
+
 
     def test_complete_normalized_report_allows_privacy_assertion_fields(self):
         sample = module.build_findings([])
