@@ -24,12 +24,16 @@ Every sample record contains sample_id, source label, analysis_status and:
 - limitations: dynamic dispatch, reflection, native/JNI behavior, obfuscation,
   runtime state, network responses and lack of register-level data-flow proof.
 
-The call graph is built from static invoke instructions. reachable_path_approx
-means source and sink methods occur in the same undirected internal call-graph
-component. It is not taint analysis and does not prove that captured content
-reaches a network sink. Reflection target resolution is literal-name matching
-only. These confidence labels describe static evidence strength, not malware
-verdict confidence.
+The call graph is built from static invoke instructions. Source categories,
+decoder indicators and integrity indicators count only when their methods
+share an undirected internal call-graph component with a loader API. This is
+still approximate and does not verify actual payload origin. The
+reachable_path_approx field similarly means capture and sink methods share a
+component; it is not taint analysis and does not prove captured content reaches
+a network sink. Literal reflection-name overlap is reported only as a
+candidate: reflection_targets_resolved remains false unless register/argument
+data-flow is implemented. Confidence labels describe static evidence strength,
+not malware verdict confidence.
 
 ## Run locally
 

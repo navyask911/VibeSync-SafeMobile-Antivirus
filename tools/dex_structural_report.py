@@ -115,8 +115,6 @@ def _api_flags(target: str) -> set[str]:
     if any(x in s for x in ("lpackageinstaller;", "ldexclassloader;", "lpathclassloader;",
                              "linmemorydexclassloader;")) or "->loadclass(" in s:
         flags.add("executable_load")
-    if any(x in s for x in ("->getinputstream(", "->openconnection(", "->openstream(")):
-        flags.add("config_retrieval")
     return flags
 
 def _components(graph: dict[str, set[str]]) -> dict[str, int]:
@@ -148,9 +146,17 @@ def build_findings(records: list[dict], defined_names: set[str] | None = None) -
     literal_names = set().union(*(r["strings"] for r in records)) if records else set()
     reflection = "reflection" in all_flags
     loader = "loader" in all_flags
-    source_cats = set()
-    for r in records:
-        source_cats.update(x for x in r["flags"] if x.startswith("source_"))
+    def connected(left: list[str], right: list[str]) -> bool:
+        return any(components.get(a) == components.get(b)
+                   for a in left for b in right)
+
+    loader_methods = [r["key"] for r in records if "loader" in r["flags"]]
+    source_methods_by_category = {
+        category: [r["key"] for r in records if category in r["flags"]]
+        for category in ("source_assets", "source_local", "source_remote")
+    }
+    source_cats = {category for category, methods in source_methods_by_category.items()
+                   if connected(loader_methods, methods)}
     if "source_remote" in source_cats:
         source = "remote"
     elif "source_assets" in source_cats:
@@ -159,9 +165,15 @@ def build_findings(records: list[dict], defined_names: set[str] | None = None) -
         source = "local_storage"
     else:
         source = "unknown"
+
+    decoder_methods = [r["key"] for r in records if "decoder" in r["flags"]]
+    integrity_methods = [r["key"] for r in records if "integrity" in r["flags"]]
+    payload_decoded = connected(loader_methods, decoder_methods)
+    integrity_verified = connected(loader_methods, integrity_methods)
+
     source_methods = [r["key"] for r in records if "capture" in r["flags"]]
     sink_methods = [r["key"] for r in records if "network_sink" in r["flags"]]
-    reachable = any(components.get(x) == components.get(y) for x in source_methods for y in sink_methods)
+    reachable = connected(source_methods, sink_methods)
     config_methods = [r["key"] for r in records if "config_retrieval" in r["flags"]]
     write_methods = [r["key"] for r in records if "payload_write" in r["flags"]]
     exec_methods = [r["key"] for r in records if "executable_load" in r["flags"]]
@@ -179,7 +191,8 @@ def build_findings(records: list[dict], defined_names: set[str] | None = None) -
     config_chain = any(components.get(a) == components.get(b) == components.get(c)
                        for a in config_methods for b in write_methods for c in exec_methods)
     reflection_literals = set().union(*(r["strings"] for r in records if "reflection" in r["flags"])) if reflection else set()
-    reflection_resolved = bool(reflection_literals & defined_names) if reflection else False
+    reflection_candidate = bool(reflection_literals & defined_names) if reflection else False
+    reflection_resolved = False  # Requires register/argument data-flow, not a string intersection.
     confidence_path = "medium" if reachable else ("low" if source_methods and sink_methods else "low")
     return {
       "dynamic_loading": {
@@ -188,11 +201,13 @@ def build_findings(records: list[dict], defined_names: set[str] | None = None) -
         "loader_api_present": loader,
         "reflection_api_present": reflection,
         "reflection_targets_resolved": reflection_resolved,
-        "payload_decoded": "decoder" in all_flags,
-        "integrity_verified": "integrity" in all_flags,
+        "reflection_target_literal_candidate_present": reflection_candidate,
+        "payload_decoded": payload_decoded,
+        "integrity_verified": integrity_verified,
         "confidence": "medium" if loader and source != "unknown" else ("low" if loader or reflection else "none"),
-        "limitations": ["source_category_is_api_context_not_verified_payload_origin",
-                        "reflection_target_resolution_is_literal_name_matching_only"]
+        "limitations": ["source_category_requires_loader_call_graph_component_but_does_not_verify_payload_origin",
+                        "reflection_target_literal_candidate_is_not_register_level_resolution",
+                        "reflection_target_resolution_requires_register_argument_dataflow"]
       },
       "capture_to_network": {
         "capture_api_present": "capture" in all_flags,
@@ -280,12 +295,15 @@ def _parse_worker(conn, apk_path: str):
                         pass
                     for literal in row["strings"]:
                         lower = literal.lower()
-                        if lower.startswith(("https://", "http://")) or any(
-                          term in lower for term in ("socket", "websocket", "config", "command")):
-                            if lower.startswith(("https://", "http://")):
-                                row["flags"].add("source_remote")
-                        if any(term in lower for term in ("decrypt", "base64", "cipher", "inflate", "payload")):
-                            row["flags"].add("decoder")
+                        if lower.startswith(("https://", "http://")):
+                            row["flags"].add("source_remote")
+                    # Treat "config retrieval" as more than a generic input-stream API:
+                    # require a remote source API and an in-method configuration hint.
+                    config_hints = ("config", "configuration", "remoteconfig", "settings", "command")
+                    if "source_remote" in row["flags"] and any(
+                        hint in literal.lower() for literal in row["strings"] for hint in config_hints
+                    ):
+                        row["flags"].add("config_retrieval")
                     records.append(row)
         # Add call edges only for methods defined in the same APK.
         keys = {x["key"] for x in records}

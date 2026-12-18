@@ -36,4 +36,4 @@ fdroid-b0040
 fdroid-b0061
 # Additional malicious RAT candidate hits (5; three overlap DCL cohort)
 malware-m0003
-malware-m0026
+malware-m0081

@@ -50,6 +50,28 @@ class StructuralReportTests(unittest.TestCase):
         self.assertTrue(d["payload_decoded"])
         self.assertTrue(d["integrity_verified"])
 
+    def test_unconnected_remote_api_is_not_reported_as_loading_source(self):
+        result = module.build_findings([
+            row("loader", flags=["loader"]),
+            row("unrelated_network", flags=["source_remote", "decoder"]),
+        ])
+        d = result["dynamic_loading"]
+        self.assertEqual(d["source_category"], "unknown")
+        self.assertFalse(d["payload_decoded"])
+        self.assertFalse(d["integrity_verified"])
+
+    def test_connected_remote_source_decoder_and_integrity_are_loading_context(self):
+        result = module.build_findings([
+            row("loader", calls=["network"], flags=["loader"]),
+            row("network", calls=["decode"], flags=["source_remote"]),
+            row("decode", calls=["verify"], flags=["decoder"]),
+            row("verify", flags=["integrity"]),
+        ])
+        d = result["dynamic_loading"]
+        self.assertEqual(d["source_category"], "remote")
+        self.assertTrue(d["payload_decoded"])
+        self.assertTrue(d["integrity_verified"])
+
     def test_assets_source_category(self):
         result = module.build_findings([row("assets", flags=["source_assets", "loader"])])
         self.assertEqual(result["dynamic_loading"]["source_category"], "assets")
@@ -58,8 +80,9 @@ class StructuralReportTests(unittest.TestCase):
         result = module.build_findings([
             row("reflect", flags=["reflection"], strings=["pluginEntry"])
         ], {"pluginEntry"})
-        self.assertTrue(result["dynamic_loading"]["reflection_targets_resolved"])
-        self.assertIn("reflection_target_resolution_is_literal_name_matching_only",
+        self.assertFalse(result["dynamic_loading"]["reflection_targets_resolved"])
+        self.assertTrue(result["dynamic_loading"]["reflection_target_literal_candidate_present"])
+        self.assertIn("reflection_target_resolution_requires_register_argument_dataflow",
                       result["dynamic_loading"]["limitations"])
 
     def test_overlay_semantics_require_all_three_signals(self):
@@ -134,6 +157,11 @@ class StructuralReportTests(unittest.TestCase):
             "samples": [sample],
         }
         module.privacy_check(payload)
+
+    def test_subset_contains_a29_rat_positive_malicious_control(self):
+        ids = module.read_ids(ROOT / "tools" / "dex_structural_subset.sample_ids.txt")
+        self.assertIn("malware-m0081", ids)
+        self.assertNotIn("malware-m0026", ids)
 
     def test_subset_is_exactly_35_unique_sample_ids(self):
         ids = ROOT / "tools" / "dex_structural_subset.sample_ids.txt"
