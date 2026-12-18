@@ -532,52 +532,263 @@ def privacy_check(value,forbidden_literals=(),field_name=""):
         # Approved pattern IDs are schema identifiers, not exported literals.
         if field_name != "pattern_id" and any(lit and lit in value for lit in forbidden_literals):
             fail("privacy_raw_candidate_literal_detected")
+def _failed_profile(sample_id,error_category):
+    return {
+        "analysis_status":"FAILED",
+        "analysis_error_category":error_category,
+        "sample_group_id":stable_id(sample_id,"g_"),
+        "metrics":{
+            "dex_count":0,"class_count":0,"defined_method_count":0,
+            "concrete_method_count":0,"internal_call_edge_count":0,
+            "unresolved_internal_invoke_edge_count":0,"external_invoke_target_count":0,
+            "reflection_site_count":0,"native_method_count":0,
+            "instruction_parse_error_count":0,"parser_completeness":"failed",
+            "manifest_entrypoint_root_count":0,"manifest_reachable_method_count":0,
+            "unknown_reachability_method_count":0,"app_namespace_class_count":0,
+            "bundled_non_app_namespace_class_count":0,"platform_class_count":0,
+            "native_library_present":False,"candidate_indicator_reference_count":0,
+            "zero_candidate_indicator_sample":False,"api_category_counts":{},
+            "unreachable_method_count":0,
+        },
+        "condition_evidence":{
+            "whole_dex_string_candidate":None,
+            "reachability_filtered_api_match":None,
+            "loader_reflection_motif":None,
+            "source_to_sink_chain":None,
+        },
+        "pattern_references":[],"dex_string_pool_only_patterns":[],
+        "api_sites":[],"method_telemetry":[],"capture_to_network_paths":[],
+        "source_to_sink_paths":[],
+        "dynamic_loading":{
+            "constructor_invocation_count":0,"factory_invocation_count":0,
+            "dex_path_creation_retrieval_site_count":0,"load_class_site_count":0,
+            "reflection_lookup_site_count":0,"reflection_invoke_site_count":0,
+            "resolved_reflection_target_count":0,"unresolved_reflection_case_count":0,
+            "loader_reflection_linked_motif":False,"loader_reflection_linked_path_count":0,
+            "loader_sites":[],"reflection_sites":[],
+        },
+        "limitations":["analysis_failed_for_sample"],
+    }
+
+def _condition_aggregate(rows,condition):
+    total=len(rows)
+    complete=[x for x in rows if x.get("analysis_status")=="COMPLETE"]
+    features=[x for x in rows if x.get("android_status")=="FEATURES"]
+    benign=[x for x in features if x.get("label")=="benign"]
+    malicious=[x for x in features if x.get("label")=="malicious"]
+    fp=sum(x.get("condition_evidence",{}).get(condition) is True for x in benign if x.get("analysis_status")=="COMPLETE")
+    tp=sum(x.get("condition_evidence",{}).get(condition) is True for x in malicious if x.get("analysis_status")=="COMPLETE")
+    unresolved_rows=[]
+    unknown_rows=[]
+    for x in rows:
+        m=x.get("metrics",{})
+        d=x.get("dynamic_loading",{})
+        unresolved=(x.get("analysis_status")!="COMPLETE"
+                    or m.get("unresolved_internal_invoke_edge_count",0)>0
+                    or d.get("unresolved_reflection_case_count",0)>0)
+        unknown=(m.get("unknown_reachability_method_count",0)>0
+                 or m.get("manifest_entrypoint_root_count",0)==0)
+        if unresolved: unresolved_rows.append(x)
+        if unknown: unknown_rows.append(x)
+    return {
+        "FP":fp,
+        "benign_FPR":fp/len(benign) if benign else None,
+        "benign_FEATURES_denominator":len(benign),
+        "TP":tp,
+        "malicious_TPR":tp/len(malicious) if malicious else None,
+        "malicious_FEATURES_denominator":len(malicious),
+        "coverage":len(complete)/total if total else None,
+        "analysis_complete_count":len(complete),
+        "analysis_total_count":total,
+        "unresolved":{
+            "sample_count":len(unresolved_rows),
+            "rate":len(unresolved_rows)/total if total else None,
+            "unknown_reachability_sample_count":len(unknown_rows),
+            "unknown_reachability_rate":len(unknown_rows)/total if total else None,
+        },
+    }
+
+def _evaluation_report(samples):
+    groups={}
+    for row in samples:
+        group=row.get("sample_group_id") or stable_id(row["sample_id"],"g_")
+        bucket=int(hashlib.sha256(("a34-fixed-heldout-v1:"+group).encode()).hexdigest()[:8],16)%5
+        split="held_out_validation" if bucket==0 else "development"
+        prior=groups.setdefault(group,split)
+        if prior!=split: fail("package_group_split_leakage")
+        row["evaluation_split"]=split
+    feature_rows=[x for x in samples if x["android_status"]=="FEATURES"]
+    dev=[x for x in samples if x["evaluation_split"]=="development"]
+    val=[x for x in samples if x["evaluation_split"]=="held_out_validation"]
+    conditions=("whole_dex_string_candidate","reachability_filtered_api_match","loader_reflection_motif","source_to_sink_chain")
+    per_condition={}
+    for condition in conditions:
+        per_condition[condition]={
+            "all_300":_condition_aggregate(samples,condition),
+            "development":_condition_aggregate(dev,condition),
+            "held_out_validation":_condition_aggregate(val,condition),
+        }
+    unscannable=[x for x in samples if x["android_status"]=="UNSCANNABLE"]
+    unscannable_summary={
+        "sample_count":len(unscannable),
+        "label_counts":dict(Counter(x["label"] for x in unscannable)),
+        "analysis_status_counts":dict(Counter(x["analysis_status"] for x in unscannable)),
+        "condition_match_counts":{
+            condition:{
+                "benign":sum(x.get("condition_evidence",{}).get(condition) is True for x in unscannable if x["label"]=="benign" and x["analysis_status"]=="COMPLETE"),
+                "malicious":sum(x.get("condition_evidence",{}).get(condition) is True for x in unscannable if x["label"]=="malicious" and x["analysis_status"]=="COMPLETE"),
+                "not_scored":sum(x["analysis_status"]!="COMPLETE" for x in unscannable),
+            } for condition in conditions
+        },
+    }
+    return {
+        "condition_definitions":{
+            "whole_dex_string_candidate":"At least one approved candidate-rule literal is present in a DEX string pool or method instruction; this is a broad diagnostic baseline, not full YARA rule-condition emulation.",
+            "reachability_filtered_api_match":"At least one reachable app-owned sensitive-source API site and one reachable app-owned data-bearing sink site occur in the sample; no source-to-sink path is required.",
+            "loader_reflection_motif":"A reachable app-owned loader constructor/factory invocation has a static internal call-graph path to a reachable app-owned loadClass or reflection-invoke site.",
+            "source_to_sink_chain":"A reachable app-owned sensitive-source method has a static internal invoke-graph path to a reachable app-owned HTTP/socket/file/process sink method; this is not taint or payload-transfer proof.",
+        },
+        "per_condition_results":per_condition,
+        "development_validation_split":{
+            "policy":"Deterministic 80/20 group split using SHA-256 of an ephemeral manifest-package-derived group hash; all APKs sharing a package hash stay in one split. No conditions or thresholds are tuned on this cohort.",
+            "group_count":len(groups),
+            "development_sample_count":len(dev),
+            "held_out_validation_sample_count":len(val),
+            "development_label_counts":dict(Counter(x["label"] for x in dev)),
+            "held_out_validation_label_counts":dict(Counter(x["label"] for x in val)),
+            "development_status_counts":dict(Counter(x["android_status"] for x in dev)),
+            "held_out_validation_status_counts":dict(Counter(x["android_status"] for x in val)),
+            "threshold_tuning_performed":False,
+            "held_out_validation_used_for_tuning":False,
+            "group_key_exported":"hashed_only",
+        },
+        "unscannable_subgroup_summary":unscannable_summary,
+        "coverage_summary":{
+            "all_300_analysis_status_counts":dict(Counter(x["analysis_status"] for x in samples)),
+            "all_300_android_status_counts":dict(Counter(x["android_status"] for x in samples)),
+            "all_300_label_counts":dict(Counter(x["label"] for x in samples)),
+            "features_analysis_status_counts":dict(Counter(x["analysis_status"] for x in feature_rows)),
+            "unscannable_analysis_status_counts":dict(Counter(x["analysis_status"] for x in unscannable)),
+        },
+    }
+
 def audit(args):
     if args.source_plan_run_id!=SOURCE_PLAN_RUN: fail("unexpected_source_plan_run_id")
-    plan=json.loads(args.plan_json.read_text(encoding="utf-8")); rows=plan.get("samples") if isinstance(plan,dict) else None
+    plan=json.loads(args.plan_json.read_text(encoding="utf-8"))
+    rows=plan.get("samples") if isinstance(plan,dict) else None
     if not isinstance(rows,list) or len(rows)!=300: fail("pinned_plan_must_contain_300_samples")
     byid={x["sample_id"]:x for x in rows}
-    if len(byid)!=300 or Counter(x.get("label") for x in rows)!={"benign":200,"malicious":100}: fail("pinned_plan_inventory_invalid")
-    ids=read_selected_ids(args.sample_ids_file); counts=Counter(byid[x]["label"] for x in ids if x in byid)
-    if counts!={"benign":6,"malicious":21} or any(x not in byid for x in ids): fail("selected_cohort_plan_mismatch")
-    doc=json.loads(args.android_status_json.read_text(encoding="utf-8")); status={}
+    if len(byid)!=300 or Counter(x.get("label") for x in rows)!={"benign":200,"malicious":100}:
+        fail("pinned_plan_inventory_invalid")
+    ids=read_selected_ids(args.sample_ids_file)
+    expected_labels={"benign":6,"malicious":21} if len(ids)==27 else {"benign":200,"malicious":100}
+    counts=Counter(byid[x]["label"] for x in ids if x in byid)
+    if dict(counts)!=expected_labels or any(x not in byid for x in ids):
+        fail("selected_cohort_plan_mismatch")
+    doc=json.loads(args.android_status_json.read_text(encoding="utf-8"))
+    status={}
     for row in doc.get("samples",[]):
         if row.get("sample_id") in ids:
-            if row.get("android_status") not in ("FEATURES","UNSCANNABLE"): fail("android_status_entry_invalid")
+            if row.get("android_status") not in ("FEATURES","UNSCANNABLE"):
+                fail("android_status_entry_invalid")
             status[row["sample_id"]]=row["android_status"]
     if set(status)!=set(ids): fail("android_status_selected_inventory_mismatch")
-    patterns=parse_candidate_patterns(args.rules_source); samples=[]
+    if len(ids)==300:
+        total_status=Counter(status.values())
+        status_by_label={label:dict(Counter(status[sid] for sid in ids if byid[sid]["label"]==label))
+                         for label in ("benign","malicious")}
+        if total_status!={"FEATURES":204,"UNSCANNABLE":96} or status_by_label!={"benign":{"FEATURES":112,"UNSCANNABLE":88},"malicious":{"FEATURES":92,"UNSCANNABLE":8}}:
+            fail("pinned_full_benchmark_status_counts_changed")
+    patterns=parse_candidate_patterns(args.rules_source)
+    samples=[]
     for sample in ids:
-        source=byid[sample]; apk=args.apk_root/(sample+".apk")
-        if apk.is_symlink() or not apk.is_file(): fail("selected_apk_missing_or_symlink")
-        if sha_file(apk)!=str(source.get("sha256","")).lower(): fail("pinned_apk_digest_mismatch")
-        samples.append({"sample_id":sample,"label":source["label"],"android_status":status[sample],"analysis_status":"COMPLETE",**_parse_apk(apk,patterns)})
-    payload={"schema_version":"1.0","source_plan_run_id":args.source_plan_run_id,"diagnostic_run_id":args.diagnostic_run_id,"selected_sample_count":len(samples),"label_counts":dict(counts),"android_status_counts":dict(Counter(x["android_status"] for x in samples)),"analysis_status":"COMPLETE","privacy":{"apk_uploaded":False,"raw_dex_uploaded":False,"apk_hashes_exported":False,"package_identifiers_exported":False,"raw_class_or_method_names_exported":False,"raw_literals_exported":False,"paths_exported":False,"signer_details_exported":False,"user_data_collected":False,"apk_installed_or_executed":False,"analysis_network_access":False},"samples":samples}
-    literals=[v for x in patterns.values() for v in x.values()]; privacy_check(payload,literals)
-    args.output_json.parent.mkdir(parents=True,exist_ok=True); args.output_json.write_text(json.dumps(payload,indent=2,sort_keys=True)+"\n",encoding="utf-8")
-    lines=["# Method-level DEX and call-graph audit","",f"- Source plan run: {args.source_plan_run_id}",f"- Diagnostic run: {args.diagnostic_run_id}",f"- Samples: {len(samples)} ({counts['benign']} benign, {counts['malicious']} malicious)",f"- Android status: {dict(payload['android_status_counts'])}","- APKs installed or executed: no","- APK/DEX bytes uploaded: no","","## Sample profiles","","| Sample | Label | Status | Classes | Methods | Call edges | Capture/network paths | Loader invoked | Reflection lookup | Zero indicators |","|---|---|---|---:|---:|---:|---:|---|---|---:|"]
-    for x in samples:
-        m=x["metrics"]; d=x["dynamic_loading"]
-        lines.append(f"| {x['sample_id']} | {x['label']} | {x['android_status']} | {m['class_count']} | {m['defined_method_count']} | {m['internal_call_edge_count']} | {len(x['capture_to_network_paths'])} | {d['loader_constructor_invoked'] or d['loader_class_load_invoked']} | {d['reflective_lookup_or_invoke_present']} | {m['zero_candidate_indicator_sample']} |")
-    lines += ["","## Pattern reference ownership","","Pattern references contain structural hashes only; raw descriptors, class/method names and DEX literals are not exported.",""]
-    for x in samples:
-        if x["pattern_references"]:
-            lines += [f"### {x['sample_id']}","","| Rule | Pattern ID | Reference kind | Namespace | Reachability | Class ID | Method ID |","|---|---|---|---|---|---|---|"]
-            for ref in x["pattern_references"]:
-                lines.append(f"| {ref['rule_id']} | {ref['pattern_id']} | {ref['reference_kind']} | {ref['namespace_role']} | {ref['reachability']} | {ref['class_id']} | {ref['method_id']} |")
-            lines.append("")
-    lines += ["## Capture-to-network paths","","Static call-graph reachability only; not register-level taint proof or proof of data transfer.",""]
-    for x in samples:
-        for p in x["capture_to_network_paths"]: lines.append(f"- {x['sample_id']}: {p['capture_category']} -> {p['network_category']} ({p['relationship']})")
-    lines += ["","## DCL and reflection","","Targets are only candidates from bounded in-method register propagation; they are not runtime execution proof.",""]
-    for x in samples:
-        d=x["dynamic_loading"]
-        if d["loader_sites"] or d["reflection_sites"]: lines.append(f"- {x['sample_id']}: loader sites={len(d['loader_sites'])}; reflection sites={len(d['reflection_sites'])}; resolved target candidates={len(d['reflection_target_call_candidates'])}")
-    lines += ["","## Interpretation limits","","Manifest lifecycle roots are approximate. Reflection, dynamic dispatch, framework callbacks outside the root set, JNI/native code and runtime-loaded DEX may hide edges. Non-app namespace does not prove third-party origin; unreached code is not proof of unused code.","","## YARA-X sufficiency","","Flat YARA-X byte-string rules cannot bind occurrences to method definitions, resolve call-graph edges, distinguish reachable code from bundled libraries, or prove capture-to-network data flow. A separate DEX structural analyzer or precomputed structural feature layer/custom module is required.","","## Privacy and production boundary","","Only sample IDs, source labels, Android status, approved rule/pattern IDs, categorical API/reachability values, structural hashes, counts and booleans are exported. Raw descriptors, class/method names, DEX strings, paths, APK hashes/bytes, signer data and user data are excluded. No production scanner or ML code is touched."]
+        source=byid[sample]
+        apk=args.apk_root/(sample+".apk")
+        if apk.is_symlink() or not apk.is_file():
+            profile=_failed_profile(sample,"selected_apk_missing_or_symlink")
+        elif sha_file(apk)!=str(source.get("sha256","")).lower():
+            fail("pinned_apk_digest_mismatch")
+        else:
+            try:
+                profile=_parse_apk(apk,patterns)
+                profile["analysis_status"]="COMPLETE" if profile["metrics"]["parser_completeness"]=="complete" else "PARTIAL"
+            except Exception as exc:
+                profile=_failed_profile(sample,type(exc).__name__)
+        samples.append({
+            "sample_id":sample,
+            "label":source["label"],
+            "android_status":status[sample],
+            **profile,
+        })
+    samples=sorted(samples,key=lambda x:x["sample_id"])
+    evaluation=_evaluation_report(samples) if len(samples)==300 else None
+    label_counts=dict(counts)
+    status_counts=dict(Counter(x["android_status"] for x in samples))
+    analysis_counts=dict(Counter(x["analysis_status"] for x in samples))
+    payload={
+        "schema_version":"2.0",
+        "source_plan_run_id":args.source_plan_run_id,
+        "diagnostic_run_id":args.diagnostic_run_id,
+        "selected_sample_count":len(samples),
+        "label_counts":label_counts,
+        "android_status_counts":status_counts,
+        "analysis_status_counts":analysis_counts,
+        "cohort":{
+            "total":len(samples),
+            "benign_features":sum(x["label"]=="benign" and x["android_status"]=="FEATURES" for x in samples),
+            "malicious_features":sum(x["label"]=="malicious" and x["android_status"]=="FEATURES" for x in samples),
+            "benign_unscannable":sum(x["label"]=="benign" and x["android_status"]=="UNSCANNABLE" for x in samples),
+            "malicious_unscannable":sum(x["label"]=="malicious" and x["android_status"]=="UNSCANNABLE" for x in samples),
+        },
+        "evaluation":evaluation,
+        "privacy":{
+            "apk_uploaded":False,"raw_dex_uploaded":False,"apk_hashes_exported":False,
+            "package_identifiers_exported":False,"raw_class_or_method_names_exported":False,
+            "raw_literals_exported":False,"paths_exported":False,"signer_details_exported":False,
+            "user_data_collected":False,"apk_installed_or_executed":False,
+            "analysis_network_access":False,"package_group_keys_exported_raw":False,
+            "held_out_used_for_tuning":False,
+        },
+        "samples":samples,
+    }
+    literals=[v for x in patterns.values() for v in x.values()]
+    privacy_check(payload,literals)
+    args.output_json.parent.mkdir(parents=True,exist_ok=True)
+    args.output_json.write_text(json.dumps(payload,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+    lines=[
+        "# Expanded 300-sample method-level DEX structural audit","",
+        f"- Source benchmark plan run: {args.source_plan_run_id}",
+        f"- Diagnostic run: {args.diagnostic_run_id}",
+        f"- Cohort: {len(samples)} samples; labels={label_counts}; Android status={status_counts}",
+        f"- Analysis status={analysis_counts}",
+        "- APKs installed or executed: no",
+        "- APK/DEX bytes uploaded: no",
+        "- Conditions and definitions were frozen before measurement; no threshold tuning was performed.",
+        "",
+        "## Per-condition evaluation",
+        "",
+        "| Condition | FP / benign FEATURES | Benign FPR | TP / malicious FEATURES | Malicious TPR | Analysis coverage | Unresolved sample rate | Unknown reachability rate |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    if evaluation:
+        for condition,rows_by_split in evaluation["per_condition_results"].items():
+            m=rows_by_split["all_300"]
+            u=m["unresolved"]
+            lines.append(f"| {condition} | {m['FP']}/{m['benign_FEATURES_denominator']} | {m['benign_FPR']:.4f} | {m['TP']}/{m['malicious_FEATURES_denominator']} | {m['malicious_TPR']:.4f} | {m['coverage']:.4f} ({m['analysis_complete_count']}/{m['analysis_total_count']}) | {u['rate']:.4f} ({u['sample_count']}) | {u['unknown_reachability_rate']:.4f} ({u['unknown_reachability_sample_count']}) |")
+        lines += ["","## Held-out validation","",json.dumps(evaluation["development_validation_split"],sort_keys=True),"","The held-out validation split was not used to tune conditions or thresholds. Overall metrics above use the full FEATURE denominators; split-specific metrics are in the JSON report.","","## UNSCANNABLE subgroup","",json.dumps(evaluation["unscannable_subgroup_summary"],sort_keys=True),"","UNSCANNABLE samples are reported separately and are never treated as structural negatives in the FEATURES FP/TP denominators."]
+    lines += ["","## Telemetry schema and interpretation","",
+        "Exported method telemetry uses keyed owner/method hashes, ownership categories, reachability state/reason codes, source/sink categories, and bounded resolution-confidence labels. Loader/reflection counters distinguish constructors, factories, path I/O candidates, loadClass sites, reflection lookups/invokes, resolved candidates and unresolved invocation cases.",
+        "Static call-graph paths are not data-flow or payload-transfer proof. Framework callbacks, virtual dispatch, reflection, JNI/native code and runtime-loaded DEX may be incomplete.",
+        "",
+        "## Privacy and production boundary","",
+        "The public artifact excludes APK/DEX bytes and hashes, package identifiers, raw class/method descriptors, literals, paths, URLs, signer details and user data. APKs remain ephemeral on the runner and are removed after the job.",
+        "No production YARA rule, scanner verdict, hash database, ML guard, threshold, model flag or normal scan path is changed.",
+    ]
     md="\n".join(lines)+"\n"
-    privacy_check_markdown(md, patterns)
+    privacy_check_markdown(md,patterns)
     args.output_markdown.write_text(md,encoding="utf-8")
     return payload
+
 def main():
     p=argparse.ArgumentParser(description="Debug-only privacy-preserving method/call-graph DEX audit")
     for name in ("plan-json","apk-root","sample-ids-file","android-status-json","rules-source","output-json","output-markdown"): p.add_argument("--"+name,type=Path,required=True)
