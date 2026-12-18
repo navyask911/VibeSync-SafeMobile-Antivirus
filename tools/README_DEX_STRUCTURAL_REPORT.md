@@ -74,3 +74,41 @@ raw DEX strings, URLs/domains/IPs, manifest component names, file paths and
 user data. APKs are never installed or executed. No YARA rules are generated
 or modified. This tool is not part of production scanning or ML inference.
 Corpus labels are not independently adjudicated ground truth.
+
+
+## Phase 2 Option B — full 300-sample corpus
+
+The dedicated workflow
+.github/workflows/dex-structural-phase2-option-b.yml runs the pinned
+300-sample inventory from source plan run 50075222629 (200 benign F-Droid
+samples and 100 source-derived malware candidates). It stages all APKs in an
+ephemeral runner, validates each digest against the plan, and parses every DEX
+locally with the same isolated analyzer. It also downloads the ten existing
+benchmark shard artifacts and reduces their Android metadata to only
+sample_id and the categorical FEATURES / UNSCANNABLE status. Hashes,
+feature vectors and other shard fields are discarded from that map.
+
+The pinned benchmark shards currently report 204 FEATURES and 96
+UNSCANNABLE samples (benign: 112 / 88; malicious: 92 / 8). This is the
+measured split for source plan run 50075222629; it is not assumed to be
+207 / 93. Prevalence tables include source-label, Android-status and
+label-by-status breakdowns. Denominators include only successfully parsed
+samples; parser errors and sample IDs are listed separately.
+
+Run the full corpus with:
+
+    python tools/dex_structural_report.py \
+      --plan-json <private>/plan.json \
+      --apk-root <private>/apks \
+      --all-samples \
+      --android-status-json <private>/android-status.json \
+      --source-plan-run-id 50075222629 \
+      --diagnostic-run-id <run-id> \
+      --output-json <private-output>/dex-structural-report.json \
+      --output-markdown <private-output>/DEX_STRUCTURAL_REPORT.md
+
+Network access is used only by the separate APK/artifact staging steps. The
+analyzer itself has no network access, and APKs are never installed or
+executed. Only normalized JSON and Markdown reports are uploaded. The workflow
+is research-only and does not modify production YARA, the hash database, ML
+guards, thresholds or model flags.
