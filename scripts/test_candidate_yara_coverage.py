@@ -48,6 +48,21 @@ class CandidateYaraCoverageTests(unittest.TestCase):
         }
         accepted = candidate.validate_record(row, expected, self.patterns)
         self.assertEqual(accepted["sample_id"], "fdroid-b0000")
+        encoded = json.dumps(accepted, sort_keys=True)
+        for forbidden_literal in ("AccessibilityService", "WindowManager", "DexClassLoader",
+                                  "HttpURLConnection", "raw_dex_string", "package_name"):
+            self.assertNotIn(forbidden_literal, encoded)
+
+        bad_presence = json.loads(json.dumps(row))
+        bad_presence["candidate_yara_string_presence"]["Takopii_Overlay_Banker_DEX"]["$a11y"] = "AccessibilityService"
+        with self.assertRaises(ValueError):
+            candidate.validate_record(bad_presence, expected, self.patterns)
+
+        missing_pattern = json.loads(json.dumps(row))
+        del missing_pattern["candidate_yara_string_presence"]["Takopii_Overlay_Banker_DEX"]["$a11y"]
+        with self.assertRaises(ValueError):
+            candidate.validate_record(missing_pattern, expected, self.patterns)
+
         unsafe = dict(row, raw_dex_string="password")
         with self.assertRaises(ValueError):
             candidate.validate_record(unsafe, expected, self.patterns)
