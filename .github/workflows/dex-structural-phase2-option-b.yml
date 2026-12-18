@@ -47,7 +47,7 @@ jobs:
     env:
       SOURCE_PLAN_RUN_ID: "${{ github.event.inputs.source_plan_run_id || '50075222629' }}"
       COHORT: "${{ github.event.inputs.cohort || 'full300' }}"
-      PRIVATE_ROOT: "${{ runner.temp }}/dex-structural-phase2"
+      PRIVATE_ROOT: "${{ github.workspace }}/.private-dex-analysis"
     steps:
       - name: Checkout research-only analyzer
         uses: actions/checkout@v4
