@@ -323,7 +323,8 @@ def parse_one(path: Path, timeout: int = 120) -> dict:
 def privacy_check(value, key=""):
     if isinstance(value, dict):
         for k, v in value.items():
-            if k.lower() in FORBIDDEN_KEYS or any(x in k.lower() for x in ("sha256", "package_id")):
+            if (k.lower() in FORBIDDEN_KEYS or "sha256" in k.lower() or
+                    k.lower() in {"package_id", "package_identifier", "package_identifier_value"}):
                 raise ValueError("privacy_forbidden_field")
             privacy_check(v, k)
     elif isinstance(value, list):

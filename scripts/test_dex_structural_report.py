@@ -106,6 +106,35 @@ class StructuralReportTests(unittest.TestCase):
         self.assertIn("credential_interception_semantics", result["overlay"])
         self.assertIn("executable_load_or_install", result["config_to_execution"])
 
+
+    def test_complete_normalized_report_allows_privacy_assertion_fields(self):
+        sample = module.build_findings([])
+        sample.update({"sample_id": "fdroid-b0033", "label": "benign",
+                       "analysis_status": "COMPLETE"})
+        payload = {
+            "schema_version": "1.0",
+            "source_plan_run_id": 50075222629,
+            "diagnostic_run_id": 50217403559,
+            "parser_version": "4.1.4",
+            "selected_sample_count": 35,
+            "label_counts": {"benign": 13, "malicious": 22},
+            "analysis_status": "COMPLETE",
+            "privacy": {
+                "apk_downloaded_to_ephemeral_runner": True,
+                "apk_uploaded": False,
+                "raw_dex_uploaded": False,
+                "hashes_exported": False,
+                "package_identifiers_exported": False,
+                "raw_strings_or_method_names_exported": False,
+                "network_identifiers_exported": False,
+                "user_data_collected": False,
+                "apk_installed_or_executed": False,
+                "analyzer_network_access": False,
+            },
+            "samples": [sample],
+        }
+        module.privacy_check(payload)
+
     def test_subset_is_exactly_35_unique_sample_ids(self):
         ids = ROOT / "tools" / "dex_structural_subset.sample_ids.txt"
         self.assertEqual(len(module.read_ids(ids)), 35)
