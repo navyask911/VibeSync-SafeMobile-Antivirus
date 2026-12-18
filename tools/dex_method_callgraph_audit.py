@@ -210,8 +210,8 @@ def _normalize_records(records,package_name,components,string_pool_presence,nati
     reflection_sites=[]
     source_nodes=defaultdict(set)
     sink_nodes=defaultdict(set)
-    capture_nodes=defaultdict(set)
-    network_nodes=defaultdict(set)
+    legacy_capture_nodes=defaultdict(set)
+    legacy_network_nodes=defaultdict(set)
     method_telemetry=[]
     categories=Counter()
 
@@ -268,10 +268,10 @@ def _normalize_records(records,package_name,components,string_pool_presence,nati
                 source_nodes[src].add(key)
             if sink and sink!="config_endpoint" and own=="app" and state=="reachable":
                 sink_nodes[sink].add(key)
-            if src=="capture" and own=="app" and state=="reachable":
-                capture_nodes[src].add(key)
-            if sink in ("http_request_body","socket_write") and own=="app" and state=="reachable":
-                network_nodes[sink].add(key)
+            if src=="capture" and state=="reachable":
+                legacy_capture_nodes[src].add(key)
+            if sink in ("http_request_body","socket_write") and state=="reachable":
+                legacy_network_nodes[sink].add(key)
             if cat.startswith("loader_"):
                 loader_sites.append(item)
             if cat.startswith("reflection_"):
@@ -304,10 +304,19 @@ def _normalize_records(records,package_name,components,string_pool_presence,nati
                     "path_method_ids":ids,
                     "resolution_confidence":"static_internal_callgraph_reachability_not_dataflow",
                 })
-    capture_to_network_paths=[
-        x for x in source_to_sink_paths
-        if x["source_category"]=="capture" and x["sink_category"] in ("http_request_body","socket_write")
-    ]
+    capture_to_network_paths=[]
+    for source_category,nodes in sorted(legacy_capture_nodes.items()):
+        for sink_category,ends in sorted(legacy_network_nodes.items()):
+            for path in _bounded_paths(graph,sorted(nodes),sorted(ends),limit=64):
+                ids=[method_ids[x] for x in path]
+                capture_to_network_paths.append({
+                    "capture_category":source_category,
+                    "network_category":sink_category,
+                    "relationship":"same_method_direct" if len(ids)==1 else "one_call_edge" if len(ids)==2 else "transitive_call_path",
+                    "path_method_ids":ids,
+                    "caller_callee_method_edges":[{"caller_method_id":ids[i],"callee_method_id":ids[i+1]} for i in range(len(ids)-1)],
+                    "resolution_confidence":"static_internal_callgraph_reachability_not_dataflow",
+                })
 
     candidate_pattern_ids={(x["rule_id"],x["pattern_id"]) for x in refs}
     pool=[{"rule_id":r,"pattern_id":p,"present_only_in_dex_string_pool":(r,p) not in candidate_pattern_ids}
