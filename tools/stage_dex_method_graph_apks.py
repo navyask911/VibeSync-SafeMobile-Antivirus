@@ -79,21 +79,22 @@ def main():
     by_id = {x["sample_id"]: x for x in rows}
     ids = [x.strip() for x in args.sample_ids_file.read_text(encoding="utf-8").splitlines()
            if x.strip() and not x.lstrip().startswith("#")]
-    if len(ids) != 27 or len(set(ids)) != 27 or any(x not in by_id for x in ids):
+    if len(ids) not in (27, 300) or len(set(ids)) != len(ids) or any(x not in by_id for x in ids):
         raise SystemExit("SAFE STOP: selected_sample_inventory_invalid")
+    expected_counts = {"benign": 6, "malicious": 21} if len(ids) == 27 else {"benign": 200, "malicious": 100}
     counts = {label: sum(by_id[x]["label"] == label for x in ids) for label in ("benign", "malicious")}
-    if counts != {"benign": 6, "malicious": 21}:
+    if counts != expected_counts:
         raise SystemExit("SAFE STOP: selected_sample_label_counts_invalid")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     total = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for size in pool.map(lambda sid: stage_one(by_id[sid], args.output_dir), ids):
             total += size
-            if total > 3 * 1024 * 1024 * 1024:
+            if total > 8 * 1024 * 1024 * 1024:
                 raise SystemExit("SAFE STOP: selected_apk_total_size_limit_exceeded")
-    if len(list(args.output_dir.glob("*.apk"))) != 27:
+    if len(list(args.output_dir.glob("*.apk"))) != len(ids):
         raise SystemExit("SAFE STOP: staged_apk_count_mismatch")
-    print("Verified and staged 27 exact-plan APKs (6 benign + 21 malicious); binaries remain ephemeral.")
+    print(f"Verified and staged {len(ids)} exact-plan APKs ({counts['benign']} benign + {counts['malicious']} malicious); binaries remain ephemeral.")
 
 
 if __name__ == "__main__":
