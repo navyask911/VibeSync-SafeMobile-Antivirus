@@ -8,7 +8,7 @@ execute APKs.
 ## Selected cohort
 
 The workflow uses the immutable 300-sample plan from benchmark run
-`50075222629` and analyzes only 27 SHA-256-verified APKs:
+`50075222629` and now runs across the complete 300-sample plan using SHA-256-verified APKs. The original 27-sample inventory remains as a focused regression cohort:
 
 - Six historic benign RAT examples: `fdroid-b0016`, `fdroid-b0028`,
   `fdroid-b0103`, `fdroid-b0126`, `fdroid-b0165`, `fdroid-b0183`.
@@ -116,3 +116,53 @@ No production YARA rule, production scanner verdict, hash database, ML guard,
 threshold, model flag, or normal scan path is changed. No ML repository is
 accessed. The 200 benign / 100 malicious labels remain source-derived and are
 not independently adjudicated ground truth.
+
+## Expanded 300-sample structural telemetry
+
+The expanded workflow stages all 300 samples from plan run 50075222629. It
+validates the status split before analysis: 204 FEATURES (112 benign, 92
+malicious) and 96 UNSCANNABLE (88 benign, 8 malicious). FEATURES samples are
+the FP/TP denominators. UNSCANNABLE samples are summarized separately and
+are never scored as structural negatives.
+
+The full cohort inventory is pinned in
+tools/dex_method_callgraph_full.sample_ids.txt. The original 27-sample list
+remains available for focused diagnostic regression.
+
+The expanded schema adds:
+- Stable keyed owner and method IDs; owner categories app, library,
+  platform, or unknown.
+- Method reachability state (reachable, unreachable, unknown) and
+  categorical reasons: missing roots, unresolved internal invokes,
+  reflection, virtual/interface dispatch, native boundary, and runtime
+  loading.
+- Sensitive source categories (capture, accessibility, clipboard,
+  location, other) and sink categories (http_request_body,
+  socket_write, file_write, process_exec, config_endpoint).
+- Per-site and per-path resolution-confidence labels. Call-graph reachability
+  is never described as proof of payload transfer.
+- Loader constructor/factory counts, DEX-path I/O candidate counts,
+  loadClass sites, reflection lookups/invokes, statically resolved target
+  candidates, and unresolved reflection cases.
+- DEX count, class/method totals, internal and unresolved internal edges,
+  reflection/native counts, instruction parse errors, and parser completeness.
+
+## Predeclared condition evaluation and holdout
+
+Four diagnostic conditions are fixed in the tooling before the cohort run:
+whole-DEX candidate-literal presence; reachable app-owned source plus
+reachable app-owned sink; a reachable app-owned loader constructor/factory
+linked by the static call graph to loadClass or reflection invocation; and
+a reachable app-owned sensitive-source-to-sink call-graph path.
+
+A deterministic 80/20 split groups samples by a hash derived privately from
+the APK manifest package identifier. Only the keyed group hash is exported.
+All samples sharing the same package hash remain in the same split. No
+condition or threshold is tuned from this benchmark, and the held-out subset
+is not used for tuning. Full-cohort metrics and split-specific metrics are
+reported separately.
+
+The benchmark plan contains no family labels. Manifest package grouping
+reduces same-package leakage but does not guarantee malware-family grouping;
+this limitation is explicitly retained in the report. Structural results are
+diagnostic associations, not validated production detection conditions.

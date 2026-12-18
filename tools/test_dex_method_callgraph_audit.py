@@ -187,7 +187,7 @@ rule Takopii_Dropper_Config_DEX {
         self.assertEqual(audit._api_category("Landroid/hardware/camera2/CameraManager;", "openCamera"), "capture_camera")
         self.assertIsNone(audit._api_category("Landroid/hardware/camera2/CameraManager;", "getCameraIdList"))
         self.assertEqual(audit._api_category("Landroid/media/projection/MediaProjection;", "createVirtualDisplay"), "capture_screen")
-        self.assertEqual(audit._api_category("Ljava/net/Socket;", "getOutputStream"), "network_socket_sink")
+        self.assertEqual(audit._api_category("Ljava/net/Socket;", "getOutputStream"), "network_socket_endpoint")
         self.assertEqual(audit._api_category("Ljava/net/Socket;", "connect"), "network_socket_endpoint")
         self.assertEqual(audit._api_category("Ljava/net/HttpURLConnection;", "setRequestMethod"), "network_http_request_config")
 
@@ -197,6 +197,130 @@ rule Takopii_Dropper_Config_DEX {
         self.assertIn("direct_reachable_app_code", labels)
         self.assertIn("transitive_reachable_bundled_library_code", labels)
         self.assertIn("unreachable_bundled_library_code", labels)
+
+
+    def test_expanded_method_owner_and_reachability_telemetry_is_hashed(self):
+        report = audit._normalize_records(
+            self.records, "org.example.app", {self.root}, set(), False
+        )
+        root_id = audit.stable_id(self.root + "->onCreate()V", "m_")
+        capture_id = audit.stable_id(self.capture + "->capture()V", "m_")
+        methods = {x["method_id"]: x for x in report["method_telemetry"]}
+        self.assertEqual(methods[root_id]["ownership_category"], "app")
+        self.assertEqual(methods[root_id]["reachability_state"], "reachable")
+        self.assertEqual(methods[capture_id]["ownership_category"], "library")
+        self.assertEqual(methods[capture_id]["reachability_state"], "reachable")
+        source = next(x for x in report["api_sites"] if x["source_category"] == "capture")
+        self.assertEqual(source["caller_ownership_category"], "library")
+        self.assertEqual(source["target_ownership_category"], "platform")
+        self.assertRegex(source["caller_owner_id"], r"^o_[0-9a-f]{20}$")
+        self.assertRegex(source["caller_method_id"], r"^m_[0-9a-f]{20}$")
+        encoded = json.dumps(report)
+        for raw in ("org.example.app", "MainActivity", "CaptureBridge", "AudioRecord"):
+            self.assertNotIn(raw, encoded)
+
+    def test_reachability_reason_codes_cover_all_requested_unknown_causes(self):
+        row = dict(self.records[4])
+        row["invoke_kinds"] = {"invoke-virtual", "invoke-interface"}
+        row["unresolved_internal_invoke_count"] = 2
+        row["native_method"] = True
+        row["api_sites"] = [
+            {"category": "loader_load_class", "owner": "Ljava/lang/ClassLoader;", "target": "Ljava/lang/ClassLoader;->loadClass(Ljava/lang/String;)Ljava/lang/Class;"},
+            {"category": "reflection_invoke", "owner": "Ljava/lang/reflect/Method;", "target": "Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;"},
+        ]
+        modified_records = [
+            row if item["key"] == row["key"] else item
+            for item in self.records
+        ]
+        report = audit._normalize_records(
+            modified_records, "org.example.app", {self.root}, set(), False
+        )
+        method_id = audit.stable_id(row["key"], "m_")
+        record = next(x for x in report["method_telemetry"] if x["method_id"] == method_id)
+        self.assertEqual(record["reachability_state"], "unreachable")
+        for reason in (
+            "unresolved_invoke", "reflection", "virtual_interface_dispatch",
+            "native_boundary", "runtime_loading",
+        ):
+            self.assertIn(reason, record["reachability_reasons"])
+
+    def test_source_sink_taxonomy_and_loader_reflection_categories(self):
+        self.assertEqual(audit._source_category("capture_audio"), "capture")
+        self.assertEqual(audit._source_category("accessibility_api"), "accessibility")
+        self.assertEqual(audit._source_category("clipboard_api"), "clipboard")
+        self.assertEqual(audit._source_category("location_api"), "location")
+        self.assertEqual(audit._source_category("credential_input_api"), "other")
+        self.assertEqual(audit._sink_category("network_http_sink"), "http_request_body")
+        self.assertEqual(audit._sink_category("network_socket_sink"), "socket_write")
+        self.assertEqual(audit._sink_category("file_write_api"), "file_write")
+        self.assertEqual(audit._sink_category("process_execution_api"), "process_exec")
+        self.assertEqual(audit._sink_category("network_http_endpoint"), "config_endpoint")
+        self.assertEqual(
+            audit._api_category("Ldalvik/system/DexClassLoader;", "<init>"),
+            "loader_constructor_dex_class_loader",
+        )
+        self.assertEqual(
+            audit._api_category("Ljava/lang/ClassLoader;", "loadClass"),
+            "loader_load_class",
+        )
+        self.assertEqual(
+            audit._api_category("Ljava/lang/Class;", "getMethod"),
+            "reflection_lookup",
+        )
+
+    def test_full_benchmark_inventory_accepts_exact_300_ids(self):
+        ids = audit.read_selected_ids(
+            ROOT / "tools/dex_method_callgraph_full.sample_ids.txt"
+        )
+        self.assertEqual(len(ids), 300)
+        self.assertEqual(len(set(ids)), 300)
+        self.assertEqual(sum(x.startswith("fdroid-b") for x in ids), 200)
+        self.assertEqual(sum(x.startswith("malware-m") for x in ids), 100)
+
+    def test_grouped_holdout_is_deterministic_and_not_used_for_tuning(self):
+        base_metrics = {
+            "unresolved_internal_invoke_edge_count": 0,
+            "unknown_reachability_method_count": 0,
+            "manifest_entrypoint_root_count": 1,
+        }
+        rows = []
+        for i in range(12):
+            group = "g_shared" if i in (0, 1) else f"g_{i}"
+            rows.append({
+                "sample_id": f"sample-{i}",
+                "sample_group_id": group,
+                "label": "benign" if i < 8 else "malicious",
+                "android_status": "FEATURES",
+                "analysis_status": "COMPLETE",
+                "metrics": dict(base_metrics),
+                "dynamic_loading": {"unresolved_reflection_case_count": 0},
+                "condition_evidence": {
+                    "whole_dex_string_candidate": False,
+                    "reachability_filtered_api_match": i % 2 == 0,
+                    "loader_reflection_motif": False,
+                    "source_to_sink_chain": False,
+                },
+            })
+        first = audit._evaluation_report(rows)
+        second_rows = [dict(x) for x in rows]
+        second = audit._evaluation_report(second_rows)
+        self.assertEqual(
+            [x["evaluation_split"] for x in rows],
+            [x["evaluation_split"] for x in second_rows],
+        )
+        self.assertEqual(
+            first["development_validation_split"],
+            second["development_validation_split"],
+        )
+        self.assertFalse(first["development_validation_split"]["threshold_tuning_performed"])
+        self.assertFalse(first["development_validation_split"]["held_out_validation_used_for_tuning"])
+        self.assertEqual(rows[0]["evaluation_split"], rows[1]["evaluation_split"])
+
+    def test_failed_analysis_is_not_scored_as_a_negative(self):
+        failed = audit._failed_profile("sample-failed", "ValueError")
+        self.assertIsNone(failed["condition_evidence"]["whole_dex_string_candidate"])
+        self.assertEqual(failed["analysis_status"], "FAILED")
+        self.assertEqual(failed["metrics"]["parser_completeness"], "failed")
 
 
 if __name__ == "__main__":
