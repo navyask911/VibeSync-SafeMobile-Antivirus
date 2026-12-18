@@ -241,8 +241,13 @@ def _normalize_records(records,package_name,components,string_pool_presence,nati
     rel={
         "reachable_app_code":"direct_reachable_app_code",
         "reachable_bundled_library_code":"transitive_reachable_bundled_library_code",
+        "reachable_platform_code":"reachable_platform_code",
+        "reachable_unknown_ownership_code":"reachable_unknown_ownership",
+        "unknown_reachability_ownership":"unknown_reachability",
         "unreachable_app_code_from_manifest_roots":"unreachable_app_code",
         "unreached_bundled_library_code":"unreachable_bundled_library_code",
+        "unreached_platform_code":"unreachable_platform_code",
+        "unreachable_unknown_ownership":"unreachable_unknown_ownership",
     }
     for r in records:
         key=r["key"]
@@ -250,13 +255,18 @@ def _normalize_records(records,package_name,components,string_pool_presence,nati
         mid=method_ids[key]
         own=owner_category(r["class_desc"])
         state,reasons=reachability(r)
-        role=("reachable_app_code" if own=="app" else "reachable_bundled_library_code") if state=="reachable" else ("unreachable_app_code_from_manifest_roots" if own=="app" else "unreached_bundled_library_code")
+        if state=="reachable":
+            role={"app":"reachable_app_code","library":"reachable_bundled_library_code","platform":"reachable_platform_code","unknown":"reachable_unknown_ownership_code"}[own]
+        elif state=="unknown":
+            role="unknown_reachability_ownership"
+        else:
+            role={"app":"unreachable_app_code_from_manifest_roots","library":"unreached_bundled_library_code","platform":"unreached_platform_code","unknown":"unreachable_unknown_ownership"}[own]
         for rid,pid,kind in r.get("pattern_refs",set()):
             refs.append({
                 "rule_id":rid,"pattern_id":pid,"reference_kind":kind,
                 "class_id":cid,"owner_id":stable_id(r["class_desc"],"o_"),
                 "method_id":mid,"ownership_category":own,
-                "namespace_role":"app_namespace" if own=="app" else "non_app_namespace",
+                "namespace_role":own+"_namespace",
                 "reachability":role,"reachability_state":state,
                 "reachability_reasons":reasons,
                 "reference_relationship":rel[role],"dex_index":r["dex_index"],
