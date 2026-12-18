@@ -41,6 +41,7 @@ class DebugDrebinExtendedExtractorJvmTest {
             "SAFEMOBILE_A42_SAMPLE_DIR is not a directory: $sampleRoot"
         }
 
+        // downloadMlAssets creates this ignored local asset and verifies its pinned SHA-256.
         val schemaPath = projectRoot.resolve("app/src/main/assets/feature_schema.json")
         val schema = readSchema(schemaPath)
 
@@ -50,17 +51,17 @@ class DebugDrebinExtendedExtractorJvmTest {
             Sample("fdroid-b0018", "b0018.apk")
         )
         val missing = sampleFiles.map { sampleRoot.resolve(it.fileName) }
-            .filterNot(Files::isRegularFile)
+            .filterNot { Files.isRegularFile(it) }
         require(missing.isEmpty()) {
             "Missing expected A42 sample APK(s): " + missing.joinToString()
         }
 
         val referencePathValue = System.getenv("SAFEMOBILE_A42_REFERENCE_JSONL")?.trim()
-        val referencePath = referencePathValue
+        val referencePathCandidate = referencePathValue
             ?.takeIf { it.isNotEmpty() }
             ?.let { Paths.get(it).toAbsolutePath().normalize() }
-            ?.takeIf(Files::isRegularFile)
-        val referenceVectors = referencePath?.let(::readReferenceVectors).orEmpty()
+        val referencePath = referencePathCandidate?.takeIf { Files.isRegularFile(it) }
+        val referenceVectors = referencePath?.let { readReferenceVectors(it) }.orEmpty()
 
         val report = JSONObject()
             .put("diagnostic", "A42 JVM-only DEX method_ids/type_ids comparison; diagnostic only")
@@ -72,7 +73,7 @@ class DebugDrebinExtendedExtractorJvmTest {
             )
             .put(
                 "expected_sample_apk_names",
-                JSONArray(sampleFiles.map { it.fileName })
+                JSONArray().also { array -> sampleFiles.forEach { array.put(it.fileName) } }
             )
 
         val results = JSONArray()
@@ -106,6 +107,10 @@ class DebugDrebinExtendedExtractorJvmTest {
                 )
             }
 
+            val remainingDiffsJson: Any = remainingDiffs?.let { diffs ->
+                JSONArray().also { array -> diffs.forEach { array.put(it) } }
+            } ?: JSONObject.NULL
+
             results.put(
                 JSONObject()
                     .put("sample_id", sample.sampleId)
@@ -116,7 +121,7 @@ class DebugDrebinExtendedExtractorJvmTest {
                     .put("invoked_method_count", extracted.invokedMethodCount)
                     .put("baseline_vector", toJson(extracted.baselineVector))
                     .put("extended_vector", toJson(extracted.extendedVector))
-                    .put("reference_vector", reference?.let(::toJson) ?: JSONObject.NULL)
+                    .put("reference_vector", reference?.let { toJson(it) } ?: JSONObject.NULL)
                     .put(
                         "baseline_matches_reference",
                         reference?.let { vectorsEqual(extracted.baselineVector, it) }
@@ -127,25 +132,28 @@ class DebugDrebinExtendedExtractorJvmTest {
                         reference?.let { vectorsEqual(extracted.extendedVector, it) }
                             ?: JSONObject.NULL
                     )
-                    .put("slots_flipped_0_to_1", JSONArray(flipped))
+                    .put("slots_flipped_0_to_1", toJson(flipped))
                     .put("slots_flipped_0_to_1_count", flipped.size)
-                    .put(
-                        "remaining_diffs",
-                        remainingDiffs?.let(::JSONArray) ?: JSONObject.NULL
-                    )
+                    .put("remaining_diffs", remainingDiffsJson)
                     .put("remaining_diff_count", remainingDiffs?.size ?: JSONObject.NULL)
                     .put("top20_slot_comparison", top20)
             )
-            assertEquals("Baseline vector length for ${sample.sampleId}", 215, extracted.baselineVector.size)
-            assertEquals("Extended vector length for ${sample.sampleId}", 215, extracted.extendedVector.size)
+            assertEquals("Baseline vector length for ${sample.sampleId}", FEATURE_COUNT, extracted.baselineVector.size)
+            assertEquals("Extended vector length for ${sample.sampleId}", FEATURE_COUNT, extracted.extendedVector.size)
         }
 
-        report.put("sample_ids_tested", JSONArray(sampleFiles.map { it.sampleId }))
-        report.put("reference_vectors_found", JSONArray(referenceVectors.keys.sorted()))
+        report.put(
+            "sample_ids_tested",
+            JSONArray().also { array -> sampleFiles.forEach { array.put(it.sampleId) } }
+        )
+        report.put(
+            "reference_vectors_found",
+            JSONArray().also { array -> referenceVectors.keys.sorted().forEach { array.put(it) } }
+        )
         report.put("results", results)
 
         val output = projectRoot.resolve("a42-extended-dex-diagnostics.json")
-        Files.writeString(output, report.toString(2))
+        Files.writeString(output, report.toString(2), Charsets.UTF_8)
         assertTrue("A42 JSON report was not written: $output", Files.isRegularFile(output))
         assertTrue("A42 JSON report is empty: $output", Files.size(output) > 0L)
     }
@@ -429,7 +437,10 @@ class DebugDrebinExtendedExtractorJvmTest {
         JSONArray().also { array -> vector.forEach { array.put(it.toInt()) } }
 
     private fun toJson(vector: IntArray): JSONArray =
-        JSONArray().also { array -> vector.forEach(array::put) }
+        JSONArray().also { array -> vector.forEach { array.put(it) } }
+
+    private fun toJson(slots: List<Int>): JSONArray =
+        JSONArray().also { array -> slots.forEach { array.put(it) } }
 
     private fun vectorsEqual(vector: FloatArray, expected: IntArray): Boolean =
         vector.size == expected.size &&
@@ -446,22 +457,24 @@ class DebugDrebinExtendedExtractorJvmTest {
         val invokedMethodCount: Int
     )
 
-    private const val FEATURE_COUNT = 215
-    private const val MAX_APK_BYTES = 512L * 1024L * 1024L
-    private const val MAX_ENTRIES_PER_APK = 1_800
-    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
-    private const val MAX_SINGLE_DEX_BYTES = 4 * 1024 * 1024
-    private const val MAX_TOTAL_DEX_BYTES = 12L * 1024L * 1024L
-    private const val MAX_DEX_FILES = 30
-    private const val MAX_STRING_REFERENCES = 300_000
-    private const val MAX_TYPE_REFERENCES = 300_000
-    private const val MAX_METHOD_REFERENCES = 150_000
-    private const val MAX_DEFINED_METHODS = 150_000
-    private const val MAX_INSTRUCTIONS = 1_500_000
-    private const val TIME_BUDGET_NANOS = 15_000_000_000L
-    private val DEX_ENTRY = Regex("classes[0-9]*\\.dex")
-    private val TOP20_SLOTS = listOf(
-        48, 51, 21, 34, 15, 78, 7, 17, 11, 16,
-        46, 5, 54, 8, 18, 9, 35, 57, 58, 23
-    )
+    companion object {
+        private const val FEATURE_COUNT = 215
+        private const val MAX_APK_BYTES = 512L * 1024L * 1024L
+        private const val MAX_ENTRIES_PER_APK = 1_800
+        private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+        private const val MAX_SINGLE_DEX_BYTES = 4 * 1024 * 1024
+        private const val MAX_TOTAL_DEX_BYTES = 12L * 1024L * 1024L
+        private const val MAX_DEX_FILES = 30
+        private const val MAX_STRING_REFERENCES = 300_000
+        private const val MAX_TYPE_REFERENCES = 300_000
+        private const val MAX_METHOD_REFERENCES = 150_000
+        private const val MAX_DEFINED_METHODS = 150_000
+        private const val MAX_INSTRUCTIONS = 1_500_000
+        private const val TIME_BUDGET_NANOS = 15_000_000_000L
+        private val DEX_ENTRY = Regex("classes[0-9]*\\.dex")
+        private val TOP20_SLOTS = listOf(
+            48, 51, 21, 34, 15, 78, 7, 17, 11, 16,
+            46, 5, 54, 8, 18, 9, 35, 57, 58, 23
+        )
+    }
 }
