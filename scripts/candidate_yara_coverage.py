@@ -359,7 +359,7 @@ def write_outputs(
             }
         individual_string_presence[rule_id] = rule_summary
 
-    regression = []    regression = []
+    regression = []
     for sample_id in sorted(REGRESSION_FP_IDS):
         row = results.get(sample_id)
         if row is None or row["label"] != "benign":
