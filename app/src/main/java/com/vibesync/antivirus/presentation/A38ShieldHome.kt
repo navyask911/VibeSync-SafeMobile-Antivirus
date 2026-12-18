@@ -255,6 +255,8 @@ internal fun A38ShieldHome(
                 showScoreSummary = false
             )
 
+            V17PlayProtectStatusCard(isDark)
+
             A38SectionHeading(
                 title = stringResource(R.string.a38_why_title),
                 subtitle = null,

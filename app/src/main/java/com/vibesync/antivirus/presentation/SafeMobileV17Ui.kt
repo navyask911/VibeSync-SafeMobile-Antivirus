@@ -368,7 +368,7 @@ private fun readSystemPlayProtectEnabled(context: Context): Boolean = runCatchin
 }.getOrDefault(true)
 
 @Composable
-private fun V17PlayProtectStatusCard(isDark: Boolean) {
+internal fun V17PlayProtectStatusCard(isDark: Boolean) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isEnabled by remember(context) { mutableStateOf(readSystemPlayProtectEnabled(context)) }
