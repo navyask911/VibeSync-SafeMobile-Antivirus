@@ -5,7 +5,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 // Light palette.
-val VibeSyncLightCanvas = Color(0xFFF4F7FA)
+val VibeSyncLightCanvas = Color(0xFFF8FAFC)
 val VibeSyncLightSurface = Color(0xFFFFFFFF)
 val VibeSyncLightSurfaceVariant = Color(0xFFEDF2F7)
 val VibeSyncNavy = Color(0xFF0F2942)
@@ -13,7 +13,7 @@ val VibeSyncCyberTeal = Color(0xFF0284C7)
 val VibeSyncHeading = Color(0xFF0F172A)
 val VibeSyncBody = Color(0xFF475569)
 val VibeSyncCardBorder = Color(0xFFE2E8F0)
-val SafeMobileLightSelectedContainer = Color(0xFFE0F2FE)
+val SafeMobileLightSelectedContainer = Color(0xFFDCFCE7)
 
 // Dark Slate, Midnight Navy and OLED palettes.
 val SafeMobileDarkBackground = Color(0xFF1E293B)
@@ -40,24 +40,24 @@ val SafeMobileDanger = Color(0xFFEF4444)
 val SafeMobileTeal = SafeMobileCyan
 
 val SafeMobileLightColorScheme = lightColorScheme(
-    primary = VibeSyncNavy,
+    primary = Color(0xFF16A34A),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = VibeSyncLightSurfaceVariant,
-    onPrimaryContainer = VibeSyncNavy,
-    secondary = VibeSyncCyberTeal,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = VibeSyncLightSurfaceVariant,
-    onSecondaryContainer = VibeSyncNavy,
+    primaryContainer = Color(0xFFDCFCE7),
+    onPrimaryContainer = Color(0xFF166534),
+    secondary = Color(0xFF22C55E),
+    onSecondary = Color(0xFF052E16),
+    secondaryContainer = Color(0xFFDCFCE7),
+    onSecondaryContainer = Color(0xFF166534),
     tertiary = SafeMobileAmber,
     onTertiary = Color(0xFF3A2500),
     background = VibeSyncLightCanvas,
     onBackground = VibeSyncHeading,
     surface = VibeSyncLightSurface,
-    onSurface = VibeSyncHeading,
-    surfaceVariant = VibeSyncLightSurfaceVariant,
-    onSurfaceVariant = VibeSyncBody,
-    outline = VibeSyncCardBorder,
-    outlineVariant = VibeSyncCardBorder,
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFF1F5F9),
+    onSurfaceVariant = Color(0xFF475569),
+    outline = Color(0xFFE2E8F0),
+    outlineVariant = Color(0xFFE2E8F0),
     error = SafeMobileDanger,
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEE4E2),

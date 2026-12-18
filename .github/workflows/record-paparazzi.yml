@@ -17,6 +17,7 @@ on:
       - "release/v1.10.5-final"
       - "release/v1.10.6-final"
       - "release/v1.10.9-scan-results"
+      - "feat/a38-vibesync-compose-redesign"
       - "feat/v1.6.7-ui-ux-deep-scan"
 
 permissions:
@@ -68,6 +69,7 @@ jobs:
         shell: bash
         env:
           TARGET_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git add -A app/src/test/snapshots

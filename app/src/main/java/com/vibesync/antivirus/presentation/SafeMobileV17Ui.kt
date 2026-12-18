@@ -77,6 +77,8 @@ import com.vibesync.antivirus.core.observer.FullScreenAlertAccess
 import com.vibesync.antivirus.core.security.SecurityVerificationState
 import com.vibesync.antivirus.core.security.SecurityVerificationStatus
 import com.vibesync.antivirus.ui.theme.AppTheme
+import com.vibesync.antivirus.ui.theme.SecurityTokens
+import com.vibesync.antivirus.core.engine.BundledYaraEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -101,7 +103,6 @@ private data class V17Colors(
 )
 
 @Composable
-@Suppress("UNUSED_PARAMETER")
 private fun v17Colors(dark: Boolean): V17Colors {
     val scheme = MaterialTheme.colorScheme
     return V17Colors(
@@ -109,9 +110,9 @@ private fun v17Colors(dark: Boolean): V17Colors {
         surface = scheme.surface,
         elevated = scheme.surfaceVariant,
         text = scheme.onSurface,
-        muted = scheme.onSurfaceVariant,
+        muted = if (dark) scheme.onSurfaceVariant else SecurityTokens.mutedText,
         accent = scheme.primary,
-        green = if (scheme.primary == Color(0xFF00E676)) scheme.primary else Color(0xFF10B981),
+        green = if (dark) Color(0xFF34D399) else SecurityTokens.brandGreen,
         amber = scheme.tertiary,
         red = scheme.error,
         border = scheme.outlineVariant
@@ -208,49 +209,101 @@ internal fun V17TopBar(
     onProClick: () -> Unit, onBack: () -> Unit
 ) {
     val c = v17Colors(appTheme != AppTheme.LIGHT)
-    Surface(color = c.device, border = BorderStroke(0.dp, Color.Transparent)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (showBack) IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Outlined.ArrowBack, "Back", tint = c.text)
-            } else Image(
-                painter = painterResource(R.drawable.vibesync_logo),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier.height(36.dp).aspectRatio(1f),
-                contentScale = ContentScale.Fit
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(stringResource(R.string.brand_subtitle), style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                    fontWeight = FontWeight.Bold, color = c.text)
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = c.muted)
-            }
-            IconButton(onClick = onThemeToggle, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    if (appTheme == AppTheme.LIGHT) Icons.Default.DarkMode else Icons.Default.LightMode,
-                    "Toggle theme", tint = c.muted, modifier = Modifier.size(23.dp)
+    val headerSurface = if (appTheme == AppTheme.LIGHT) Color.White else c.device
+    Column(Modifier.fillMaxWidth().background(headerSurface)) {
+        Row(
+            Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (showBack) {
+                IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.ArrowBack, contentDescription = stringResource(R.string.a38_back), tint = c.text)
+                }
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.vibesync_logo),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier.size(34.dp),
+                    contentScale = ContentScale.Fit
                 )
             }
-            IconButton(onClick = onLanguageClick, modifier = Modifier.size(40.dp)) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = c.text,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    stringResource(R.string.a38_header_subtitle),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
+                    color = c.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
+                )
+            }
+            IconButton(onClick = onThemeToggle, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    Icons.Outlined.DarkMode,
+                    contentDescription = stringResource(R.string.a38_theme_toggle),
+                    tint = c.muted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(onClick = onLanguageClick, modifier = Modifier.size(34.dp)) {
                 Icon(
                     Icons.Outlined.Language,
                     contentDescription = stringResource(R.string.language_settings),
                     tint = c.muted,
-                    modifier = Modifier.size(23.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            Surface(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onProClick),
-                color = if (isPro) c.green else Color(0xFFEA580C), shape = CircleShape) {
+            Surface(
+                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onProClick),
+                color = Color.Transparent,
+                shape = CircleShape
+            ) {
                 Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    Modifier
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(SecurityTokens.proOrangeStart, SecurityTokens.proOrangeEnd)
+                            ),
+                            CircleShape
+                        )
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Outlined.Star, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
-                    Text(if (isPro) "PRO ACTIVE" else "PRO",
-                        style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                    Icon(
+                        Icons.Outlined.Star,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = Color.White
+                    )
+                    Text(
+                        if (isPro) "PRO ACTIVE" else "PRO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
+        androidx.compose.material3.HorizontalDivider(
+            thickness = 1.dp,
+            color = if (appTheme == AppTheme.LIGHT) Color(0xFFE2E8F0) else c.border
+        )
     }
 }
 
@@ -258,34 +311,52 @@ internal fun V17TopBar(
 internal fun V17BottomNavigationBar(selectedTab: String, isDark: Boolean, onSelect: (String) -> Unit) {
     val c = v17Colors(isDark)
     val entries = listOf(
-        Triple("home", "Shield", Icons.Default.Shield),
-        Triple("scan", "Scan & Lab", Icons.Default.Science),
-        Triple("tools", "Tools Hub", Icons.Default.Build),
-        Triple("settings", "Console", Icons.Default.Tune)
+        Triple("home", stringResource(R.string.a38_nav_shield), Icons.Default.Shield),
+        Triple("scan", stringResource(R.string.a38_nav_scan), Icons.Default.Science),
+        Triple("tools", stringResource(R.string.a38_nav_tools), Icons.Default.Build),
+        Triple("settings", stringResource(R.string.a38_nav_console), Icons.Default.Tune)
     )
-    Surface(color = c.surface, border = BorderStroke(1.dp, c.border)) {
-        Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
-            entries.forEach { (route, label, icon) ->
-                val selected = route == selectedTab
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Tab, onClick = { onSelect(route) })
-                        .testTag("navigation.$route").padding(vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Surface(
-                        color = if (selected) c.accent.copy(alpha = .16f) else Color.Transparent,
-                        shape = RoundedCornerShape(14.dp),
-                        border = if (selected) BorderStroke(1.dp, c.accent.copy(alpha = .28f)) else null
+    Surface(color = c.surface) {
+        Column(Modifier.fillMaxWidth()) {
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 1.dp,
+                color = if (isDark) c.border else Color(0xFFE2E8F0)
+            )
+            Row(
+                Modifier.fillMaxWidth().height(66.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                entries.forEach { (route, label, icon) ->
+                    val selected = route == selectedTab
+                    Column(
+                        Modifier.weight(1f).fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Tab, onClick = { onSelect(route) })
+                            .testTag("navigation.$route")
+                            .padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Icon(icon, "$label tab",
-                            Modifier.padding(horizontal = 17.dp, vertical = 4.dp).size(24.dp),
-                            tint = if (selected) c.accent else c.muted)
+                        Surface(
+                            color = if (selected) c.green.copy(alpha = 0.12f) else Color.Transparent,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = "$label tab",
+                                modifier = Modifier.padding(horizontal = 17.dp, vertical = 3.dp).size(22.dp),
+                                tint = if (selected) c.green else c.muted
+                            )
+                        }
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) c.green else c.muted,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        fontWeight = FontWeight.SemiBold, color = if (selected) c.accent else c.muted,
-                        maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -297,7 +368,7 @@ private fun readSystemPlayProtectEnabled(context: Context): Boolean = runCatchin
 }.getOrDefault(true)
 
 @Composable
-private fun V17PlayProtectStatusCard(isDark: Boolean) {
+internal fun V17PlayProtectStatusCard(isDark: Boolean) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isEnabled by remember(context) { mutableStateOf(readSystemPlayProtectEnabled(context)) }
@@ -419,7 +490,6 @@ internal fun V17ShieldScreen(
     threatIntelligenceState: ThreatIntelligenceUiState = ThreatIntelligenceUiState(),
     onRefreshThreatIntelligence: () -> Unit = {}
 ) {
-    val c = v17Colors(isDark)
     val context = LocalContext.current
     var mlReadiness by remember(context) {
         mutableStateOf(MachineLearningScanner.Availability.UNAVAILABLE)
@@ -431,164 +501,56 @@ internal fun V17ShieldScreen(
             MachineLearningScanner(context).availability()
         }.getOrDefault(MachineLearningScanner.Availability.UNAVAILABLE)
     }
-    val mlModelAvailable = mlReadiness.supportsProtectionScoring
     val mlReadinessLabel = when (mlReadiness) {
-        MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> context.getString(R.string.ml_engine_research_status)
-        MachineLearningScanner.Availability.VALIDATED_ADVISORY -> context.getString(R.string.ml_engine_active_status)
-        MachineLearningScanner.Availability.PRODUCTION -> context.getString(R.string.ml_engine_production_status)
-        MachineLearningScanner.Availability.UNAVAILABLE -> "TFLite disabled"
+        MachineLearningScanner.Availability.RESEARCH_CANDIDATE ->
+            context.getString(R.string.ml_engine_research_status)
+        MachineLearningScanner.Availability.VALIDATED_ADVISORY ->
+            context.getString(R.string.ml_engine_active_status)
+        MachineLearningScanner.Availability.PRODUCTION ->
+            context.getString(R.string.ml_engine_production_status)
+        MachineLearningScanner.Availability.UNAVAILABLE -> context.getString(R.string.a38_ml_unavailable_label)
     }
-    val guardCapacity = totalGuardChecks.coerceAtLeast(0)
-    val activeGuardCount = activeGuards.coerceIn(0, guardCapacity)
-    val activeLocalLayers = listOf(hashDatabaseActive, yaraEngineActive, mlModelAvailable).count { it }
     val mlReadinessBadge = when (mlReadiness) {
-        MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> "ML RESEARCH ONLY"
-        MachineLearningScanner.Availability.VALIDATED_ADVISORY -> "ML ADVISORY"
-        MachineLearningScanner.Availability.PRODUCTION -> "ML ACTIVE"
-        MachineLearningScanner.Availability.UNAVAILABLE -> "$activeLocalLayers/3 ACTIVE"
+        MachineLearningScanner.Availability.RESEARCH_CANDIDATE -> context.getString(R.string.a38_badge_ml_research)
+        MachineLearningScanner.Availability.VALIDATED_ADVISORY -> context.getString(R.string.a38_badge_ml_advisory)
+        MachineLearningScanner.Availability.PRODUCTION -> context.getString(R.string.a38_badge_ml_production)
+        MachineLearningScanner.Availability.UNAVAILABLE -> context.getString(R.string.a38_badge_ml_unavailable)
     }
-    val liveSentinelStatus = buildString {
-        append(if (folderMonitorActive) "Folder monitoring active" else "Folder monitoring stopped")
-        append(" · $monitoredFolderCount granted folders")
-        append(" · Install observer ${if (liveSentinelActive) "active" else "inactive"}")
-    }
-    Column(Modifier.fillMaxSize().background(c.device).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        V17SectionHeading(
-            "Security Advisor Hub",
-            "Protection status, live monitoring, device posture and threat defense.",
-            Icons.Default.Shield,
-            c.green
-        )
-        V17HeroCard(isDark) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                V17ScoreRing(securityScore.coerceIn(0, 100), isDark)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    V17IconBadge(Icons.Default.Shield, c.green, size = 36.dp, iconSize = 21.dp, contentDescription = null)
-                    V17Pill(if (isPro) "PRO · AD-FREE" else "PROTECTION STATUS", c.green, isDark)
-                }
-                V17Title(stringResource(R.string.ui_score_title))
-                V17Body(stringResource(R.string.v116_score_meaning))
-                V17Body(stringResource(R.string.ui_score_explanation))
-                V17Body("$activeGuardCount/$guardCapacity protection guards active")
-            }
-        }
-        Button(
-            onClick = onStartScan,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            enabled = !isScanning,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
-        ) {
-            if (isScanning) {
-                CircularProgressIndicator(
-                    Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-            } else {
-                Icon(Icons.Outlined.Security, contentDescription = null)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(if (isScanning) R.string.scan_running else R.string.security_scan_now))
-        }
-        SecurityAdvisorScreen(
-            state = advisorState,
-            onOpenIssue = onOpenAdvisorIssue,
-            onSnooze = onSnoozeAdvisorIssue,
-            onRestore = onRestoreAdvisorIssue
-        )
-        TrustPillarCarousel(
-            onOpenPrivacy = onOpenPrivacy,
-            onOpenSettings = onOpenSettings
-        )
-        V17PlayProtectStatusCard(isDark)
-        V17Card(isDark) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(
-                    imageVector = if (integrityState.integrityCheckPassed == true)
-                        Icons.Outlined.CheckCircle else Icons.Outlined.Security,
-                    contentDescription = null,
-                    tint = if (integrityState.integrityCheckPassed == true) c.green else c.muted,
-                    modifier = Modifier.size(26.dp)
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    V17Title(stringResource(R.string.device_integrity_title))
-                    V17Body(stringResource(when (integrityState.status) {
-                        SecurityVerificationStatus.VERIFIED -> R.string.play_integrity_status_verified
-                        SecurityVerificationStatus.NOT_VERIFIED -> R.string.play_integrity_status_not_verified
-                        SecurityVerificationStatus.REQUESTING_TOKEN -> R.string.play_integrity_status_requesting
-                        SecurityVerificationStatus.AWAITING_SERVER_VERDICT -> R.string.play_integrity_status_server_unconfigured
-                        SecurityVerificationStatus.ERROR -> R.string.play_integrity_status_error
-                        SecurityVerificationStatus.NOT_CHECKED -> R.string.play_integrity_status_not_checked
-                        SecurityVerificationStatus.LOCAL_BASELINE_PASSED -> R.string.device_integrity_status_local_passed
-                        SecurityVerificationStatus.LOCAL_BASELINE_FAILED -> R.string.device_integrity_status_local_failed
-                        SecurityVerificationStatus.LOCAL_BASELINE_INCONCLUSIVE -> R.string.play_integrity_status_error
-                    }), color = c.muted)
-                }
-            }
-        }
-        if (activeGuardCount < guardCapacity) Surface(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpenSetup),
-            color = c.amber.copy(alpha = .14f), shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, c.amber.copy(alpha = .4f))
-        ) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                V17IconBadge(Icons.Outlined.Tune, c.amber, size = 40.dp, iconSize = 22.dp, contentDescription = null)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    V17Title("Protection Setup: $activeGuardCount/$guardCapacity Active", color = c.text)
-                    V17Body("Tap to grant the remaining recommended protection permissions.", color = c.muted)
-                }
-                V17Pill("FINISH", c.amber, isDark)
-                Icon(Icons.Default.ArrowForward, contentDescription = null, tint = c.amber, modifier = Modifier.size(18.dp))
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            V17Tile("Live Sentinel Status", liveSentinelStatus,
-                if (folderMonitorActive || liveSentinelActive) "ACTIVE" else "STOPPED",
-                Icons.Default.Security, c.green, isDark, Modifier.weight(1f), onOpenLiveSentinel)
-            V17Tile("Device Posture", "Bootloader, SELinux, ADB & Play Protect",
-                posturePassed?.let { "$it/8 PASSED" } ?: "CHECK", Icons.Default.Smartphone,
-                c.accent, isDark, Modifier.weight(1f), onOpenPosture)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            V17Tile(
-                "AI Engine Status",
-                "Static heuristics active · Hash DB ${if (hashDatabaseActive) "active" else "inactive"} · YARA ${if (yaraEngineActive) "active" else "inactive"} · $mlReadinessLabel",
-                mlReadinessBadge,
-                Icons.Default.Psychology, c.accent, isDark, Modifier.weight(1f), onOpenDetection
-            )
-            V17Tile("Threat DB & Vault", "Local threat data and isolation",
-                if (quarantinedFilesCount > 0) "$quarantinedFilesCount ISOLATED" else "READY",
-                Icons.Default.Lock, c.amber, isDark, Modifier.weight(1f), onOpenThreatDb)
-        }
-        V17SectionHeading(
-            "Threat Defense World",
-            "Live intelligence metrics alongside the signed on-device threat database.",
-            Icons.Outlined.Hub,
-            c.accent
-        )
-        V17Card(isDark) {
-            V17Title("On-device threat definitions")
-            V17Body(
-                if (hashDatabaseActive) "$signedThreatIndicatorCount signed local indicators are active."
-                else "No signed local hash database is active on this device."
-            )
-        }
-        ThreatIntelligenceCard(
-            state = threatIntelligenceState,
-            onRefresh = onRefreshThreatIntelligence,
-            showRefreshAction = true
-        )
-    }
+    A38ShieldHome(
+        isDark = isDark,
+        securityScore = securityScore,
+        isPro = isPro,
+        activeGuards = activeGuards,
+        totalGuardChecks = totalGuardChecks,
+        isScanning = isScanning,
+        onStartScan = onStartScan,
+        folderMonitorActive = folderMonitorActive,
+        monitoredFolderCount = monitoredFolderCount,
+        hashDatabaseActive = hashDatabaseActive,
+        signedThreatIndicatorCount = signedThreatIndicatorCount,
+        yaraEngineActive = yaraEngineActive,
+        integrityState = integrityState,
+        advisorState = advisorState,
+        onOpenAdvisorIssue = onOpenAdvisorIssue,
+        onSnoozeAdvisorIssue = onSnoozeAdvisorIssue,
+        onRestoreAdvisorIssue = onRestoreAdvisorIssue,
+        liveSentinelActive = liveSentinelActive,
+        posturePassed = posturePassed,
+        quarantinedFilesCount = quarantinedFilesCount,
+        onOpenSetup = onOpenSetup,
+        onOpenLiveSentinel = onOpenLiveSentinel,
+        onOpenPosture = onOpenPosture,
+        onOpenDetection = onOpenDetection,
+        onOpenThreatDb = onOpenThreatDb,
+        onOpenPrivacy = onOpenPrivacy,
+        onOpenSettings = onOpenSettings,
+        threatIntelligenceState = threatIntelligenceState,
+        onRefreshThreatIntelligence = onRefreshThreatIntelligence,
+        mlReadinessLabel = mlReadinessLabel,
+        mlReadinessBadge = mlReadinessBadge,
+        yaraRuleCount = BundledYaraEngine.capability.ruleCount
+    )
+
 }
 
 private const val SCORE_GAUGE_ANIMATION_LABEL = "security-score-gauge"

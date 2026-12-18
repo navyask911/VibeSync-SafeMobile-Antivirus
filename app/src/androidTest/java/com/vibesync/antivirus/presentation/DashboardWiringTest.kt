@@ -74,7 +74,7 @@ class DashboardWiringTest {
             )
         }
 
-        composeRule.onNodeWithText("Protection Setup: 2/3 Active")
+        composeRule.onNodeWithText("Protection setup: 2/3 checks active")
             .performScrollTo().performClick()
         assertTrue(opened)
     }
@@ -113,9 +113,9 @@ class DashboardWiringTest {
         }
 
         listOf(
-            "Live Sentinel Status" to "sentinel",
+            "Folder & File Sentinel" to "sentinel",
             "Device Posture" to "posture",
-            "AI Engine Status" to "capabilities",
+            "Detection Engine Status" to "capabilities",
             "Threat DB & Vault" to "quarantine"
         ).forEach { (label, expected) ->
             composeRule.onNodeWithText(label).performScrollTo().performClick()

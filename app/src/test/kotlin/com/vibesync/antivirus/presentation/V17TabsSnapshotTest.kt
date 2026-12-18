@@ -21,6 +21,7 @@ import com.google.testing.junit.testparameterinjector.TestParameterInjector
 import com.vibesync.antivirus.core.engine.ScanResult
 import com.vibesync.antivirus.core.engine.ScanVerdict
 import com.vibesync.antivirus.core.security.SecurityVerificationState
+import com.vibesync.antivirus.R
 import com.vibesync.antivirus.ui.theme.AppTheme
 import org.junit.Rule
 import org.junit.Test
@@ -37,10 +38,10 @@ class V17TabsSnapshotTest {
             themed(palette, "home") {
                 V17ShieldScreen(
                     isDark = palette.appTheme != AppTheme.LIGHT,
-                    securityScore = 85,
+                    securityScore = 97,
                     isPro = false,
-                    activeGuards = 3,
-                    totalGuardChecks = 6,
+                    activeGuards = 2,
+                    totalGuardChecks = 2,
                     isScanning = false,
                     onStartScan = {},
                     folderMonitorActive = true,
@@ -49,7 +50,20 @@ class V17TabsSnapshotTest {
                     signedThreatIndicatorCount = 2,
                     yaraEngineActive = true,
                     integrityState = SecurityVerificationState(),
-                    advisorState = ProtectionAdvisorState(score = 100, pendingCount = 0, issues = emptyList()),
+                    advisorState = ProtectionAdvisorState(
+                        score = 97,
+                        pendingCount = 1,
+                        issues = listOf(
+                            AdvisorIssueItem(
+                                id = "db_freshness",
+                                titleResource = R.string.ui_score_database,
+                                detailResource = R.string.ui_stale_10,
+                                points = 3,
+                                group = AdvisorIssueGroup.MINOR,
+                                destination = "capabilities"
+                            )
+                        )
+                    ),
                     onOpenAdvisorIssue = {},
                     onSnoozeAdvisorIssue = {},
                     onRestoreAdvisorIssue = {},
