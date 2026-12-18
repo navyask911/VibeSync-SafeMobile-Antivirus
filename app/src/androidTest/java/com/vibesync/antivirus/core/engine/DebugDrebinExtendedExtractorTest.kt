@@ -83,13 +83,18 @@ class DebugDrebinExtendedExtractorTest {
             }
 
             val typeNeedles = listOf(
-                "Ljava/lang/ClassLoader;", "Landroid/content/pm/Signature;",
+                "Ljava/lang/Object;", "Ljava/lang/Class;", "Ljava/lang/ClassLoader;",
+                "Ljava/lang/reflect/Field;", "Ljava/lang/reflect/Method;",
+                "Ljava/lang/reflect/Constructor;", "Ldalvik/system/DexClassLoader;",
+                "Ljava/net/URLClassLoader;", "Landroid/content/pm/Signature;",
                 "Landroid/os/Binder;", "Landroid/os/IBinder;"
             )
             val methodNeedles = listOf(
                 "getClass", "forName", "getDeclaredField", "getMethod", "getPackage",
                 "getCanonicalName", "getField", "registerReceiver", "getRuntime",
-                "getMethods", "unregisterReceiver", "cast", "loadLibrary", "getCallingUid"
+                "getMethods", "unregisterReceiver", "cast", "loadLibrary", "getCallingUid",
+                "loadClass", "getDeclaredMethod", "getConstructor", "newInstance",
+                "invoke", "setAccessible"
             )
             val selectedTypes = result.observedTypeReferences.filter { it in typeNeedles }.sorted()
             val selectedMethods = result.observedMethodReferences
@@ -118,6 +123,8 @@ class DebugDrebinExtendedExtractorTest {
                     )
                     .put("slots_flipped_0_to_1", JSONArray(flipped))
                     .put("total_slots_flipped_0_to_1", flipped.size)
+                    .put("slots_flipped_1_to_0", JSONArray(result.flippedOneToZero))
+                    .put("total_slots_flipped_1_to_0", result.flippedOneToZero.size)
                     .put("remaining_differing_slots", JSONArray(remaining))
                     .put("remaining_diff_count", remaining.size)
                     .put("top20_slot_results", slotResults)
