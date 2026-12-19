@@ -121,6 +121,7 @@ internal object A48LocalDexDiagnostics {
                 "instructions=$instructionCount invoke_opcodes=$invokeOpcodeCount " +
                 "invoke_reference_instructions=$invokeReferenceInstructionCount " +
                 "invoke_method_references=$invokeMethodReferenceCount " +
+                "invoked_method_count=$invokeMethodReferenceCount " +
                 "slots_baseline={4:" + baselineVector[4].toInt() + ",28:" + baselineVector[28].toInt() +
                 ",33:" + baselineVector[33].toInt() + ",180:" + baselineVector[180].toInt() + "} " +
                 "slots_extended={4:" + extendedVector[4].toInt() + ",28:" + extendedVector[28].toInt() +
@@ -177,7 +178,7 @@ internal object A48LocalDexDiagnostics {
         require(components.size <= 129) { "APK component count exceeds the production bound." }
         var totalApkBytes = 0L
         components.forEach { apk ->
-            require(apk.isFile && apk.canRead() && apk.length() in 1..MAX_APK_BYTES) {
+            require(apk.isFile && apk.canRead() && apk.length() in 1L..MAX_APK_BYTES) {
                 "Unreadable or oversized APK component: ${apk.name}"
             }
             require(totalApkBytes <= MAX_APK_BYTES - apk.length()) {
