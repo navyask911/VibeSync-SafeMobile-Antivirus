@@ -2,6 +2,7 @@ package com.vibesync.antivirus.core.engine
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Assume
 
 class DrebinFeatureContractTest {
     private val names = List(215) { "unused_feature_" + it }.toMutableList().apply {
@@ -102,6 +103,20 @@ class DrebinFeatureContractTest {
         )
         assertEquals(215, values.size)
         assertTrue(values.all { it == 0f })
+    }
+
+    @Test fun fdroidB0003KeepsSlots16And18ZeroInBaselineAndExtendedVectors() {
+        val result = A48LocalDexDiagnostics.readSampleOrNull("b0003")
+        Assume.assumeTrue(
+            "Set SAFEMOBILE_A42_SAMPLE_DIR and stage b0003.apk for the real-sample regression.",
+            result != null
+        )
+        val diagnostic = requireNotNull(result)
+        println(diagnostic.toDiagnosticLine("fdroid-b0003"))
+        assertEquals("b0003 baseline slot 16", 0f, diagnostic.baselineVector[16])
+        assertEquals("b0003 extended slot 16", 0f, diagnostic.extendedVector[16])
+        assertEquals("b0003 baseline slot 18", 0f, diagnostic.baselineVector[18])
+        assertEquals("b0003 extended slot 18", 0f, diagnostic.extendedVector[18])
     }
 
 }
