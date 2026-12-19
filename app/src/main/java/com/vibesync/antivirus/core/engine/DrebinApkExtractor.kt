@@ -9,9 +9,11 @@ import java.util.zip.ZipFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.jf.dexlib2.Opcodes
+import org.jf.dexlib2.ReferenceType
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction
 import org.jf.dexlib2.iface.reference.MethodReference
+import org.jf.dexlib2.iface.reference.TypeReference
 
 internal object DrebinApkExtractor {
     sealed interface Outcome {
@@ -33,6 +35,8 @@ internal object DrebinApkExtractor {
     private const val MAX_DEX_FILES = 30
     private const val MAX_STRINGS = 300_000
     private const val MAX_METHODS = 150_000
+    private const val MAX_TYPE_REFERENCES = 150_000
+    private const val MAX_METHOD_REFERENCES = 150_000
     private const val MAX_INSTRUCTIONS = 1_500_000
     private const val BUDGET_MS = 15_000L
 
@@ -93,6 +97,8 @@ internal object DrebinApkExtractor {
         var methods = 0
         var instructions = 0
         var stringReferences = 0
+        var typeReferences = 0
+        var methodReferences = 0
 
         suspend fun heartbeat() {
             currentCoroutineContext().ensureActive()
@@ -180,6 +186,36 @@ internal object DrebinApkExtractor {
                                 }
                                 literals.add(reference.string)
                             }
+                            // Add every DEX type_id, including framework/API types that are
+                            // referenced by fields, signatures, annotations, or prototypes but
+                            // never appear at an INVOKE_* instruction or as a defined class.
+                            for (reference in dex.getReferences(ReferenceType.TYPE)) {
+                                val type = (reference as? TypeReference)?.type ?: continue
+                                if (++typeReferences > MAX_TYPE_REFERENCES) {
+                                    throw BudgetExceeded(
+                                        "type_references=$typeReferences max=$MAX_TYPE_REFERENCES"
+                                    )
+                                }
+                                if (typeReferences % 1_024 == 0) heartbeat()
+                                classes.add(type)
+                            }
+
+                            // Add every DEX method_id as an observed API reference. Keep this
+                            // separate from the instruction-level INVOKE_* walk below.
+                            for (reference in dex.getReferences(ReferenceType.METHOD)) {
+                                val methodReference = reference as? MethodReference ?: continue
+                                if (++methodReferences > MAX_METHOD_REFERENCES) {
+                                    throw BudgetExceeded(
+                                        "method_references=$methodReferences max=$MAX_METHOD_REFERENCES"
+                                    )
+                                }
+                                if (methodReferences % 1_024 == 0) heartbeat()
+                                val pair = methodReference.definingClass to methodReference.name
+                                calls.add(pair)
+                                classes.add(methodReference.definingClass)
+                            }
+
+                            // Preserve defined-class, callback and invoked-call observations.
                             for (defined in dex.classes) {
                                 heartbeat()
                                 classes.add(defined.type)
