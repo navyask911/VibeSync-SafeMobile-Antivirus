@@ -499,7 +499,7 @@ jobs:
       - name: Verify full API/shard inventory and test coverage
         env:
           MATRIX_RESULT: ${{ needs.android-emulator-tests.result }}
-          EXPECTED_TESTS_PER_API: "102" # Includes the two PR #96 Drebin exporter instrumentation tests.
+          EXPECTED_TESTS_PER_API: "103" # Includes the two PR #96 tests and the A49 direct DEX-reference regression.
         run: python3 scripts/verify_instrumented_shards.py build/emulator-shards
 
   release-v1-6-0:
