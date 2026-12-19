@@ -167,7 +167,12 @@ foreach ($Group in $Groups) {
     if ($Group.android_status -ne 'FEATURES') { throw "Sample $Id is $($Group.android_status): $($Group.android_reason)" }
     if ($null -ne $Group.android_reason) { throw "FEATURES row has non-null reason: $Id" }
     $Bits = @($Group.android_vector)
-    if ($Bits.Count -ne 215 -or @($Bits | Where-Object { ($_ -ne 0) -and ($_ -ne 1) }).Count -ne 0) { throw "Invalid 215-bit vector: $Id" }
+    $InvalidBits = @($Bits | Where-Object {
+        ($_ -is [bool]) -or
+        (-not (($_ -is [int]) -or ($_ -is [long]))) -or
+        (($_ -ne 0) -and ($_ -ne 1))
+    })
+    if ($Bits.Count -ne 215 -or $InvalidBits.Count -ne 0) { throw "Invalid 215-bit integer vector: $Id" }
 
     $Row = [ordered]@{
         sample_id          = $Id
