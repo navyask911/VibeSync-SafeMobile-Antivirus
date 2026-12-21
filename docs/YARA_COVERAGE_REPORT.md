@@ -3,12 +3,12 @@
 - Total APK scans: 300
 - Benign APK scans: 200
 - Malicious APK scans: 100
-- Benign complete YARA-X matches (candidate FPs): 10
+- Benign complete YARA-X matches (candidate FPs): 11
 - Benign incomplete/partial YARA-X matches: 0
-- FEATURES groups: 204
-- Benign FEATURES: 112
+- FEATURES groups: 201
+- Benign FEATURES: 109
 - Malicious FEATURES: 92
-- YARA-X fully scanned FEATURES: 204
+- YARA-X fully scanned FEATURES: 201
 - YARA-X incomplete FEATURES: 0
 - YARA-X DISABLED scan samples: 0
 - YARA-X NOT_SCANNED samples: 0
@@ -22,7 +22,7 @@
 | Takopii_DCL_AntiForensics_DEX | 0 | 100 | 0 | 0 | 200 | 0 |
 | Takopii_Dropper_Config_DEX | 1 | 99 | 0 | 0 | 200 | 0 |
 | Takopii_Overlay_Banker_DEX | 0 | 100 | 0 | 4 | 196 | 0 |
-| Takopii_RAT_Composite_DEX | 1 | 99 | 0 | 6 | 194 | 0 |
+| Takopii_RAT_Composite_DEX | 1 | 99 | 0 | 7 | 193 | 0 |
 | Takopii_TOTP_Scraping_DEX | 0 | 100 | 0 | 0 | 200 | 0 |
 
 ## Individual string presence across complete scans
@@ -30,53 +30,53 @@
 Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES APKs where that specific rule fired (YARA-X matched pattern IDs). MATCHES APKs where a different rule fired are marked unknown for this rule, not absent. Partial-conjunction samples are NO_MATCH records only.
 
 - Complete samples summarized: 300
-- NO_MATCH samples with explicit string probes: 288
+- NO_MATCH samples with explicit string probes: 287
 
-- benign: FEATURES=112, UNSCANNABLE=88
+- benign: FEATURES=109, UNSCANNABLE=91
 - malicious: FEATURES=92, UNSCANNABLE=8
 
 ### Takopii_DCL_AntiForensics_DEX
 
 | Pattern | Benign present | Benign absent | Malicious present | Malicious absent |
 |---|---:|---:|---:|---:|
-- Known scans for this rule: 288; rule matches: 0; NO_MATCH probes: 288; unknown because another rule matched: 12
-| $cache1 | 0 | 190 | 0 | 98 |
-| $cache2 | 0 | 190 | 0 | 98 |
-| $classforname | 6 | 184 | 1 | 97 |
-| $dcl | 9 | 181 | 24 | 74 |
-| $method | 180 | 10 | 43 | 55 |
+- Known scans for this rule: 287; rule matches: 0; NO_MATCH probes: 287; unknown because another rule matched: 13
+| $cache1 | 0 | 189 | 0 | 98 |
+| $cache2 | 0 | 189 | 0 | 98 |
+| $classforname | 6 | 183 | 1 | 97 |
+| $dcl | 10 | 179 | 24 | 74 |
+| $method | 179 | 10 | 43 | 55 |
 
 **Benign samples with individual indicators:**
 - fdroid-b0000 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0001 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0002 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0002 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0003 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0004 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0005 (FEATURES): present=$classforname,$method; missing=$cache1,$cache2,$dcl
+- fdroid-b0004 (FEATURES): present=$classforname,$method; missing=$cache1,$cache2,$dcl
+- fdroid-b0005 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0006 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0007 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0008 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0008 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0009 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0010 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0011 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0010 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0011 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0012 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0013 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0014 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0015 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0014 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0017 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0018 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0019 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0020 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0021 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0023 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0024 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0022 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0023 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0025 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0026 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0027 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0028 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0029 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0030 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0030 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0031 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0032 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0033 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
+- fdroid-b0032 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
+- fdroid-b0033 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0034 (UNSCANNABLE): present=$classforname,$method; missing=$cache1,$cache2,$dcl
 - fdroid-b0035 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0036 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
@@ -106,7 +106,7 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0062 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
 - fdroid-b0063 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0064 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0065 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0065 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0066 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0067 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0068 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
@@ -114,68 +114,67 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0070 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0071 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0072 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0074 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0074 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0075 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0077 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0078 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0076 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0078 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0079 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0080 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
-- fdroid-b0081 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0082 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0080 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0081 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
+- fdroid-b0082 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0083 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0085 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0086 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0084 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0085 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0087 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0088 (UNSCANNABLE): present=$classforname,$method; missing=$cache1,$cache2,$dcl
-- fdroid-b0089 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0090 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0091 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0092 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0093 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0088 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0089 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0090 (UNSCANNABLE): present=$classforname,$method; missing=$cache1,$cache2,$dcl
+- fdroid-b0091 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0092 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0093 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0094 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0095 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0095 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0096 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0097 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0098 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0100 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0097 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0098 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0099 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0101 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0102 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0104 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0103 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0104 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0105 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0106 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0106 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0107 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0108 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0109 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0110 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0111 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0112 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0112 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0113 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0114 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0115 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0116 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0117 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0118 (FEATURES): present=$classforname,$method; missing=$cache1,$cache2,$dcl
-- fdroid-b0119 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0120 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0115 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0116 (FEATURES): present=$classforname,$method; missing=$cache1,$cache2,$dcl
+- fdroid-b0117 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0118 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0120 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0121 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0123 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0124 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0125 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0122 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0123 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0125 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0126 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0127 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0128 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0128 (UNSCANNABLE): present=$classforname,$method; missing=$cache1,$cache2,$dcl
 - fdroid-b0129 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0130 (UNSCANNABLE): present=$classforname,$method; missing=$cache1,$cache2,$dcl
-- fdroid-b0131 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0132 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0130 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0131 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0132 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0133 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0134 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0135 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0136 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0137 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0138 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0139 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0140 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0141 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0142 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0139 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0140 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0141 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0142 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
 - fdroid-b0143 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0145 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0146 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
@@ -187,45 +186,45 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0152 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0153 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0154 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0155 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0155 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0156 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0157 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0158 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0159 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0160 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0161 (FEATURES): present=$dcl,$method; missing=$cache1,$cache2,$classforname
+- fdroid-b0160 (FEATURES): present=$dcl,$method; missing=$cache1,$cache2,$classforname
+- fdroid-b0161 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0162 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0163 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0164 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0166 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0167 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0168 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0165 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0166 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0167 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0168 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0169 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0170 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0171 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0171 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0172 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0173 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0175 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0176 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
-- fdroid-b0177 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0178 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0175 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0176 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0177 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
+- fdroid-b0178 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0179 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0180 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0181 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0182 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
-- fdroid-b0184 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0185 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0180 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0181 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0182 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0183 (UNSCANNABLE): present=$dcl,$method; missing=$cache1,$cache2,$classforname
+- fdroid-b0185 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0186 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0187 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0188 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0189 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0188 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0190 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0192 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0191 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0192 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0193 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0194 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0195 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
-- fdroid-b0196 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0196 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0197 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
+- fdroid-b0198 (UNSCANNABLE): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 - fdroid-b0199 (FEATURES): present=$method; missing=$cache1,$cache2,$classforname,$dcl
 
 **Malicious samples with individual indicators but NO_MATCH:**
@@ -335,30 +334,28 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 
 | Pattern | Benign present | Benign absent | Malicious present | Malicious absent |
 |---|---:|---:|---:|---:|
-- Known scans for this rule: 289; rule matches: 1; NO_MATCH probes: 288; unknown because another rule matched: 11
-| $check | 0 | 190 | 1 | 98 |
-| $config | 0 | 190 | 1 | 98 |
-| $connection | 70 | 120 | 70 | 29 |
-| $fetch | 0 | 190 | 1 | 98 |
-| $write | 74 | 116 | 36 | 63 |
+- Known scans for this rule: 288; rule matches: 1; NO_MATCH probes: 287; unknown because another rule matched: 12
+| $check | 0 | 189 | 1 | 98 |
+| $config | 0 | 189 | 1 | 98 |
+| $connection | 72 | 117 | 70 | 29 |
+| $fetch | 0 | 189 | 1 | 98 |
+| $write | 78 | 111 | 36 | 63 |
 
 **Benign samples with individual indicators:**
 - fdroid-b0000 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0001 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0002 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0003 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0005 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0006 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0007 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0011 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0015 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0002 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0004 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0005 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0006 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0010 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0014 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0017 (FEATURES): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0018 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0022 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0024 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0025 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0026 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0033 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0023 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0024 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0025 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0032 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0033 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0034 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0035 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0036 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
@@ -367,8 +364,8 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0042 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0044 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
 - fdroid-b0046 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0047 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0048 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0047 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0048 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
 - fdroid-b0049 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0052 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0053 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
@@ -378,73 +375,78 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0059 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0062 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0063 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0065 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0067 (FEATURES): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0068 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0069 (FEATURES): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0070 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0072 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0074 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0077 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0078 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0074 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0075 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0078 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0079 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0080 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0081 (FEATURES): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0082 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0080 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0081 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0082 (FEATURES): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0083 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0086 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0087 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0088 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0089 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0090 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0091 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0092 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0093 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0096 (FEATURES): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0098 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0100 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0104 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0084 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0085 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0088 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0089 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0090 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0091 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0092 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0093 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0094 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0095 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0098 (FEATURES): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0099 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0101 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0103 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0104 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0105 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0106 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0107 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0106 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0112 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0114 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0116 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0117 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0118 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0119 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0123 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0127 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0115 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0116 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0120 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0125 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0126 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0127 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0128 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0129 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0130 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0131 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0132 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0133 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0138 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0140 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0141 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0142 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0129 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0130 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0131 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0136 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0139 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0140 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0141 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0142 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0143 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
 - fdroid-b0146 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0147 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
 - fdroid-b0148 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0155 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0156 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0155 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0159 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
 - fdroid-b0160 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0161 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0163 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0166 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0171 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0176 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0177 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0161 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0163 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0165 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0170 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0171 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0175 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0177 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0178 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
 - fdroid-b0179 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0180 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0181 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0182 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0185 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0186 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
-- fdroid-b0187 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
-- fdroid-b0196 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
-- fdroid-b0197 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0181 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0182 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0183 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0186 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0187 (UNSCANNABLE): present=$write; missing=$check,$config,$connection,$fetch
+- fdroid-b0188 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
+- fdroid-b0189 (FEATURES): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0192 (UNSCANNABLE): present=$connection; missing=$check,$config,$fetch,$write
+- fdroid-b0198 (UNSCANNABLE): present=$connection,$write; missing=$check,$config,$fetch
 
 **Malicious samples with individual indicators but NO_MATCH:**
 - malware-m0001 (FEATURES): present=$connection,$write; missing=$check,$config,$fetch
@@ -598,46 +600,45 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 
 | Pattern | Benign present | Benign absent | Malicious present | Malicious absent |
 |---|---:|---:|---:|---:|
-- Known scans for this rule: 292; rule matches: 4; NO_MATCH probes: 288; unknown because another rule matched: 8
-| $a11y | 142 | 52 | 9 | 89 |
-| $a11y_event | 17 | 177 | 1 | 97 |
-| $nls | 10 | 184 | 0 | 98 |
-| $overlay | 189 | 5 | 49 | 49 |
-| $sms | 4 | 190 | 14 | 84 |
+- Known scans for this rule: 291; rule matches: 4; NO_MATCH probes: 287; unknown because another rule matched: 9
+| $a11y | 142 | 51 | 9 | 89 |
+| $a11y_event | 14 | 179 | 1 | 97 |
+| $nls | 8 | 185 | 0 | 98 |
+| $overlay | 187 | 6 | 49 | 49 |
+| $sms | 4 | 189 | 14 | 84 |
 
 **Benign samples with individual indicators:**
 - fdroid-b0000 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0001 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0002 (UNSCANNABLE): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0002 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0003 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0004 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0005 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0006 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0007 (UNSCANNABLE): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0008 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0004 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0005 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0006 (UNSCANNABLE): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0007 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0008 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0009 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0010 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0011 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0010 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0011 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0012 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0013 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0014 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0015 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0014 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0017 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0018 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0019 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0020 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0021 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0022 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0023 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0024 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0025 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0023 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0024 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0025 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0026 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0027 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0028 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0029 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0030 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0030 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0031 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0032 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0033 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0033 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0034 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0035 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0036 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
@@ -652,7 +653,7 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0045 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0046 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0047 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0048 (UNSCANNABLE): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0048 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0049 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0050 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0051 (UNSCANNABLE): present=$a11y,$a11y_event,$nls,$overlay,$sms; missing=
@@ -669,78 +670,77 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0062 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0063 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0064 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0065 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0065 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0066 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0067 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0067 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0068 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0069 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0070 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0071 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0072 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0073 (UNSCANNABLE): present=$a11y,$a11y_event,$nls,$overlay,$sms; missing=
-- fdroid-b0074 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0074 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0075 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0077 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0078 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
-- fdroid-b0079 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0080 (UNSCANNABLE): present=$a11y,$nls,$overlay; missing=$a11y_event,$sms
-- fdroid-b0081 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0082 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0076 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0078 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0079 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0080 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0081 (UNSCANNABLE): present=$a11y,$nls,$overlay; missing=$a11y_event,$sms
+- fdroid-b0082 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0083 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0084 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0085 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0086 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0087 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0084 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0085 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0086 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0087 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0088 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0089 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0089 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
 - fdroid-b0090 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0091 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0092 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0093 (UNSCANNABLE): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0094 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0095 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
-- fdroid-b0096 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0097 (UNSCANNABLE): present=$a11y,$nls,$overlay; missing=$a11y_event,$sms
-- fdroid-b0098 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0099 (FEATURES): present=$a11y,$a11y_event,$nls,$overlay,$sms; missing=
-- fdroid-b0100 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0091 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0092 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0093 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0094 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0095 (UNSCANNABLE): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0096 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0097 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0098 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0099 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0100 (FEATURES): present=$a11y,$a11y_event,$nls,$overlay,$sms; missing=
 - fdroid-b0101 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0102 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0104 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0103 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0104 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0105 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0106 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0107 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0106 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0107 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0108 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0109 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0109 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0110 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0111 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0112 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0113 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0112 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0113 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0114 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0115 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0116 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0117 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0115 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0116 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0117 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
 - fdroid-b0118 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0119 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0120 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0120 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0121 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0123 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0124 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0125 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0122 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0123 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0125 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0126 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0127 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0128 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0129 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0130 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0131 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0132 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0131 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0132 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0133 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0134 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0135 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0137 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
-- fdroid-b0138 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0139 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0140 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0141 (FEATURES): present=$nls,$overlay; missing=$a11y,$a11y_event,$sms
+- fdroid-b0135 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0136 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0137 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0139 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0140 (FEATURES): present=$nls,$overlay; missing=$a11y,$a11y_event,$sms
+- fdroid-b0141 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0142 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0143 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0144 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
@@ -754,48 +754,47 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0152 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
 - fdroid-b0153 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0154 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0155 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0155 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0156 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0157 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0158 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0159 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
-- fdroid-b0160 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0161 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0158 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0159 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0160 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0161 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0162 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0163 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0164 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0166 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0167 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0168 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0165 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0166 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0167 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0168 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0169 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0170 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0171 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0170 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0171 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0172 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
 - fdroid-b0173 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0174 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0176 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0177 (UNSCANNABLE): present=$a11y,$nls,$overlay; missing=$a11y_event,$sms
-- fdroid-b0178 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0175 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0177 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0178 (UNSCANNABLE): present=$a11y,$nls,$overlay; missing=$a11y_event,$sms
 - fdroid-b0179 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0180 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0181 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0182 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0184 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0185 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0186 (UNSCANNABLE): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
-- fdroid-b0187 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0188 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0189 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0190 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
-- fdroid-b0191 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
-- fdroid-b0192 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0193 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0194 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0195 (FEATURES): present=$nls,$overlay; missing=$a11y,$a11y_event,$sms
-- fdroid-b0196 (UNSCANNABLE): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0180 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0181 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0182 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0183 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0185 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0186 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0187 (UNSCANNABLE): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0188 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0190 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0191 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0192 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0193 (FEATURES): present=$a11y,$a11y_event,$overlay; missing=$nls,$sms
+- fdroid-b0194 (FEATURES): present=$overlay; missing=$a11y,$a11y_event,$nls,$sms
+- fdroid-b0195 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0196 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
 - fdroid-b0197 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
-- fdroid-b0198 (FEATURES): present=$nls; missing=$a11y,$a11y_event,$overlay,$sms
-- fdroid-b0199 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0198 (UNSCANNABLE): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
+- fdroid-b0199 (FEATURES): present=$nls,$overlay; missing=$a11y,$a11y_event,$sms
 
 **Malicious samples with individual indicators but NO_MATCH:**
 - malware-m0000 (FEATURES): present=$a11y,$overlay; missing=$a11y_event,$nls,$sms
@@ -920,46 +919,46 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 
 | Pattern | Benign present | Benign absent | Malicious present | Malicious absent |
 |---|---:|---:|---:|---:|
-- Known scans for this rule: 295; rule matches: 7; NO_MATCH probes: 288; unknown because another rule matched: 5
-| $audio | 12 | 184 | 6 | 93 |
-| $camera | 14 | 182 | 1 | 98 |
-| $keylog | 184 | 12 | 15 | 84 |
-| $screen | 33 | 163 | 3 | 96 |
+- Known scans for this rule: 295; rule matches: 8; NO_MATCH probes: 287; unknown because another rule matched: 5
+| $audio | 14 | 182 | 6 | 93 |
+| $camera | 13 | 183 | 1 | 98 |
+| $keylog | 185 | 11 | 15 | 84 |
+| $screen | 32 | 164 | 3 | 96 |
 | $shell | 168 | 28 | 37 | 62 |
 
 **Benign samples with individual indicators:**
 - fdroid-b0000 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0001 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
-- fdroid-b0002 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
+- fdroid-b0001 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0002 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0003 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0004 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0005 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0005 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0006 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0007 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0008 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0009 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0010 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0011 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0012 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0013 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0014 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0015 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0008 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0009 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0010 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0011 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0012 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0013 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0014 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0016 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
 - fdroid-b0017 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0018 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0019 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
 - fdroid-b0020 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0021 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0023 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0024 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0022 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0023 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0025 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0026 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0027 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0028 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
-- fdroid-b0029 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0030 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0027 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
+- fdroid-b0028 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0029 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0030 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0031 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0032 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0033 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0033 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0034 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0035 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0036 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
@@ -972,7 +971,7 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0043 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
 - fdroid-b0044 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0045 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0046 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0046 (UNSCANNABLE): present=$audio,$keylog,$shell; missing=$camera,$screen
 - fdroid-b0047 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0048 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0049 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
@@ -989,78 +988,78 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0062 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
 - fdroid-b0063 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0064 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0065 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0066 (FEATURES): present=$audio,$keylog,$shell; missing=$camera,$screen
+- fdroid-b0065 (FEATURES): present=$audio,$keylog,$shell; missing=$camera,$screen
+- fdroid-b0066 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0067 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0068 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0069 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0070 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0071 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0072 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0074 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0074 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0075 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0077 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0078 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0079 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0080 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0081 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0082 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0076 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0078 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0079 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0080 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0081 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0082 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0083 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0085 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0086 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0087 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0084 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0085 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0087 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
 - fdroid-b0088 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0089 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0089 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0090 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0091 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0092 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0093 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0094 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0095 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0096 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0097 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0098 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0100 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0091 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0092 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0093 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0094 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0095 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0096 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0097 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0098 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0099 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0101 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0102 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0103 (FEATURES): present=$audio,$camera,$keylog,$screen,$shell; missing=
-- fdroid-b0104 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0105 (UNSCANNABLE): present=$audio,$keylog,$shell; missing=$camera,$screen
-- fdroid-b0106 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0107 (FEATURES): present=$camera,$keylog,$shell; missing=$audio,$screen
+- fdroid-b0102 (FEATURES): present=$audio,$camera,$keylog,$screen,$shell; missing=
+- fdroid-b0103 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0104 (UNSCANNABLE): present=$audio,$keylog,$shell; missing=$camera,$screen
+- fdroid-b0105 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0106 (FEATURES): present=$camera,$keylog,$shell; missing=$audio,$screen
+- fdroid-b0107 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
 - fdroid-b0108 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0109 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0110 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0109 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0110 (FEATURES): present=$audio,$keylog,$screen,$shell; missing=$camera
 - fdroid-b0111 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0112 (FEATURES): present=$audio,$keylog,$screen,$shell; missing=$camera
-- fdroid-b0113 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0112 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0113 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0114 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0115 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0116 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0117 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0115 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0116 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0117 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0118 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0119 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0120 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0120 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0121 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0123 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0124 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0125 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0126 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
+- fdroid-b0122 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0123 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0124 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
+- fdroid-b0125 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0126 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0127 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0128 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0129 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0130 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0131 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0132 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0131 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0132 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0133 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0134 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0135 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0136 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0137 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0138 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0139 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0140 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0141 (FEATURES): present=$shell; missing=$audio,$camera,$keylog,$screen
-- fdroid-b0142 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0138 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
+- fdroid-b0139 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0140 (FEATURES): present=$shell; missing=$audio,$camera,$keylog,$screen
+- fdroid-b0141 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0142 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
 - fdroid-b0143 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0145 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0146 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
@@ -1072,46 +1071,47 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0152 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
 - fdroid-b0153 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
 - fdroid-b0154 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0155 (UNSCANNABLE): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0156 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0157 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0158 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0155 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0156 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0157 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0158 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0159 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0160 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0161 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0160 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0161 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0162 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0163 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0164 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0165 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
-- fdroid-b0166 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0167 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0168 (UNSCANNABLE): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0169 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0170 (FEATURES): present=$camera,$keylog,$shell; missing=$audio,$screen
-- fdroid-b0171 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0164 (UNSCANNABLE): present=$audio,$camera,$keylog,$screen,$shell; missing=
+- fdroid-b0165 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0166 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0167 (UNSCANNABLE): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0168 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0169 (FEATURES): present=$camera,$keylog,$shell; missing=$audio,$screen
+- fdroid-b0170 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0171 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0172 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
 - fdroid-b0173 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0176 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0177 (UNSCANNABLE): present=$audio,$keylog,$shell; missing=$camera,$screen
-- fdroid-b0178 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0179 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
-- fdroid-b0180 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
-- fdroid-b0181 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0182 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0183 (FEATURES): present=$audio,$camera,$keylog,$screen,$shell; missing=
-- fdroid-b0184 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0185 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0175 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0177 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0178 (UNSCANNABLE): present=$audio,$keylog,$shell; missing=$camera,$screen
+- fdroid-b0179 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0180 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0181 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
+- fdroid-b0182 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0183 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0184 (FEATURES): present=$audio,$camera,$keylog,$screen,$shell; missing=
+- fdroid-b0185 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
 - fdroid-b0186 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0187 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
-- fdroid-b0188 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0187 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0188 (UNSCANNABLE): present=$camera,$keylog,$shell; missing=$audio,$screen
 - fdroid-b0189 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
-- fdroid-b0190 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0192 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0190 (FEATURES): present=$keylog,$screen,$shell; missing=$audio,$camera
+- fdroid-b0191 (FEATURES): present=$keylog; missing=$audio,$camera,$screen,$shell
+- fdroid-b0192 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0193 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0194 (FEATURES): present=$audio,$keylog,$shell; missing=$camera,$screen
 - fdroid-b0195 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
-- fdroid-b0196 (UNSCANNABLE): present=$keylog,$screen,$shell; missing=$audio,$camera
-- fdroid-b0197 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0196 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
+- fdroid-b0197 (FEATURES): present=$audio,$keylog,$shell; missing=$camera,$screen
+- fdroid-b0198 (UNSCANNABLE): present=$keylog,$shell; missing=$audio,$camera,$screen
 - fdroid-b0199 (FEATURES): present=$keylog,$shell; missing=$audio,$camera,$screen
 
 **Malicious samples with individual indicators but NO_MATCH:**
@@ -1218,39 +1218,39 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 
 | Pattern | Benign present | Benign absent | Malicious present | Malicious absent |
 |---|---:|---:|---:|---:|
-- Known scans for this rule: 288; rule matches: 0; NO_MATCH probes: 288; unknown because another rule matched: 12
-| $a11y | 138 | 52 | 9 | 89 |
-| $authy | 0 | 190 | 0 | 98 |
-| $google_auth | 0 | 190 | 0 | 98 |
-| $ms_auth | 0 | 190 | 0 | 98 |
+- Known scans for this rule: 287; rule matches: 0; NO_MATCH probes: 287; unknown because another rule matched: 13
+| $a11y | 138 | 51 | 9 | 89 |
+| $authy | 0 | 189 | 0 | 98 |
+| $google_auth | 0 | 189 | 0 | 98 |
+| $ms_auth | 0 | 189 | 0 | 98 |
 
 **Benign samples with individual indicators:**
 - fdroid-b0001 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0002 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0002 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0003 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0004 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0006 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0008 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0005 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0007 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0008 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0009 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0010 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0011 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0010 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0011 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0012 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0013 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0014 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0015 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0014 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0017 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0018 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0019 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0020 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0021 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0024 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0023 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0025 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0026 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0027 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0028 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0029 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0030 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0030 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0031 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0032 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0033 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0033 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0034 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0035 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0036 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
@@ -1275,58 +1275,58 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0060 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0062 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0063 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0065 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0067 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0068 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0069 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0070 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0072 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0077 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0078 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0074 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0078 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0079 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0080 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0081 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0082 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0080 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0081 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0082 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0083 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0086 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0087 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0084 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0085 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0088 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0089 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0089 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0090 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0092 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0095 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0096 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0097 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0098 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0100 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0091 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0092 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0094 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0097 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0098 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0099 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0101 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0102 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0104 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0103 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0104 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0105 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0106 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0107 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0109 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0106 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0112 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0113 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0114 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0115 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0116 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0117 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0115 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0116 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0117 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0118 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0120 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0120 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0121 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0123 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0124 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0125 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0122 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0123 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0125 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0126 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0127 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0128 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0129 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0130 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0131 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0132 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0131 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0133 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0135 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0136 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0137 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0138 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0139 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0140 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0139 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0141 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0142 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0143 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0145 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
@@ -1335,34 +1335,34 @@ Per-rule counts include NO_MATCH APKs (explicit all-string probes) and MATCHES A
 - fdroid-b0148 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0151 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0152 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0155 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0158 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0159 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0160 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0161 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0162 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0163 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0164 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0166 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0167 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0168 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0165 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0166 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0167 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0168 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0169 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0170 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0171 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0173 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0176 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0175 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0177 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0178 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0179 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0180 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0182 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0185 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0181 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0183 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0186 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0187 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0189 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0190 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0192 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0188 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0191 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0192 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0193 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0194 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0196 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0195 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0196 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
 - fdroid-b0197 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
-- fdroid-b0199 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
+- fdroid-b0198 (UNSCANNABLE): present=$a11y; missing=$authy,$google_auth,$ms_auth
 
 **Malicious samples with individual indicators but NO_MATCH:**
 - malware-m0000 (FEATURES): present=$a11y; missing=$authy,$google_auth,$ms_auth
