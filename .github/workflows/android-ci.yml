@@ -12,8 +12,42 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  cancel-superseded-pr-runs:
+    name: Cancel superseded Android PR runs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel older queued or running runs for this PR branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          PR_BRANCH: ${{ github.head_ref }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_ids="$(gh api --paginate "repos/${GH_REPOSITORY}/actions/runs?event=pull_request&branch=${PR_BRANCH}&per_page=100" \
+            --jq '.workflow_runs[] | select(.status == "queued" or .status == "in_progress") | .id' |
+            grep -vx "${CURRENT_RUN_ID}" || true)"
+          if [[ -n "${run_ids}" ]]; then
+            while IFS= read -r run_id; do
+              [[ -n "${run_id}" ]] || continue
+              gh api --method POST "repos/${GH_REPOSITORY}/actions/runs/${run_id}/cancel"
+              echo "Canceled superseded Android CI run ${run_id}."
+            done <<< "${run_ids}"
+          else
+            echo "No superseded queued/running Android CI runs found for ${PR_BRANCH}."
+          fi
+
   test-lint-build:
     name: Test, lint, and build Android artifacts
+    needs: cancel-superseded-pr-runs
+    if: >-
+      always() &&
+      (needs.cancel-superseded-pr-runs.result == 'success' ||
+       needs.cancel-superseded-pr-runs.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
