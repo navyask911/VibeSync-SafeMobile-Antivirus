@@ -12,7 +12,8 @@ data class VerifiedFeedManifest(
     val version: Long,
     val sha256: String,
     val sourceKey: String,
-    val rawManifestSha256: String
+    val rawManifestSha256: String,
+    val publishedAt: String? = null
 )
 
 /**
@@ -54,7 +55,12 @@ object SignedFeedManifestVerifier {
         require(version > 0L) { "Signed feed version must be positive." }
         require(SHA256.matches(hash)) { "Signed feed SHA-256 is missing or invalid." }
         require(SHA256.matches(sourceKey)) { "Signed feed source_key is missing or invalid." }
-        return VerifiedFeedManifest(version, hash, sourceKey, sha256Hex(manifestBytes))
+        val publishedAt = (json.opt("published_at") as? String)?.also {
+            require(it.length in 1..64 && runCatching { java.time.OffsetDateTime.parse(it) }.isSuccess) {
+                "Signed feed published_at must be an ISO timestamp with an explicit offset."
+            }
+        }
+        return VerifiedFeedManifest(version, hash, sourceKey, sha256Hex(manifestBytes), publishedAt)
     }
 
     fun validateSourceAndVersion(manifest: VerifiedFeedManifest, expectedSourceKey: String, lastAcceptedVersion: Long) {

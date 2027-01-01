@@ -62,7 +62,9 @@ class ThreatFeedSyncWorker(context: Context, params: WorkerParameters) : Corouti
             etag = previousState?.etag,
             lastModified = previousState?.lastModified,
             feedVersion = previousState?.feedVersion ?: 0L,
-            feedManifestSha256 = previousState?.feedManifestSha256
+            feedManifestSha256 = previousState?.feedManifestSha256,
+            lastSyncEpochMs = previousState?.lastSyncEpochMs ?: previousState?.lastSuccessAt,
+            serverPublishedAt = previousState?.serverPublishedAt
         )
         database.withTransaction { stateDao.upsert(runningState) }
 
@@ -79,6 +81,7 @@ class ThreatFeedSyncWorker(context: Context, params: WorkerParameters) : Corouti
                     stateDao.upsert(runningState.copy(
                         lastAttemptAt = now,
                         lastSuccessAt = now,
+                        lastSyncEpochMs = now,
                         status = STATUS_SUCCESS,
                         lastError = null,
                         lastImportedCount = 0,
@@ -161,6 +164,8 @@ class ThreatFeedSyncWorker(context: Context, params: WorkerParameters) : Corouti
                 stateDao.upsert(runningState.copy(
                     lastAttemptAt = now,
                     lastSuccessAt = now,
+                    lastSyncEpochMs = now,
+                    serverPublishedAt = signedManifest.publishedAt,
                     status = STATUS_SUCCESS,
                     lastError = null,
                     lastImportedCount = importedCount,
@@ -311,8 +316,9 @@ private fun ThreatFeedStagingEntity.toMalwareHashEntity() = MalwareHashEntity(
 
 object ThreatFeedSyncScheduler {
     private fun constraints() = Constraints.Builder()
-        .setRequiredNetworkType(NetworkType.UNMETERED)
-        .setRequiresCharging(true)
+        // User consent remains required; a charging/unmetered-only constraint was delaying
+        // the nominal 24-hour sync indefinitely on ordinary connected networks.
+        .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
     fun ensurePeriodic(context: Context) {
