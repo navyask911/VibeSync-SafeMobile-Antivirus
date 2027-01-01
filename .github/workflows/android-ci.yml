@@ -187,10 +187,23 @@ jobs:
           ./gradlew --no-daemon :app:dependencies --configuration feedReleaseRuntimeClasspath > build/feed-release-dependency-tree.txt
       # The Paparazzi recorder commits the V17 tab/theme goldens before this main-branch run.
       # Keep verification on a later push so CI checks the committed images, not a pre-record checkout.
-      - name: PR unit tests and essential compilation
+      - name: PR unit tests and essential compilation (excluding Paparazzi snapshots)
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
-          ./gradlew --no-daemon --max-workers=2 --no-parallel \
+          cat > "$RUNNER_TEMP/pr-unit-tests.init.gradle" <<'GRADLE'
+          allprojects {
+            tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+              filter {
+                excludeTestsMatching("com.vibesync.antivirus.presentation.DashboardSnapshotTest")
+                excludeTestsMatching("com.vibesync.antivirus.presentation.V17TabsSnapshotTest")
+                excludeTestsMatching("com.vibesync.antivirus.presentation.UIRegressionFontScale100Test")
+                excludeTestsMatching("com.vibesync.antivirus.presentation.UIRegressionFontScale150Test")
+                excludeTestsMatching("com.vibesync.antivirus.presentation.UIRegressionFontScale200Test")
+              }
+            }
+          }
+          GRADLE
+          ./gradlew --no-daemon --init-script "$RUNNER_TEMP/pr-unit-tests.init.gradle" --max-workers=2 --no-parallel \
             testOfflineDebugUnitTest testFeedDebugUnitTest \
             compileOfflineDebugKotlin compileFeedDebugKotlin \
             compileOfflineDebugAndroidTestKotlin compileFeedDebugAndroidTestKotlin

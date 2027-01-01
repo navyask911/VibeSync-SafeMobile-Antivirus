@@ -16,10 +16,11 @@ Pull requests and pushes to the active Shield-fix branch run:
   privacy, contribution-consent, and release-readiness Python guards.
 - The approved research-asset integrity download required by the app's build.
 
-Pull requests do not run Paparazzi verification, native Rust/NDK packaging,
-release APK/AAB builds, dependency SBOM/dependency-tree generation, release
-signature/alignment checks, reusable emulator APK packaging, or the multi-API
-emulator matrix.
+Pull requests do not execute Paparazzi screenshot classes (the three
+snapshot test classes and the three font-scale subclasses are excluded by a
+temporary Gradle test filter), native Rust/NDK packaging, release APK/AAB builds,
+dependency SBOM/dependency-tree generation, release signature/alignment checks,
+reusable emulator APK packaging, or the multi-API emulator matrix.
 
 ## Post-merge and non-PR runs
 
