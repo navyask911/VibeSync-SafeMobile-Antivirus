@@ -102,6 +102,14 @@ internal fun ThreatIntelligenceCardContent(
                     },
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
                 )
+                IntelligenceTextRow(
+                    stringResource(R.string.threat_intelligence_last_intelligence_update),
+                    stringResource(R.string.threat_intelligence_sync_not_synced)
+                )
+                IntelligenceTextRow(
+                    stringResource(R.string.threat_intelligence_last_checked),
+                    stringResource(R.string.threat_intelligence_sync_not_synced)
+                )
             } else {
                 IntelligenceMetric(
                     R.string.threat_intelligence_samples_research,
