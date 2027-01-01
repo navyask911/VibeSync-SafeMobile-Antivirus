@@ -278,7 +278,7 @@ class DashboardWiringTest {
 
         composeRule.onNodeWithText("On-device threat intelligence").assertIsDisplayed()
         composeRule.onNodeWithText("Active local indicators").assertIsDisplayed()
-        composeRule.onNodeWithText("SUCCESS").assertIsDisplayed()
+        composeRule.onNodeWithText("SUCCESS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("threat-intelligence.refresh")
             .performScrollTo()
             .assertIsDisplayed()
@@ -316,9 +316,9 @@ class DashboardWiringTest {
             }
         }
 
-        composeRule.onNodeWithText("NOT CONFIGURED").assertIsDisplayed()
-        composeRule.onNodeWithText("Not applicable · no feed endpoint configured").assertIsDisplayed()
-        composeRule.onNodeWithText("No upstream change (HTTP 304).", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("NOT CONFIGURED").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Not applicable · no feed endpoint configured").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("No upstream change (HTTP 304).", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("threat-intelligence.refresh")
             .performScrollTo()
             .assertIsEnabled()
