@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-ci-pr-cleanup-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # Keep push and PR cleanup events independent so neither waits behind the other.
+  group: android-ci-pr-cleanup-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
