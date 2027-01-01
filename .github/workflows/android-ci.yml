@@ -2,19 +2,19 @@ name: Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, "release/**", "feat/v1.8.0-brand-privacy-notifications"]
+    branches: [main, "release/**", "feat/v1.8.0-brand-privacy-notifications", "fix/shield-live-intelligence-sync"]
   pull_request:
     branches: [main, "feat/**", "phase/**", "feature/**", "fix/**"]
 permissions:
   contents: read
 concurrency:
   # Keep only the newest run for a PR; pushes/manual runs are grouped by branch ref.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   cancel-superseded-pr-runs:
     name: Cancel superseded Android PR runs
-    if: github.event_name == 'pull_request'
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/fix/shield-live-intelligence-sync' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -23,7 +23,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPOSITORY: ${{ github.repository }}
-          PR_BRANCH: ${{ github.head_ref }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
           CURRENT_RUN_ID: ${{ github.run_id }}
         shell: bash
         run: |
@@ -94,7 +94,7 @@ jobs:
           grep -F 'gradle-9.1.0-bin.zip' gradle/wrapper/gradle-wrapper.properties
           ./gradlew --no-daemon help
       - name: Set up Rust and cargo-ndk for YARA-X
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         shell: bash
         run: |
           set -euo pipefail
@@ -164,7 +164,7 @@ jobs:
       - name: Verify v1.10.6 scan metadata boundaries, offline WorkManager and SAF integrity requirements
         run: python3 scripts/check_android_release_readiness.py
       - name: Generate CycloneDX dependency SBOM (retry transient repository failures)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
           set -e
           attempt=1
@@ -180,7 +180,7 @@ jobs:
           test -s build/reports/cyclonedx/bom.json
           python3 scripts/render_third_party_notices.py --input build/reports/cyclonedx/bom.json --output build/generated-third-party-notices.md
       - name: Capture dependency graph for licence review
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
           mkdir -p build
           ./gradlew --no-daemon :app:dependencies --configuration offlineReleaseRuntimeClasspath > build/offline-release-dependency-tree.txt
@@ -188,14 +188,14 @@ jobs:
       # The Paparazzi recorder commits the V17 tab/theme goldens before this main-branch run.
       # Keep verification on a later push so CI checks the committed images, not a pre-record checkout.
       - name: PR unit tests and essential compilation
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
           ./gradlew --no-daemon --max-workers=2 --no-parallel \
             testOfflineDebugUnitTest testFeedDebugUnitTest \
             compileOfflineDebugKotlin compileFeedDebugKotlin \
             compileOfflineDebugAndroidTestKotlin compileFeedDebugAndroidTestKotlin
       - name: Unit tests and Paparazzi snapshot verification
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         # Verify the refreshed Scan & Lab goldens and compile Room retry instrumentation tests.
         # Keep this validation restartable independently from release/publish workflows.
         run: |
@@ -237,7 +237,7 @@ jobs:
               print("No JUnit failure XML found in the expected Gradle test-result directories.")
           PY
       - name: Upload updated Paparazzi renderings for baseline refresh
-        if: failure() && github.event_name != 'pull_request' && hashFiles('app/build/paparazzi/failures/*.png') != ''
+        if: failure() && github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync' && hashFiles('app/build/paparazzi/failures/*.png') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SafeMobile-Paparazzi-Failure-Renderings-${{ github.run_id }}
@@ -245,10 +245,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Android debug lint for PRs (offline + feed)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/fix/shield-live-intelligence-sync'
         run: ./gradlew --no-daemon --max-workers=2 --no-parallel lintOfflineDebug lintFeedDebug
       - name: Android lint
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: ./gradlew --no-daemon lintOfflineDebug lintFeedDebug lintVitalOfflineRelease lintVitalFeedRelease
       - name: Print Android lint error locations when lint fails
         if: failure()
@@ -286,7 +286,7 @@ jobs:
           print("Database signing public key: configured (32-byte Ed25519 key).")
           PY
       - name: Build offline and optional feed variants
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -296,7 +296,7 @@ jobs:
           SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64: ${{ secrets.DB_SIGNING_PUBLIC_KEY }}
         run: ./gradlew --no-daemon assembleOfflineDebug bundleOfflineDebug assembleOfflineRelease assembleFeedRelease bundleOfflineRelease bundleFeedRelease
       - name: Verify ARM YARA-X JNI in Debug and Release APK/AAB artifacts
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
           python3 scripts/check_yarax_packaging.py \
             --abis arm64-v8a,armeabi-v7a \
@@ -311,7 +311,7 @@ jobs:
       # exact artifacts across every emulator API/shard job. Release APK/AAB outputs
       # above have already been built with their production ARM ABI filters.
       - name: Build reusable x86_64 emulator instrumentation APKs
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         env:
           ORG_GRADLE_PROJECT_yaraxAndroidAbis: x86_64
         run: |
@@ -320,13 +320,13 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx2g -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8" \
             assembleOfflineDebug assembleOfflineDebugAndroidTest
       - name: Verify emulator Debug APK retains ARM and x86_64 YARA-X JNI libraries
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
           python3 scripts/check_yarax_packaging.py \
             --abis arm64-v8a,armeabi-v7a,x86_64 \
             --artifacts app/build/outputs/apk/offline/debug/app-offline-debug.apk
       - name: Capture the Cargo-resolved YARA-X lockfile for a reproducible follow-up
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
           set -euo pipefail
           lock="app/build/native/yarax_android/Cargo.lock"
@@ -335,7 +335,7 @@ jobs:
           cp "$lock" build/yarax-android-Cargo.lock
           sha256sum build/yarax-android-Cargo.lock > build/yarax-android-Cargo.lock.sha256
       - name: Verify 16 KB ELF and APK alignment (Offline + Feed)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: >-
           python3 scripts/check_16kb_alignment.py
           app/build/outputs/apk/offline/release/*.apk
@@ -343,10 +343,10 @@ jobs:
           app/build/outputs/bundle/offlineRelease/*.aab
           app/build/outputs/bundle/feedRelease/*.aab
       - name: Build and validate harmless siren fixture
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: bash scripts/test_siren.sh
       - name: Upload reusable emulator instrumentation inputs
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         if: success()
         uses: actions/upload-artifact@v4
         with:
@@ -358,10 +358,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Verify release artifact privacy boundary
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: python3 scripts/check_release_artifact_privacy.py
       - name: Verify configured release APK v2/v3 and AAB signatures
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           GITHUB_REF: ${{ github.ref }}
@@ -403,7 +403,7 @@ jobs:
           sha256sum app/build/outputs/apk/{offline,feed}/release/*.apk \
             app/build/outputs/bundle/{offline,feed}Release/*.aab > build/release-artifact-sha256.txt
       - name: Report release signing configuration
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -416,7 +416,7 @@ jobs:
             echo "Release signing: not configured; release outputs are unsigned and cannot be uploaded to Play."
           fi
       - name: Upload Android artifacts
-        if: success() && github.event_name != 'pull_request'
+        if: success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         uses: actions/upload-artifact@v4
         with:
           name: safe-mobile-android-artifacts-v${{ steps.app-version.outputs.version_name }}-code${{ steps.app-version.outputs.version_code }}-${{ github.sha }}
@@ -441,7 +441,7 @@ jobs:
   android-emulator-tests:
     name: Instrumented tests on API ${{ matrix.api-level }} (shard ${{ matrix.shard }}/2)
     needs: test-lint-build
-    if: github.event_name != 'pull_request'
+    if: ${{ github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:

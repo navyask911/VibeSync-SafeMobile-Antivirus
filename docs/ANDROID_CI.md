@@ -6,7 +6,7 @@ on every update.
 
 ## Pull requests
 
-Pull requests run:
+Pull requests and pushes to the active Shield-fix branch run:
 
 - The offline and optional-feed debug unit-test suites.
 - Kotlin compilation for both offline and feed debug app variants.
@@ -34,9 +34,9 @@ PR update.
 
 ## Concurrency
 
-Android CI uses one concurrency group per workflow and pull request number.
-Push and manual runs are grouped by branch ref. A newer run cancels an older
-queued or running run in the same group. On a pull request, a small
+Android CI uses one concurrency group per workflow and head branch ref. A
+pull-request event and a push event for the same branch share that group. A
+newer run cancels an older queued or running run in the same group. On a pull request, a small
 least-privilege cleanup job also cancels older queued/running Android CI runs
 for the same head branch, including runs created before the concurrency key
 was changed.
