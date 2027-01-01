@@ -52,7 +52,14 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'navyask911/VibeSync-SafeMobile-Antivirus' && (github.event_name == 'workflow_dispatch' || github.ref_type != 'branch' || github.ref_name != 'main' || contains(github.event.head_commit.message, '[release-v1.10.9]'))
+    if: >-
+      github.repository == 'navyask911/VibeSync-SafeMobile-Antivirus' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (github.event_name != 'workflow_dispatch' &&
+          (github.ref_type != 'branch' || github.ref_name != 'main' ||
+           contains(github.event.head_commit.message, '[release-v1.10.12]')))
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -61,13 +68,13 @@ jobs:
           fetch-depth: 0
 
       - name: Wait for same-commit Android CI, locale audit and Paparazzi gates
-        if: github.ref_type == 'branch' && (github.ref_name == 'release/v1.10.8-final' || (github.ref_name == 'main' && contains(github.event.head_commit.message, '[release-v1.10.9]')))
+        if: github.ref_type == 'branch' && (github.ref_name == 'release/v1.10.8-final' || (github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-v1.10.12]'))))
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          # For v1.10.9 on main, wait for all three required workflows on this exact SHA.
+          # Every v1.10.12 main dispatch/release waits for all three required workflows on this exact SHA.
           # The legacy v1.10.8 branch retains its Android CI matrix gate.
           if [[ "${GITHUB_REF_NAME:-}" == "main" ]]; then
             workflows=("Android CI" "Locale Resource Audit" "Record Paparazzi UI goldens")
@@ -100,6 +107,19 @@ jobs:
           done
           echo "SAFE STOP: Required same-commit validation did not complete successfully within the 340-minute gate." >&2
           exit 1
+
+      - name: Validate main Play release identity before signing/building
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version_name="$(sed -nE 's/^[[:space:]]*versionName = \"([^\"]+)\".*/\\1/p' app/build.gradle.kts | head -n 1)"
+          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\\1/p' app/build.gradle.kts | head -n 1)"
+          if [[ "$version_name" != "1.10.12" || "$version_code" != "20261215" ]]; then
+            echo "SAFE STOP: main release requires versionName 1.10.12 / versionCode 20261215; got $version_name / $version_code." >&2
+            exit 1
+          fi
+          echo "Main Play release identity verified: $version_name / $version_code."
 
       - name: Require production signing configuration
         shell: bash
@@ -423,8 +443,8 @@ jobs:
           version_name="${{ steps.verify-aab.outputs.version_name }}"
           version_code="${{ steps.verify-aab.outputs.version_code }}"
           if [[ "${GITHUB_REF_TYPE:-}" == "branch" && "${GITHUB_REF_NAME:-}" == "main" ]]; then
-            if [[ "$version_name" != "1.10.9" || "$version_code" != "20261163" ]]; then
-              echo "SAFE STOP: main release trigger expected v1.10.9 / 20261163, got $version_name / $version_code." >&2
+            if [[ "$version_name" != "1.10.12" || "$version_code" != "20261215" ]]; then
+              echo "SAFE STOP: main release trigger expected v1.10.12 / 20261215, got $version_name / $version_code." >&2
               exit 1
             fi
           fi
