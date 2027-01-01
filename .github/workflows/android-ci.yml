@@ -2,19 +2,19 @@ name: Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, "release/**", "feat/v1.8.0-brand-privacy-notifications", "fix/shield-live-intelligence-sync"]
+    branches: [main, "release/**", "feat/v1.8.0-brand-privacy-notifications"]
   pull_request:
     branches: [main, "feat/**", "phase/**", "feature/**", "fix/**"]
 permissions:
   contents: read
 concurrency:
-  # Keep only the newest run for a PR; pushes/manual runs are grouped by branch ref.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # Keep the newest run per branch and event; a branch push must not cancel its PR synchronize run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   cancel-superseded-pr-runs:
     name: Cancel superseded Android PR runs
-    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/fix/shield-live-intelligence-sync' }}
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -551,7 +551,14 @@ jobs:
   verify-instrumented-test-shards:
     name: Verify all API levels and instrumentation shards
     needs: [android-emulator-tests]
-    if: always() && needs.android-emulator-tests.result != 'skipped'
+    # PRs and the Shield feature branch intentionally skip emulator execution; do not run
+    # an artifact verifier for a matrix that was not scheduled. Keep verification strict
+    # for non-PR events where the instrumentation matrix is enabled.
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      github.ref != 'refs/heads/fix/shield-live-intelligence-sync' &&
+      needs.android-emulator-tests.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
