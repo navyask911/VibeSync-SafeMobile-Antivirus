@@ -2,6 +2,8 @@ package com.vibesync.antivirus.presentation
 
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceFreshnessPolicy
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStats
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncSnapshot
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus
 import com.vibesync.antivirus.data.repository.ThreatFeedSnapshot
 
 /** Display state of the optional remote feed; it never changes local scanning behavior. */
@@ -53,6 +55,10 @@ data class ThreatIntelligenceUiState(
     val feedSyncPending: Boolean = false,
     val statsSyncPending: Boolean = false,
     val statsSyncRunning: Boolean = false,
+    val statsSyncStatus: ThreatIntelligenceStatsSyncStatus = ThreatIntelligenceStatsSyncStatus.IDLE,
+    val statsSyncLastAttemptAt: Long? = null,
+    val statsSyncLastSuccessAt: Long? = null,
+    val statsSyncError: String? = null,
     val feedImportedCount: Int? = null,
     val feedSyncError: String? = null,
     val feedIsStale: Boolean = false
@@ -81,6 +87,15 @@ data class ThreatIntelligenceUiState(
         } ?: releaseStats,
         releaseStatsLoaded = true,
         isRefreshing = false
+    )
+
+    internal fun withStatsSyncSnapshot(
+        snapshot: ThreatIntelligenceStatsSyncSnapshot
+    ): ThreatIntelligenceUiState = copy(
+        statsSyncStatus = snapshot.status,
+        statsSyncLastAttemptAt = snapshot.lastAttemptAt,
+        statsSyncLastSuccessAt = snapshot.lastSuccessfulCheckAt,
+        statsSyncError = snapshot.errorMessage
     )
 
     internal fun withFeedSnapshot(

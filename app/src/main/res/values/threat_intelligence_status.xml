@@ -32,6 +32,13 @@
     <string name="threat_intelligence_feed_key_missing_note" translatable="false" tools:ignore="MissingTranslation">This build has no feed-manifest verification key, so remote feed synchronization is unavailable.</string>
     <string name="threat_intelligence_feed_enabled_note" translatable="false" tools:ignore="MissingTranslation">Remote synchronization is enabled by your explicit consent. WorkManager checks at a 24-hour interval whenever a network connection is available.</string>
     <string name="threat_intelligence_feed_never_synced" translatable="false" tools:ignore="MissingTranslation">Not synced yet</string>
+    <string name="threat_intelligence_feed_not_configured_last_sync" translatable="false" tools:ignore="MissingTranslation">Not applicable · no feed endpoint configured</string>
+    <string name="threat_intelligence_feed_consent_disabled_last_sync" translatable="false" tools:ignore="MissingTranslation">Not synced · explicit consent is off</string>
+    <string name="threat_intelligence_feed_key_missing_last_sync" translatable="false" tools:ignore="MissingTranslation">Not available · verification key missing</string>
+    <string name="threat_intelligence_stats_updated" translatable="false" tools:ignore="MissingTranslation">The upstream statistics check succeeded. Research dates remain publisher-controlled.</string>
+    <string name="threat_intelligence_stats_unchanged" translatable="false" tools:ignore="MissingTranslation">No upstream change (HTTP 304). The device check time was updated; the published research snapshot is unchanged.</string>
+    <string name="threat_intelligence_stats_retrying" translatable="false" tools:ignore="MissingTranslation">The upstream request failed temporarily. WorkManager will retry; the last verified research snapshot is retained.</string>
+    <string name="threat_intelligence_stats_failed" translatable="false" tools:ignore="MissingTranslation">The latest published statistics could not be verified. The last verified research snapshot is retained.</string>
     <string name="threat_intelligence_feed_not_used_offline" translatable="false" tools:ignore="MissingTranslation">Not used in this offline build</string>
     <string name="threat_intelligence_refresh_reloaded" translatable="false" tools:ignore="MissingTranslation">The saved snapshot was reloaded. A verified upstream refresh is queued when online; the configured feed is fetched only when separately enabled.</string>
     <string name="threat_intelligence_refresh_no_snapshot" translatable="false" tools:ignore="MissingTranslation">No verified upstream snapshot is cached yet. The first fetch is pending a network connection.</string>

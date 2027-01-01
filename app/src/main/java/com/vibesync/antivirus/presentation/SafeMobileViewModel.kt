@@ -20,6 +20,7 @@ import com.vibesync.antivirus.core.worker.ScanForegroundService
 import com.vibesync.antivirus.core.worker.ScanForegroundEvents
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStore
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsScheduler
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStore
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsWorker
 import com.vibesync.antivirus.core.worker.ThreatFeedSyncWorker
 import com.vibesync.antivirus.core.worker.ThreatFeedConfigStore
@@ -172,6 +173,7 @@ class SafeMobileViewModel(
         observeThreatFeedState(feedConfiguration)
         observeThreatIntelligenceStats()
         observeThreatIntelligenceWork()
+        observeThreatIntelligenceStatsSyncStatus()
         refreshThreatIntelligenceStats()
         observeScanSessionCounts()
         observeLatestCompletedScanAt()
@@ -326,6 +328,20 @@ class SafeMobileViewModel(
             store.observe().collect { stats ->
                 mutableState.update { current ->
                     current.copy(threatIntelligence = current.threatIntelligence.withReleaseStats(stats))
+                }
+            }
+        }
+    }
+
+    private fun observeThreatIntelligenceStatsSyncStatus() {
+        val context = appContext ?: return
+        val syncStore = ThreatIntelligenceStatsSyncStore(context)
+        viewModelScope.launch {
+            syncStore.observe().collect { snapshot ->
+                mutableState.update { current ->
+                    current.copy(
+                        threatIntelligence = current.threatIntelligence.withStatsSyncSnapshot(snapshot)
+                    )
                 }
             }
         }
