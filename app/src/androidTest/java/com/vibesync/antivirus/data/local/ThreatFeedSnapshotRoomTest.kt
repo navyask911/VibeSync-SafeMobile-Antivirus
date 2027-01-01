@@ -63,6 +63,8 @@ class ThreatFeedSnapshotRoomTest {
             sourceHost = "feed.example",
             lastAttemptAt = 200L,
             lastSuccessAt = 200L,
+            lastSyncEpochMs = 200L,
+            serverPublishedAt = "2026-12-22T09:30:00Z",
             status = "SUCCESS",
             lastImportedCount = 1
         )
@@ -73,5 +75,7 @@ class ThreatFeedSnapshotRoomTest {
         assertNotNull(afterSync.latestSyncState)
         assertEquals(1, afterSync.activeIndicatorCount)
         assertEquals(1, afterSync.latestSyncState?.lastImportedCount)
+        assertEquals(200L, afterSync.latestSyncState?.lastSyncEpochMs)
+        assertEquals("2026-12-22T09:30:00Z", afterSync.latestSyncState?.serverPublishedAt)
     }
 }

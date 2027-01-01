@@ -77,7 +77,11 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
         val response = client.newCall(request).execute()
         if (response.code == 304) {
             response.close()
-            if (store.updateSyncMetadata(System.currentTimeMillis())) return true
+            val checkedAt = System.currentTimeMillis()
+            if (store.updateSyncMetadata(checkedAt)) {
+                preferences.edit().putLong(KEY_LAST_SYNC_EPOCH_MS, checkedAt).apply()
+                return true
+            }
             // An ETag without a valid local snapshot cannot establish a successful sync.
             if (conditional) return fetchAndCache(store, null, conditional = false)
             throw IOException("GitHub returned 304 but no verified statistics snapshot is cached.")
@@ -103,8 +107,9 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
                 throw InvalidUpstreamStats()
             }
 
+            val checkedAt = System.currentTimeMillis()
             val enriched = JSONObject(String(assetBytes, Charsets.UTF_8))
-                .put("last_sync_epoch_ms", System.currentTimeMillis())
+                .put("last_sync_epoch_ms", checkedAt)
                 .put("published_at", publishedAt)
             // Retain a previously verified live download counter rather than replacing it
             // with the older static counter commonly bundled in a release asset.
@@ -118,9 +123,9 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
                 throw IOException("Verified statistics could not be committed to local storage.")
             }
             val newEtag = apiResponse.header("ETag")
-            val editor = preferences.edit()
+            val editor = preferences.edit().putLong(KEY_LAST_SYNC_EPOCH_MS, checkedAt)
             if (newEtag.isNullOrBlank()) editor.remove(KEY_ETAG) else editor.putString(KEY_ETAG, newEtag)
-            if (!editor.commit()) throw IOException("Could not persist the upstream ETag.")
+            editor.apply()
             return true
         }
     }
@@ -201,8 +206,9 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
     companion object {
         const val UNIQUE_PERIODIC_NAME = "safe_mobile_threat_intelligence_stats_periodic"
         const val UNIQUE_NOW_NAME = "safe_mobile_threat_intelligence_stats_manual"
-        private const val PREFS_NAME = "safe_mobile_threat_intelligence_sync"
+        internal const val PREFS_NAME = "safe_mobile_threat_intelligence_sync"
         private const val KEY_ETAG = "release_api_etag"
+        internal const val KEY_LAST_SYNC_EPOCH_MS = "last_sync_epoch_ms"
         private const val MAX_RELEASE_LIST_BYTES = 2 * 1024 * 1024
         private const val MAX_REDIRECTS = 3
         private const val REPOSITORY = "navyask911/safemobile-Antivirus-Trained-ML-Data-of-Android-malware"
@@ -231,7 +237,9 @@ object ThreatIntelligenceStatsScheduler {
             ExistingPeriodicWorkPolicy.UPDATE,
             periodic
         )
-        val lastSync = ThreatIntelligenceStore(app.filesDir).read()?.lastSyncEpochMs
+        val lastSync = app.getSharedPreferences(
+            ThreatIntelligenceStatsWorker.PREFS_NAME, Context.MODE_PRIVATE
+        ).getLong(ThreatIntelligenceStatsWorker.KEY_LAST_SYNC_EPOCH_MS, 0L).takeIf { it > 0L }
         if (lastSync == null || lastSync <= 0L || System.currentTimeMillis() - lastSync >= DAY_MS) {
             enqueueNow(app)
         }

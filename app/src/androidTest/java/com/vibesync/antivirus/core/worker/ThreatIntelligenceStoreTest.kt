@@ -44,6 +44,17 @@ class ThreatIntelligenceStoreTest {
         assertArrayEquals(bytes, File(root, "ml-research-candidates/stats.json").readBytes())
     }
 
+    @Test fun successfulFetchMetadataSurvivesRestartAndPreservesResearchDate() {
+        assertTrue(store.write(fixture(21)))
+        val checkedAt = 1_798_000_000_000L
+        assertTrue(store.updateSyncMetadata(checkedAt, "2026-12-22T09:30:00Z"))
+
+        val restored = ThreatIntelligenceStore(root).read()!!
+        assertEquals("2026-10-31T00:00:00Z", restored.lastUpdated)
+        assertEquals("2026-12-22T09:30:00Z", restored.publishedAt)
+        assertEquals(checkedAt, restored.lastSyncEpochMs)
+    }
+
     @Test fun observerReloadsWhenWorkerReplacesCache() = runBlocking {
         store.write(fixture(21))
         val ready = CompletableDeferred<Unit>()

@@ -405,6 +405,7 @@ class SafeMobileViewModel(
             }
             return
         }
+        ThreatIntelligenceStatsScheduler.ensureScheduled(context)
         ThreatIntelligenceStatsScheduler.enqueueNow(context)
         if (threatFeedDisplayConfiguration().mode == ThreatFeedRemoteMode.ENABLED) {
             repository.requestThreatFeedSync()
