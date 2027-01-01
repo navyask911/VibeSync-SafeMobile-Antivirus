@@ -16,7 +16,9 @@ internal data class ThreatIntelligenceStats(
     val totalBenignSamples: Long? = null,
     val modelVersion: String? = null,
     val downloadsLastUpdated: String? = null,
-    val downloadsSource: String? = null
+    val downloadsSource: String? = null,
+    val lastSyncEpochMs: Long? = null,
+    val publishedAt: String? = null
 ) {
     companion object {
         const val FILE_NAME = "stats.json"
@@ -69,6 +71,16 @@ internal data class ThreatIntelligenceStats(
             if (downloadsUpdated != null) {
                 require(downloadsSource == GITHUB_MODEL_DOWNLOAD_SOURCE)
             }
+            val publishedAt = (json.opt("published_at") as? String)?.also {
+                require(it.length in 1..64 && runCatching { OffsetDateTime.parse(it) }.isSuccess)
+            }
+            val lastSyncEpochMs = if (!json.has("last_sync_epoch_ms") || json.isNull("last_sync_epoch_ms")) {
+                null
+            } else {
+                val number = json.get("last_sync_epoch_ms") as? Number
+                    ?: error("Local sync time is not numeric")
+                number.toString().toBigDecimal().longValueExact().also { require(it > 0L) }
+            }
             ThreatIntelligenceStats(
                 totalMalwareSamples = samples,
                 accuracyFraction = fraction,
@@ -77,7 +89,9 @@ internal data class ThreatIntelligenceStats(
                 totalBenignSamples = optionalCount("total_benign_samples"),
                 modelVersion = modelVersion,
                 downloadsLastUpdated = downloadsUpdated,
-                downloadsSource = downloadsSource
+                downloadsSource = downloadsSource,
+                lastSyncEpochMs = lastSyncEpochMs,
+                publishedAt = publishedAt
             )
         }.getOrNull()
     }

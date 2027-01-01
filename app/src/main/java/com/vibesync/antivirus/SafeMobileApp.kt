@@ -26,6 +26,7 @@ import com.vibesync.antivirus.core.worker.HashDatabaseSyncScheduler
 import com.vibesync.antivirus.core.worker.DeepScanScheduler
 import com.vibesync.antivirus.core.worker.LocalDefinitionLoader
 import com.vibesync.antivirus.core.worker.ThreatFeedSyncScheduler
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsScheduler
 import com.vibesync.antivirus.data.local.ThreatDatabase
 import com.vibesync.antivirus.data.repository.ThreatIntelligenceRepository
 import com.vibesync.antivirus.data.repository.ThreatRepository
@@ -100,7 +101,8 @@ class SafeMobileApp : Application() {
                 ThreatDatabase.MIGRATION_5_6, ThreatDatabase.MIGRATION_6_7,
                 ThreatDatabase.MIGRATION_7_8, ThreatDatabase.MIGRATION_8_9,
                 ThreatDatabase.MIGRATION_9_10, ThreatDatabase.MIGRATION_10_11,
-                ThreatDatabase.MIGRATION_11_12, ThreatDatabase.MIGRATION_12_13
+                ThreatDatabase.MIGRATION_11_12, ThreatDatabase.MIGRATION_12_13,
+                ThreatDatabase.MIGRATION_13_14
             )
             .build()
         hashDatabaseManager = HashDatabaseManager(this, database)
@@ -151,6 +153,7 @@ class SafeMobileApp : Application() {
 
     fun scheduleMaintenanceSweep() {
         DevicePostureMonitor.ensureScheduled(this)
+        ThreatIntelligenceStatsScheduler.ensureScheduled(this)
         // The 7-day updater uses network only to stage untrusted research candidates.
         // Restore only the locally encrypted, device-bound Pro refresh preference.
         // KeyStore is opened on IO; failure safely keeps the free seven-day cadence.

@@ -18,7 +18,9 @@ class SignedFeedManifestVerifierTest {
     private fun signedHeaders(version: Long = 7L, payload: ByteArray = body): Pair<String, String> {
         val digest = MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
         val manifest = JSONObject().put("schema_version", 1).put("version", version)
-            .put("source_key", sourceKey).put("sha256", digest).toString().toByteArray(Charsets.UTF_8)
+            .put("source_key", sourceKey).put("sha256", digest)
+            .put("published_at", "2026-12-22T09:30:00Z")
+            .toString().toByteArray(Charsets.UTF_8)
         val signer = Ed25519Signer().apply { init(true, privateKey) }
         signer.update(manifest, 0, manifest.size)
         return Base64.getEncoder().encodeToString(manifest) to Base64.getEncoder().encodeToString(signer.generateSignature())
@@ -31,6 +33,7 @@ class SignedFeedManifestVerifierTest {
         val hash = MessageDigest.getInstance("SHA-256").digest(body).joinToString("") { "%02x".format(it) }
         SignedFeedManifestVerifier.validatePayload(manifest, hash)
         assertEquals(7L, manifest.version)
+        assertEquals("2026-12-22T09:30:00Z", manifest.publishedAt)
     }
 
     @Test fun tamperedManifestIsRejected() {

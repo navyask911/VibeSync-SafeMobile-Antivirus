@@ -4,6 +4,7 @@ import android.os.FileObserver
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -33,7 +34,7 @@ internal class ThreatIntelligenceStore(filesDir: File) {
         null
     } }
 
-    /** The downloaded JSON is saved verbatim only after all four fields validate. */
+    /** Save a verified statistics snapshot and its optional provenance metadata atomically. */
     fun write(bytes: ByteArray): Boolean {
         if (ThreatIntelligenceStats.parse(bytes) == null) return false
         return synchronized(CACHE_LOCK) {
@@ -47,6 +48,22 @@ internal class ThreatIntelligenceStore(filesDir: File) {
             throw error
         }
         true
+        }
+    }
+
+    /** Advance local fetch metadata after a verified HTTP 304 without changing publisher data. */
+    fun updateSyncMetadata(lastSyncEpochMs: Long, publishedAt: String? = null): Boolean {
+        if (lastSyncEpochMs <= 0L) return false
+        return synchronized(CACHE_LOCK) {
+            val existing = runCatching { file.openRead().use { it.readBytes() } }.getOrNull()
+                ?: return@synchronized false
+            val json = runCatching { JSONObject(String(existing, Charsets.UTF_8)) }.getOrNull()
+                ?: return@synchronized false
+            json.put("last_sync_epoch_ms", lastSyncEpochMs)
+            if (!publishedAt.isNullOrBlank()) json.put("published_at", publishedAt)
+            val updated = json.toString().toByteArray(Charsets.UTF_8)
+            if (ThreatIntelligenceStats.parse(updated) == null) return@synchronized false
+            write(updated)
         }
     }
 

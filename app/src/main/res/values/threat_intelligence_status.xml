@@ -16,15 +16,24 @@
     <string name="threat_intelligence_feed_not_configured_status" translatable="false" tools:ignore="MissingTranslation">NOT CONFIGURED</string>
     <string name="threat_intelligence_feed_consent_disabled_status" translatable="false" tools:ignore="MissingTranslation">CONFIGURED · SYNC DISABLED</string>
     <string name="threat_intelligence_feed_key_missing_status" translatable="false" tools:ignore="MissingTranslation">SYNC UNAVAILABLE · VERIFICATION KEY MISSING</string>
-    <string name="threat_intelligence_feed_awaiting_status" translatable="false" tools:ignore="MissingTranslation">AWAITING FIRST SYNC</string>
+    <string name="threat_intelligence_feed_awaiting_status" translatable="false" tools:ignore="MissingTranslation">NOT SYNCED YET</string>
+    <string name="threat_intelligence_feed_pending_status" translatable="false" tools:ignore="MissingTranslation">PENDING · WAITING FOR NETWORK</string>
+    <string name="threat_intelligence_feed_pending_note" translatable="false" tools:ignore="MissingTranslation">The configured feed sync is queued and will run when an internet connection is available. Existing local indicators remain available.</string>
+    <string name="threat_intelligence_feed_published_at" translatable="false" tools:ignore="MissingTranslation">Feed published</string>
+    <string name="threat_intelligence_last_intelligence_update" translatable="false" tools:ignore="MissingTranslation">Last Intelligence Update</string>
+    <string name="threat_intelligence_last_checked" translatable="false" tools:ignore="MissingTranslation">Last checked on this device</string>
+    <string name="threat_intelligence_published_not_provided" translatable="false" tools:ignore="MissingTranslation">Not provided by publisher</string>
+    <string name="threat_intelligence_sync_not_synced" translatable="false" tools:ignore="MissingTranslation">Not synced yet</string>
+    <string name="threat_intelligence_sync_pending" translatable="false" tools:ignore="MissingTranslation">Update pending · waiting for a network connection</string>
+    <string name="threat_intelligence_sync_running" translatable="false" tools:ignore="MissingTranslation">Refreshing upstream intelligence…</string>
     <string name="threat_intelligence_feed_offline_note" translatable="false" tools:ignore="MissingTranslation">This offline build uses local indicators only and does not perform remote feed synchronization.</string>
     <string name="threat_intelligence_feed_not_configured_note" translatable="false" tools:ignore="MissingTranslation">No feed endpoint is configured. Local scanning and stored indicators continue to work offline.</string>
     <string name="threat_intelligence_feed_consent_disabled_note" translatable="false" tools:ignore="MissingTranslation">A feed endpoint is saved, but remote synchronization is off until you explicitly enable it.</string>
     <string name="threat_intelligence_feed_key_missing_note" translatable="false" tools:ignore="MissingTranslation">This build has no feed-manifest verification key, so remote feed synchronization is unavailable.</string>
-    <string name="threat_intelligence_feed_enabled_note" translatable="false" tools:ignore="MissingTranslation">Remote synchronization is enabled. It runs only when the configured network and charging requirements are met.</string>
-    <string name="threat_intelligence_feed_never_synced" translatable="false" tools:ignore="MissingTranslation">Never recorded</string>
+    <string name="threat_intelligence_feed_enabled_note" translatable="false" tools:ignore="MissingTranslation">Remote synchronization is enabled by your explicit consent. WorkManager checks at a 24-hour interval whenever a network connection is available.</string>
+    <string name="threat_intelligence_feed_never_synced" translatable="false" tools:ignore="MissingTranslation">Not synced yet</string>
     <string name="threat_intelligence_feed_not_used_offline" translatable="false" tools:ignore="MissingTranslation">Not used in this offline build</string>
-    <string name="threat_intelligence_refresh_reloaded" translatable="false" tools:ignore="MissingTranslation">Local indicators and the verified statistics cache were reloaded. No network request was made.</string>
-    <string name="threat_intelligence_refresh_no_snapshot" translatable="false" tools:ignore="MissingTranslation">Local indicators were reloaded; no verified upstream statistics are cached. No network request was made.</string>
-    <string name="threat_intelligence_refresh_failed" translatable="false" tools:ignore="MissingTranslation">The local refresh failed. Previously displayed values were retained.</string>
+    <string name="threat_intelligence_refresh_reloaded" translatable="false" tools:ignore="MissingTranslation">The saved snapshot was reloaded. A verified upstream refresh is queued when online; the configured feed is fetched only when separately enabled.</string>
+    <string name="threat_intelligence_refresh_no_snapshot" translatable="false" tools:ignore="MissingTranslation">No verified upstream snapshot is cached yet. The first fetch is pending a network connection.</string>
+    <string name="threat_intelligence_refresh_failed" translatable="false" tools:ignore="MissingTranslation">Online refresh could not be queued. Previously verified local data remains available.</string>
 </resources>

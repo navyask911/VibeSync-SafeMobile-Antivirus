@@ -60,6 +60,18 @@ class ThreatIntelligenceStatsTest {
         ))
     }
 
+    @Test fun acceptsPublisherAndLocalSyncMetadataWithoutChangingResearchTimestamp() {
+        val json = fixture()
+            .put("published_at", "2026-12-22T09:30:00Z")
+            .put("last_sync_epoch_ms", 1_798_000_000_000L)
+        val stats = parse(json)!!
+        assertEquals("2026-10-31T00:30:00+05:30", stats.lastUpdated)
+        assertEquals("2026-12-22T09:30:00Z", stats.publishedAt)
+        assertEquals(1_798_000_000_000L, stats.lastSyncEpochMs)
+        assertNull(parse(fixture().put("published_at", "2026-12-22T09:30:00")))
+        assertNull(parse(fixture().put("last_sync_epoch_ms", -1)))
+    }
+
     @Test fun acceptsVerifiedDownloadRefreshMetadataWithoutChangingResearchTimestamp() {
         val json = fixture()
             .put("total_benign_samples", 9_476)

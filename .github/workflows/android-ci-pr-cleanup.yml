@@ -1,0 +1,46 @@
+name: Android CI PR Run Cleanup
+
+on:
+  push:
+    branches: ["fix/shield-live-intelligence-sync"]
+  pull_request:
+    branches: [main, "fix/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Keep push and PR cleanup events independent so neither waits behind the other.
+  group: android-ci-pr-cleanup-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  cancel-superseded-android-ci:
+    name: Cancel superseded Android CI runs
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel only older Android CI heads for this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          CURRENT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_ids="$(gh api --paginate "repos/${GH_REPOSITORY}/actions/workflows/android-ci.yml/runs?branch=${PR_BRANCH}&per_page=100" \
+            --jq '.workflow_runs[]
+              | select((.status == "queued" or .status == "pending" or .status == "in_progress")
+                and .head_sha != env.CURRENT_HEAD_SHA)
+              | .id' || true)"
+          if [[ -n "${run_ids}" ]]; then
+            while IFS= read -r run_id; do
+              [[ -n "${run_id}" ]] || continue
+              gh api --method POST "repos/${GH_REPOSITORY}/actions/runs/${run_id}/cancel"
+              echo "Canceled superseded Android CI run ${run_id}."
+            done <<< "${run_ids}"
+          else
+            echo "No older Android CI run found for ${PR_BRANCH} at head ${CURRENT_HEAD_SHA}."
+          fi

@@ -16,5 +16,7 @@ data class ThreatFeedSyncStateEntity(
     @ColumnInfo(name = "etag") val etag: String? = null,
     @ColumnInfo(name = "last_modified") val lastModified: String? = null,
     @ColumnInfo(name = "feed_version", defaultValue = "0") val feedVersion: Long = 0L,
-    @ColumnInfo(name = "feed_manifest_sha256") val feedManifestSha256: String? = null
+    @ColumnInfo(name = "feed_manifest_sha256") val feedManifestSha256: String? = null,
+    @ColumnInfo(name = "last_sync_epoch_ms") val lastSyncEpochMs: Long? = null,
+    @ColumnInfo(name = "server_published_at") val serverPublishedAt: String? = null
 )

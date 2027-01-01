@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
  entities = [ThreatSignature::class, ScanAudit::class, WhiteListEntry::class, MalwareHashEntity::class, ThreatFeedSyncStateEntity::class, ThreatFeedStagingEntity::class, SecurityIncidentEntity::class, QuarantineVaultEntity::class, ScanSessionEntity::class, AppScanCache::class, ScanSessionState::class, ScanSessionItemEntity::class],
- version = 13, exportSchema = false
+ version = 14, exportSchema = false
 )
 abstract class ThreatDatabase : RoomDatabase() {
  abstract fun threatDao(): ThreatDao
@@ -125,6 +125,14 @@ abstract class ThreatDatabase : RoomDatabase() {
     database.execSQL("ALTER TABLE scan_session_state ADD COLUMN enumerated_items INTEGER NOT NULL DEFAULT 0")
     database.execSQL("ALTER TABLE scan_session_state ADD COLUMN eligible_items INTEGER NOT NULL DEFAULT 0")
     database.execSQL("ALTER TABLE scan_session_state ADD COLUMN excluded_items INTEGER NOT NULL DEFAULT 0")
+   }
+  }
+  /** Store exact configured-feed sync epoch and its signed publisher publication time. */
+  val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+   override fun migrate(database: SupportSQLiteDatabase) {
+    database.execSQL("ALTER TABLE threat_feed_sync_state ADD COLUMN last_sync_epoch_ms INTEGER")
+    database.execSQL("UPDATE threat_feed_sync_state SET last_sync_epoch_ms = last_success_at WHERE last_success_at IS NOT NULL")
+    database.execSQL("ALTER TABLE threat_feed_sync_state ADD COLUMN server_published_at TEXT")
    }
   }
  }

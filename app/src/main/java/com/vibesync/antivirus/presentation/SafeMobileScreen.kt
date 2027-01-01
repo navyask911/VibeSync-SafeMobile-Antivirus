@@ -942,7 +942,7 @@ import kotlinx.coroutines.launch
           onOpenPrivacy = { navigateToDestination("privacy") },
           onOpenSettings = { navigateToDestination("settings") },
           threatIntelligenceState = state.threatIntelligence,
-          onRefreshThreatIntelligence = vm::refreshThreatIntelligenceStats
+          onRefreshThreatIntelligence = vm::requestThreatIntelligenceRefresh
          )
          "privacy" -> PrivacyDashboardScreen()
          "about" -> AboutUsScreen(

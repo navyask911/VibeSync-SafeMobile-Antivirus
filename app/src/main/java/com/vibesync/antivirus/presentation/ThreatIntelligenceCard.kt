@@ -94,9 +94,21 @@ internal fun ThreatIntelligenceCardContent(
             val release = state.releaseStats
             if (release == null) {
                 Text(
-                    if (state.releaseStatsLoaded) stringResource(R.string.threat_intelligence_unavailable)
-                    else stringResource(R.string.threat_intelligence_updating),
+                    when {
+                        state.statsSyncPending -> stringResource(R.string.threat_intelligence_sync_pending)
+                        state.statsSyncRunning -> stringResource(R.string.threat_intelligence_sync_running)
+                        state.releaseStatsLoaded -> stringResource(R.string.threat_intelligence_unavailable)
+                        else -> stringResource(R.string.threat_intelligence_updating)
+                    },
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
+                )
+                IntelligenceTextRow(
+                    stringResource(R.string.threat_intelligence_last_intelligence_update),
+                    stringResource(R.string.threat_intelligence_sync_not_synced)
+                )
+                IntelligenceTextRow(
+                    stringResource(R.string.threat_intelligence_last_checked),
+                    stringResource(R.string.threat_intelligence_sync_not_synced)
                 )
             } else {
                 IntelligenceMetric(
@@ -122,6 +134,23 @@ internal fun ThreatIntelligenceCardContent(
                     formatResearchTimestamp(release.lastUpdated, locale, zone),
                     Icons.Outlined.Update
                 )
+                IntelligenceTextRow(
+                    stringResource(R.string.threat_intelligence_last_intelligence_update),
+                    release.publishedAt?.let { formatResearchTimestamp(it, locale, zone) }
+                        ?: stringResource(R.string.threat_intelligence_published_not_provided)
+                )
+                IntelligenceTextRow(
+                    stringResource(R.string.threat_intelligence_last_checked),
+                    release.lastSyncEpochMs?.let { formatFeedTimestamp(it, locale, zone) }
+                        ?: stringResource(R.string.threat_intelligence_sync_not_synced)
+                )
+                if (state.statsSyncPending) {
+                    Text(stringResource(R.string.threat_intelligence_sync_pending),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                } else if (state.statsSyncRunning) {
+                    Text(stringResource(R.string.threat_intelligence_sync_running),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
                 if (release.downloadsLastUpdated != null) {
                     IntelligenceTextRow(
                         stringResource(R.string.threat_intelligence_downloads_checked),
@@ -162,10 +191,17 @@ internal fun ThreatIntelligenceCardContent(
                 IntelligenceTextRow(stringResource(R.string.threat_intelligence_configured_feed_status), status)
                 val lastSuccess = when (state.feedRemoteMode) {
                     ThreatFeedRemoteMode.OFFLINE_BUILD -> stringResource(R.string.threat_intelligence_feed_not_used_offline)
-                    else -> state.feedLastSuccessAt?.let { formatFeedTimestamp(it, locale, zone) }
-                        ?: stringResource(R.string.threat_intelligence_feed_never_synced)
+                    else -> (state.feedLastSyncEpochMs ?: state.feedLastSuccessAt)?.let {
+                        formatFeedTimestamp(it, locale, zone)
+                    } ?: stringResource(R.string.threat_intelligence_feed_never_synced)
                 }
                 IntelligenceTextRow(stringResource(R.string.threat_intelligence_last_successful_sync), lastSuccess)
+                state.feedServerPublishedAt?.let {
+                    IntelligenceTextRow(
+                        stringResource(R.string.threat_intelligence_feed_published_at),
+                        formatResearchTimestamp(it, locale, zone)
+                    )
+                }
                 state.feedLastAttemptAt?.let {
                     IntelligenceTextRow(stringResource(R.string.threat_intelligence_last_sync_attempt),
                         formatFeedTimestamp(it, locale, zone))
@@ -174,8 +210,15 @@ internal fun ThreatIntelligenceCardContent(
                     IntelligenceTextRow(stringResource(R.string.threat_intelligence_indicators_imported),
                         integers.format(it.toLong()))
                 }
-                Text(feedModeNote(state.feedRemoteMode), style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant)
+                Text(
+                    if (state.feedSyncPending && state.feedRemoteMode == ThreatFeedRemoteMode.ENABLED) {
+                        stringResource(R.string.threat_intelligence_feed_pending_note)
+                    } else {
+                        feedModeNote(state.feedRemoteMode)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
                 state.feedSyncError?.takeIf {
                     it.isNotBlank() && state.feedRemoteMode == ThreatFeedRemoteMode.ENABLED &&
                         (state.feedSyncStatus == "FAILED" || state.feedSyncStatus == "RETRY")
@@ -192,10 +235,11 @@ internal fun ThreatIntelligenceCardContent(
             if (showRefreshAction) {
                 TextButton(
                     onClick = onRefresh,
-                    enabled = !state.isRefreshing,
+                    enabled = !state.isRefreshing && !state.statsSyncPending && !state.statsSyncRunning,
                     modifier = Modifier.align(Alignment.Start).testTag("threat-intelligence.refresh")
                 ) {
-                    Text(if (state.isRefreshing) stringResource(R.string.threat_intelligence_refreshing_button)
+                    Text(if (state.isRefreshing || state.statsSyncPending || state.statsSyncRunning)
+                        stringResource(R.string.threat_intelligence_refreshing_button)
                         else stringResource(R.string.threat_intelligence_refresh_button))
                 }
                 when (state.refreshFeedback) {
@@ -237,7 +281,8 @@ private fun feedStatusLabel(state: ThreatIntelligenceUiState, locale: Locale): S
         ThreatFeedRemoteMode.CONSENT_DISABLED -> stringResource(R.string.threat_intelligence_feed_consent_disabled_status)
         ThreatFeedRemoteMode.VERIFICATION_KEY_UNAVAILABLE -> stringResource(R.string.threat_intelligence_feed_key_missing_status)
         ThreatFeedRemoteMode.ENABLED -> state.feedSyncStatus?.replace('_', ' ')?.uppercase(locale)
-            ?: stringResource(R.string.threat_intelligence_feed_awaiting_status)
+            ?: if (state.feedSyncPending) stringResource(R.string.threat_intelligence_feed_pending_status)
+            else stringResource(R.string.threat_intelligence_feed_awaiting_status)
     }
     return status
 }

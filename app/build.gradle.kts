@@ -755,7 +755,7 @@ dependencies {
  implementation("androidx.security:security-crypto:1.1.0")
  // LiteRT 1.4.2 preserves the org.tensorflow.lite Interpreter API with 16 KB-compatible JNI.
  implementation("com.google.ai.edge.litert:litert:1.4.2")
- // Apache-2.0 OkHttp is confined to the opt-in weekly model download worker.
+ // Apache-2.0 OkHttp is used by the opt-in model updater and stats-only Shield refresh worker.
  implementation("com.squareup.okhttp3:okhttp:4.12.0")
  // BSD-3-Clause: structured read-only DEX parsing of 215 research features.
  implementation("org.smali:dexlib2:2.5.2")
