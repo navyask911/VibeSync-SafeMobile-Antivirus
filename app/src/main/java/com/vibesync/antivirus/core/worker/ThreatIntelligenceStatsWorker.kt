@@ -47,19 +47,36 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
                     .getBoolean(SafeMobileApp.PRIVACY_ACKNOWLEDGED, false)) {
                 return@withContext Result.success()
             }
-            val refreshed = fetchAndCache(
+            val syncState = ThreatIntelligenceStatsSyncStore(app)
+            syncState.markRunning()
+            val outcome = fetchAndCache(
                 ThreatIntelligenceStore(app.filesDir),
                 preferences.getString(KEY_ETAG, null),
                 conditional = true
             )
-            if (refreshed) Result.success() else Result.retry()
+            syncState.markSuccess(outcome)
+            Result.success()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            runCatching {
+                ThreatIntelligenceStatsSyncStore(app).markRetry(
+                    "The refresh was interrupted; the last verified research snapshot was retained."
+                )
+            }
             throw cancelled
         } catch (_: IOException) {
+            ThreatIntelligenceStatsSyncStore(app).markRetry(
+                "The upstream request failed temporarily. WorkManager will retry; the last verified snapshot was retained."
+            )
             Result.retry()
         } catch (_: InvalidUpstreamStats) {
+            ThreatIntelligenceStatsSyncStore(app).markFailure(
+                "The latest eligible release did not contain a valid, verifiable stats.json asset. The last verified snapshot was retained."
+            )
             Result.failure()
         } catch (_: Exception) {
+            ThreatIntelligenceStatsSyncStore(app).markFailure(
+                "The research statistics refresh failed. The last verified snapshot was retained."
+            )
             Result.failure()
         } finally {
             client.dispatcher.executorService.shutdown()
@@ -67,7 +84,7 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
         }
     }
 
-    private fun fetchAndCache(store: ThreatIntelligenceStore, etag: String?, conditional: Boolean): Boolean {
+    private fun fetchAndCache(store: ThreatIntelligenceStore, etag: String?, conditional: Boolean): ThreatIntelligenceStatsSyncStatus {
         val request = Request.Builder().url(RELEASES_URL)
             .header("User-Agent", "SafeMobile-Threat-Intelligence")
             .header("Accept", "application/vnd.github+json")
@@ -79,7 +96,7 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
             val checkedAt = System.currentTimeMillis()
             if (store.updateSyncMetadata(checkedAt)) {
                 preferences.edit().putLong(KEY_LAST_SYNC_EPOCH_MS, checkedAt).apply()
-                return true
+                return ThreatIntelligenceStatsSyncStatus.UNCHANGED
             }
             // An ETag without a valid local snapshot cannot establish a successful sync.
             if (conditional) return fetchAndCache(store, null, conditional = false)
@@ -125,7 +142,7 @@ class ThreatIntelligenceStatsWorker(context: Context, params: WorkerParameters) 
             val editor = preferences.edit().putLong(KEY_LAST_SYNC_EPOCH_MS, checkedAt)
             if (newEtag.isNullOrBlank()) editor.remove(KEY_ETAG) else editor.putString(KEY_ETAG, newEtag)
             editor.apply()
-            return true
+            return ThreatIntelligenceStatsSyncStatus.UPDATED
         }
     }
 

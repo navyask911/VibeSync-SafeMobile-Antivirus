@@ -191,7 +191,13 @@ internal fun ThreatIntelligenceCardContent(
                 IntelligenceTextRow(stringResource(R.string.threat_intelligence_configured_feed_status), status)
                 val lastSuccess = when (state.feedRemoteMode) {
                     ThreatFeedRemoteMode.OFFLINE_BUILD -> stringResource(R.string.threat_intelligence_feed_not_used_offline)
-                    else -> (state.feedLastSyncEpochMs ?: state.feedLastSuccessAt)?.let {
+                    ThreatFeedRemoteMode.NOT_CONFIGURED ->
+                        stringResource(R.string.threat_intelligence_feed_not_configured_last_sync)
+                    ThreatFeedRemoteMode.CONSENT_DISABLED ->
+                        stringResource(R.string.threat_intelligence_feed_consent_disabled_last_sync)
+                    ThreatFeedRemoteMode.VERIFICATION_KEY_UNAVAILABLE ->
+                        stringResource(R.string.threat_intelligence_feed_key_missing_last_sync)
+                    ThreatFeedRemoteMode.ENABLED -> (state.feedLastSyncEpochMs ?: state.feedLastSuccessAt)?.let {
                         formatFeedTimestamp(it, locale, zone)
                     } ?: stringResource(R.string.threat_intelligence_feed_never_synced)
                 }
@@ -253,6 +259,33 @@ internal fun ThreatIntelligenceCardContent(
                     ThreatIntelligenceRefreshFeedback.FAILED -> Text(
                         stringResource(R.string.threat_intelligence_refresh_failed),
                         style = MaterialTheme.typography.bodySmall, color = colors.error)
+                }
+                when (state.statsSyncStatus) {
+                    com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.IDLE -> Unit
+                    com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.RUNNING ->
+                        if (!state.statsSyncRunning) Text(
+                            stringResource(R.string.threat_intelligence_sync_running),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.UPDATED -> Text(
+                        stringResource(R.string.threat_intelligence_stats_updated),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.UNCHANGED -> Text(
+                        stringResource(R.string.threat_intelligence_stats_unchanged),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.RETRYING,
+                    com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.FAILED -> {
+                        Text(
+                            if (state.statsSyncStatus ==
+                                com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.RETRYING) {
+                                stringResource(R.string.threat_intelligence_stats_retrying)
+                            } else {
+                                stringResource(R.string.threat_intelligence_stats_failed)
+                            },
+                            style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        state.statsSyncError?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
                 }
             }
 

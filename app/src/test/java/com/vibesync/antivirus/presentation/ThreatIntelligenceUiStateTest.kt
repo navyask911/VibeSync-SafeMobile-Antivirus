@@ -1,6 +1,8 @@
 package com.vibesync.antivirus.presentation
 
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStats
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncSnapshot
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus
 import com.vibesync.antivirus.data.local.ThreatFeedSyncStateEntity
 import com.vibesync.antivirus.data.repository.ThreatFeedSnapshot
 import org.junit.Assert.assertEquals
@@ -225,5 +227,54 @@ class ThreatIntelligenceUiStateTest {
         assertNull(state.feedLastSuccessAt)
         assertNull(state.feedSyncStatus)
         assertFalse(state.feedIsStale)
+    }
+
+    @Test
+    fun statsNotModifiedAdvancesDeviceCheckButKeepsPublisherResearchDates() {
+        val original = ThreatIntelligenceStats(
+            totalMalwareSamples = 5_574L,
+            accuracyFraction = 0.9745,
+            totalDownloads = 2_515L,
+            lastUpdated = "2026-11-04T13:28:23Z",
+            modelVersion = "v1.0.1-model",
+            publishedAt = "2026-10-29T10:08:37Z",
+            lastSyncEpochMs = now - 60_000L
+        )
+        val updatedCheck = now
+        val state = ThreatIntelligenceUiState()
+            .withReleaseStats(original, now)
+            .withStatsSyncSnapshot(
+                ThreatIntelligenceStatsSyncSnapshot(
+                    status = ThreatIntelligenceStatsSyncStatus.UNCHANGED,
+                    lastAttemptAt = updatedCheck,
+                    lastSuccessfulCheckAt = updatedCheck
+                )
+            )
+
+        assertEquals("2026-11-04T13:28:23Z", state.releaseStats?.lastUpdated)
+        assertEquals("2026-10-29T10:08:37Z", state.releaseStats?.publishedAt)
+        assertEquals(updatedCheck, state.statsSyncLastSuccessAt)
+        assertEquals(ThreatIntelligenceStatsSyncStatus.UNCHANGED, state.statsSyncStatus)
+        assertTrue(state.releaseStats?.isStale == true)
+    }
+
+    @Test
+    fun statsRefreshFailureDoesNotImplyConfiguredFeedSyncOrConsent() {
+        val state = ThreatIntelligenceUiState()
+            .withStatsSyncSnapshot(
+                ThreatIntelligenceStatsSyncSnapshot(
+                    status = ThreatIntelligenceStatsSyncStatus.RETRYING,
+                    lastAttemptAt = now,
+                    lastSuccessfulCheckAt = now - 10_000L,
+                    errorMessage = "Network request failed; retrying."
+                )
+            )
+            .copy(feedRemoteMode = ThreatFeedRemoteMode.NOT_CONFIGURED)
+
+        assertEquals(ThreatIntelligenceStatsSyncStatus.RETRYING, state.statsSyncStatus)
+        assertEquals("Network request failed; retrying.", state.statsSyncError)
+        assertEquals(ThreatFeedRemoteMode.NOT_CONFIGURED, state.feedRemoteMode)
+        assertNull(state.feedLastSuccessAt)
+        assertFalse(state.feedSyncPending)
     }
 }

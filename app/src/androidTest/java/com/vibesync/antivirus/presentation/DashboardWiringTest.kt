@@ -288,6 +288,45 @@ class DashboardWiringTest {
     }
 
     @Test
+    fun unconfiguredFeedIsNotMisreportedAsAnUnsuccessfulStatsRefresh() {
+        var refreshCount = 0
+        val statsState = ThreatIntelligenceUiState(
+            releaseStats = ThreatIntelligenceReleaseStatsUi(
+                totalMalwareSamples = 5_574L,
+                accuracyFraction = 0.9745,
+                totalDownloads = 2_515L,
+                lastUpdated = "2026-11-04T13:28:23Z",
+                isStale = true,
+                modelVersion = "v1.0.1-model",
+                publishedAt = "2026-10-29T10:08:37Z",
+                lastSyncEpochMs = 1_800_000_000_000L
+            ),
+            releaseStatsLoaded = true,
+            feedStateLoaded = true,
+            feedRemoteMode = ThreatFeedRemoteMode.NOT_CONFIGURED,
+            statsSyncStatus = com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsSyncStatus.UNCHANGED
+        )
+        render {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                ThreatIntelligenceCardContent(
+                    state = statsState,
+                    onRefresh = { refreshCount++ },
+                    showRefreshAction = true
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("NOT CONFIGURED").assertIsDisplayed()
+        composeRule.onNodeWithText("Not applicable · no feed endpoint configured").assertIsDisplayed()
+        composeRule.onNodeWithText("No upstream change (HTTP 304).", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("threat-intelligence.refresh")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(1, refreshCount)
+    }
+
+    @Test
     fun toolsHubCardsNavigateToAllFiveTools() {
         var destination = ""
         render {
