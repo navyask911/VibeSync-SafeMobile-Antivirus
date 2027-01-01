@@ -39,6 +39,10 @@ def fail(message):
     print("Release privacy check FAILED: " + message, file=sys.stderr)
     raise SystemExit(1)
 
+if sys.argv[1:] not in ([], ["--offline-only"]):
+    fail("Usage: check_release_artifact_privacy.py [--offline-only]")
+offline_only = sys.argv[1:] == ["--offline-only"]
+
 sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
 aapt = shutil.which("aapt")
 if not aapt and sdk:
@@ -49,21 +53,22 @@ if not aapt:
     fail("aapt was not found; cannot inspect APK manifests.")
 
 offline_apks = list((APK_ROOT / "offline" / "release").glob("*.apk"))
-feed_apks = list((APK_ROOT / "feed" / "release").glob("*.apk"))
-# Play privacy checks apply to Release variants only. Debug bundles are
-# separately verified for native ABI packaging and may contain debug-only SDKs.
+feed_apks = [] if offline_only else list((APK_ROOT / "feed" / "release").glob("*.apk"))
+# The Play release ships only offlineRelease. The default mode remains available
+# for legacy dual-flavor audits; --offline-only validates the final Play pair.
+release_variants = ("offlineRelease",) if offline_only else ("offlineRelease", "feedRelease")
 release_bundles = sorted(
     artifact
-    for variant in ("offlineRelease", "feedRelease")
+    for variant in release_variants
     for artifact in (BUNDLE_ROOT / variant).glob("*.aab")
 )
 if not offline_apks:
     fail("offline release APK is missing; did assembleOfflineRelease run?")
-if not feed_apks:
+if not offline_only and not feed_apks:
     fail("feed release APK is missing; did assembleFeedRelease run?")
 if not any(p.name.lower().startswith("app-offline-release") for p in release_bundles):
     fail("offline release AAB is missing.")
-if not any(p.name.lower().startswith("app-feed-release") for p in release_bundles):
+if not offline_only and not any(p.name.lower().startswith("app-feed-release") for p in release_bundles):
     fail("feed release AAB is missing.")
 
 def has_false_boolean_attribute(xmltree_dump, attribute):
@@ -161,4 +166,7 @@ for artifact in offline_apks + feed_apks:
 for artifact in release_bundles:
     inspect_artifact(artifact)
 
-print("Release privacy checks passed: APK/AAB artifacts omit the database and direct MalwareBazaar endpoints.")
+if offline_only:
+    print("Offline Play release privacy checks passed: signed APK/AAB omit bundled databases and direct MalwareBazaar endpoints.")
+else:
+    print("Release privacy checks passed: APK/AAB artifacts omit the database and direct MalwareBazaar endpoints.")

@@ -13,6 +13,8 @@ on:
       - "scripts/check_admob_privacy.py"
       - "scripts/check_android_release_readiness.py"
       - "scripts/check_16kb_alignment.py"
+      - "scripts/check_release_artifact_privacy.py"
+      - "scripts/check_yarax_packaging.py"
       - "app/src/main/res/**"
       - "app/src/main/AndroidManifest.xml"
       - "app/src/main/java/**"
@@ -212,6 +214,17 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64: ${{ secrets.DB_SIGNING_PUBLIC_KEY }}
         run: ./gradlew --no-daemon assembleOfflineRelease bundleOfflineRelease
+
+      - name: Verify final offline APK/AAB privacy boundary
+        run: python3 scripts/check_release_artifact_privacy.py --offline-only
+
+      - name: Verify ARM YARA-X JNI in final signed offline APK/AAB
+        run: |
+          python3 scripts/check_yarax_packaging.py \
+            --abis arm64-v8a,armeabi-v7a \
+            --artifacts \
+              app/build/outputs/apk/offline/release/app-offline-release.apk \
+              app/build/outputs/bundle/offlineRelease/app-offline-release.aab
 
       - name: Verify 16 KB ELF and APK alignment
         run: >-

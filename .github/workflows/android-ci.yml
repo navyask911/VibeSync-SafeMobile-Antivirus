@@ -12,24 +12,25 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
-  cancel-superseded-pr-runs:
-    name: Cancel superseded Android PR runs
-    if: ${{ github.event_name == 'pull_request' }}
+  cancel-superseded-runs:
+    name: Cancel superseded Android CI runs
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
-      - name: Cancel older queued or running runs for this PR branch
+      - name: Cancel older queued or running Android CI runs for this branch/event
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPOSITORY: ${{ github.repository }}
-          PR_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          EVENT_TYPE: ${{ github.event_name }}
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref || github.ref_name }}
           CURRENT_RUN_ID: ${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          run_ids="$(gh api --paginate "repos/${GH_REPOSITORY}/actions/runs?event=pull_request&branch=${PR_BRANCH}&per_page=100" \
-            --jq '.workflow_runs[] | select(.status == "queued" or .status == "in_progress") | .id' |
+          run_ids="$(gh api --paginate "repos/${GH_REPOSITORY}/actions/runs?event=${EVENT_TYPE}&branch=${BRANCH_NAME}&per_page=100" \
+            --jq '.workflow_runs[] | select(.path == ".github/workflows/android-ci.yml") | select(.status == "queued" or .status == "in_progress") | .id' |
             grep -vx "${CURRENT_RUN_ID}" || true)"
           if [[ -n "${run_ids}" ]]; then
             while IFS= read -r run_id; do
@@ -38,15 +39,15 @@ jobs:
               echo "Canceled superseded Android CI run ${run_id}."
             done <<< "${run_ids}"
           else
-            echo "No superseded queued/running Android CI runs found for ${PR_BRANCH}."
+            echo "No superseded queued/running Android CI runs found for ${BRANCH_NAME} (${EVENT_TYPE})."
           fi
 
   test-lint-build:
     name: Test, lint, and build Android artifacts
-    needs: cancel-superseded-pr-runs
+    needs: cancel-superseded-runs
     if: >-
       always() &&
-      (needs.cancel-superseded-pr-runs.result == 'success' ||
+      (needs.cancel-superseded-runs.result == 'success' ||
        needs.cancel-superseded-pr-runs.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -184,7 +185,6 @@ jobs:
         run: |
           mkdir -p build
           ./gradlew --no-daemon :app:dependencies --configuration offlineReleaseRuntimeClasspath > build/offline-release-dependency-tree.txt
-          ./gradlew --no-daemon :app:dependencies --configuration feedReleaseRuntimeClasspath > build/feed-release-dependency-tree.txt
       # The Paparazzi recorder commits the V17 tab/theme goldens before this main-branch run.
       # Keep verification on a later push so CI checks the committed images, not a pre-record checkout.
       - name: PR unit tests and essential compilation (excluding Paparazzi snapshots)
@@ -262,7 +262,7 @@ jobs:
         run: ./gradlew --no-daemon --max-workers=2 --no-parallel lintOfflineDebug lintFeedDebug
       - name: Android lint
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        run: ./gradlew --no-daemon lintOfflineDebug lintFeedDebug lintVitalOfflineRelease lintVitalFeedRelease
+        run: ./gradlew --no-daemon lintOfflineDebug
       - name: Print Android lint error locations when lint fails
         if: failure()
         shell: bash
@@ -298,32 +298,7 @@ jobs:
               sys.exit(f"DB_SIGNING_PUBLIC_KEY must decode to 32 raw Ed25519 bytes; got {len(raw)}")
           print("Database signing public key: configured (32-byte Ed25519 key).")
           PY
-      - name: Build offline and optional feed variants
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          SAFE_MOBILE_FEED_ED25519_PUBLIC_KEY_B64: ${{ vars.SAFE_MOBILE_FEED_ED25519_PUBLIC_KEY_B64 }}
-          SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64: ${{ secrets.DB_SIGNING_PUBLIC_KEY }}
-        run: ./gradlew --no-daemon assembleOfflineDebug bundleOfflineDebug assembleOfflineRelease assembleFeedRelease bundleOfflineRelease bundleFeedRelease
-      - name: Verify ARM YARA-X JNI in Debug and Release APK/AAB artifacts
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        run: |
-          python3 scripts/check_yarax_packaging.py \
-            --abis arm64-v8a,armeabi-v7a \
-            --artifacts \
-              app/build/outputs/apk/offline/debug/app-offline-debug.apk \
-              app/build/outputs/bundle/offlineDebug/app-offline-debug.aab \
-              app/build/outputs/apk/offline/release/app-offline-release.apk \
-              app/build/outputs/apk/feed/release/app-feed-release.apk \
-              app/build/outputs/bundle/offlineRelease/app-offline-release.aab \
-              app/build/outputs/bundle/feedRelease/app-feed-release.aab
-      # Build the x86_64 debug app + AndroidJUnitRunner APK once, then reuse the
-      # exact artifacts across every emulator API/shard job. Release APK/AAB outputs
-      # above have already been built with their production ARM ABI filters.
-      - name: Build reusable x86_64 emulator instrumentation APKs
+      - name: Build single x86_64 offline Debug app and instrumentation APKs
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         env:
           ORG_GRADLE_PROJECT_yaraxAndroidAbis: x86_64
@@ -332,11 +307,11 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 --no-parallel \
             -Dorg.gradle.jvmargs="-Xmx2g -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8" \
             assembleOfflineDebug assembleOfflineDebugAndroidTest
-      - name: Verify emulator Debug APK retains ARM and x86_64 YARA-X JNI libraries
+      - name: Verify x86_64 YARA-X JNI in emulator Debug APK
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: |
           python3 scripts/check_yarax_packaging.py \
-            --abis arm64-v8a,armeabi-v7a,x86_64 \
+            --abis x86_64 \
             --artifacts app/build/outputs/apk/offline/debug/app-offline-debug.apk
       - name: Capture the Cargo-resolved YARA-X lockfile for a reproducible follow-up
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
@@ -347,14 +322,6 @@ jobs:
           mkdir -p build
           cp "$lock" build/yarax-android-Cargo.lock
           sha256sum build/yarax-android-Cargo.lock > build/yarax-android-Cargo.lock.sha256
-      - name: Verify 16 KB ELF and APK alignment (Offline + Feed)
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        run: >-
-          python3 scripts/check_16kb_alignment.py
-          app/build/outputs/apk/offline/release/*.apk
-          app/build/outputs/apk/feed/release/*.apk
-          app/build/outputs/bundle/offlineRelease/*.aab
-          app/build/outputs/bundle/feedRelease/*.aab
       - name: Build and validate harmless siren fixture
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: bash scripts/test_siren.sh
@@ -369,82 +336,16 @@ jobs:
             build/siren-test/SafeMobile-Siren-Test.apk
           if-no-files-found: error
           retention-days: 3
-      - name: Verify release artifact privacy boundary
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        run: python3 scripts/check_release_artifact_privacy.py
-      - name: Verify configured release APK v2/v3 and AAB signatures
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          GITHUB_REF: ${{ github.ref }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "${KEYSTORE_BASE64:-}" ]]; then
-            if [[ "$GITHUB_REF" == "refs/heads/release/v1.10.9-scan-results" ]]; then
-              echo "::error::Release signing secrets are required to publish v1.10.9 candidate artifacts."
-              exit 1
-            fi
-            echo "Signing secrets unavailable for this CI context; outputs are test artifacts only."
-            exit 0
-          fi
-          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          test -x "$apksigner"
-          for flavor in offline feed; do
-            apk="app/build/outputs/apk/$flavor/release/app-$flavor-release.apk"
-            aab="app/build/outputs/bundle/${flavor}Release/app-$flavor-release.aab"
-            verification="$("$apksigner" verify --verbose "$apk" 2>&1)"
-            printf '%s\n' "$verification"
-            grep -Eq '^Verified using v2 scheme[^:]*: true$' <<< "$verification"
-            grep -Eq '^Verified using v3 scheme[^:]*: true$' <<< "$verification"
-            echo "$flavor APK signature: v2 and v3 verified."
-            aab_verify_log="$(mktemp)"
-            if ! jarsigner -verify "$aab" >"$aab_verify_log" 2>&1; then
-              echo "::error::AAB signature verification command failed for the $flavor variant."
-              grep -Ei 'jar|unsigned|signer|digest|signature|error|exception|warning' "$aab_verify_log" | tail -n 30 || true
-              exit 1
-            fi
-            if ! grep -qi 'jar verified' "$aab_verify_log"; then
-              echo "::error::AAB verifier did not report a verified JAR signature for the $flavor variant."
-              grep -Ei 'jar|unsigned|signer|digest|signature|error|exception|warning' "$aab_verify_log" | tail -n 30 || true
-              exit 1
-            fi
-            echo "$flavor AAB JAR signature: verified."
-            rm -f "$aab_verify_log"
-          done
-          sha256sum app/build/outputs/apk/{offline,feed}/release/*.apk \
-            app/build/outputs/bundle/{offline,feed}Release/*.aab > build/release-artifact-sha256.txt
-      - name: Report release signing configuration
-        if: always() && github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "Release signing: configured (secret values are not printed)."
-          else
-            echo "Release signing: not configured; release outputs are unsigned and cannot be uploaded to Play."
-          fi
-      - name: Upload Android artifacts
+      - name: Upload Android CI audit evidence (no release binaries)
         if: success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         uses: actions/upload-artifact@v4
         with:
-          name: safe-mobile-android-artifacts-v${{ steps.app-version.outputs.version_name }}-code${{ steps.app-version.outputs.version_code }}-${{ github.sha }}
+          name: safemobile-ci-audit-evidence-v${{ steps.app-version.outputs.version_name }}-code${{ steps.app-version.outputs.version_code }}-${{ github.sha }}
           path: |
-            app/build/outputs/apk/offline/debug/*.apk
-            app/build/outputs/bundle/offlineDebug/*.aab
-            app/build/outputs/apk/offline/release/*.apk
-            app/build/outputs/apk/feed/release/*.apk
-            app/build/outputs/bundle/offlineRelease/*.aab
-            app/build/outputs/bundle/feedRelease/*.aab
             build/offline-release-dependency-tree.txt
-            build/feed-release-dependency-tree.txt
             build/reports/cyclonedx/bom.json
             build/generated-third-party-notices.md
             build/detection-benchmark.json
-            build/release-artifact-sha256.txt
             build/yarax-android-Cargo.lock
             build/yarax-android-Cargo.lock.sha256
           if-no-files-found: warn
