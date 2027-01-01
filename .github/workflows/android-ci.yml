@@ -346,8 +346,7 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         run: bash scripts/test_siren.sh
       - name: Upload reusable emulator instrumentation inputs
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
-        if: success()
+        if: success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/fix/shield-live-intelligence-sync'
         uses: actions/upload-artifact@v4
         with:
           name: safemobile-instrumentation-v${{ steps.app-version.outputs.version_name }}-code${{ steps.app-version.outputs.version_code }}-${{ github.sha }}
