@@ -9,7 +9,9 @@ The card keeps upstream research/release statistics separate from this device's 
 | Malware samples in Drebin research pool | Malware-labelled rows in the published Drebin-215 research feature pool. The current release snapshot reports 5,574. | Not apps/APKs scanned by this phone, not live detections, and not an on-device counter. |
 | Historical Drebin holdout accuracy | The published v1.0.1-model TFLite fixed Drebin holdout accuracy (97.45%, 1,414/1,451). | Not modern APK detection efficacy, feature-extractor parity, false-positive validation, or production approval. |
 | GitHub model-file downloads | Cumulative GitHub `download_count` for the `malware_model.tflite` asset across standard published `vX.Y.Z-model` releases. | Not unique people, devices, installations, active users, or app downloads. Repeat downloads are possible. |
-| Research snapshot | The upstream `stats.json:last_updated` value. It describes when the sample/accuracy snapshot was produced. | Not the time the dashboard HTML was regenerated or the time the download counter was queried. |
+| Research snapshot | The upstream `stats.json:last_updated` value. It describes when the sample/accuracy snapshot was produced and controls the 30-day stale banner. | Not the GitHub release publication time or the time this device fetched the asset. |
+| Last Intelligence Update | GitHub Releases API `published_at` for the release that supplied the verified statistics asset. | Not the research snapshot timestamp, a build timestamp, or a local fetch time. |
+| Last checked on this device | Locally recorded `last_sync_epoch_ms`, updated only after the release listing is confirmed and the statistics asset is verified (or a conditional request returns 304 with a valid cache). | Not a publisher-provided timestamp. |
 | Model downloads checked | The timestamp of the most recent successful GitHub release-API download-counter refresh, when available. | Not a new model evaluation or training run. |
 
 The published v1.0.1-model release is immutable. Its model SHA-256 remains
@@ -95,28 +97,34 @@ The card distinguishes these cases:
 - Running, success, retry or failed: statuses from the current source's Room sync
   record. Actual errors are shown separately.
 
-The generic feed worker is additionally constrained to an unmetered network and
-charging device. Local indicators and local scanning remain available when remote
-sync is disabled or unavailable. Feed credentials stay encrypted with Android
-Keystore; the card never displays credentials.
+The configured-feed worker runs on a 24-hour WorkManager interval and requires a
+connected network only. Network use remains disabled until the user explicitly saves
+an HTTPS endpoint and grants separate feed-sync consent. ETag/If-None-Match requests
+avoid re-downloading unchanged payloads; 304 is accepted only after a signed feed
+version and manifest digest have already been verified. The local sync epoch and
+optional `published_at` timestamp from the signed manifest are persisted in Room.
+Local indicators and local scanning remain available when remote sync is disabled,
+pending, or unavailable. Feed credentials stay encrypted with Android Keystore; the
+card never displays credentials.
 
-## What "Refresh local stats" does
+## What "Refresh intelligence" does
 
-The Shield button reloads:
+The Shield button enqueues a stats-only WorkManager refresh of public release
+metadata and, only when the user's separate custom-feed setting is enabled, a
+configured threat-feed sync. The stats-only worker sends `If-None-Match` to the
+GitHub Releases API, validates the release publication timestamp, then downloads
+only the `stats.json` asset after checking its declared size and GitHub SHA-256
+digest. It records `last_sync_epoch_ms` locally and the server `published_at`
+separately. A 304 refresh updates only the local check time and retains the existing
+publisher metadata and verified snapshot.
 
-1. The app-private `ml-research-candidates/stats.json` cache, written atomically
-   only after the release statistics asset passes size, SHA-256 and schema checks.
-2. The current saved feed configuration/consent in SharedPreferences, to display
-   the correct offline, unconfigured, consent-disabled, verification-key, or
-   enabled state.
-3. The current configured source's sync record and active indicator count from
-   Room.
-
-It does **not** download from GitHub, access the configured feed endpoint, enqueue
-a threat-feed sync, run a scan, read a bundled stats asset, or access DataStore.
-The consent-controlled ModelUpdateWorker separately refreshes verified upstream
-metadata when its existing connected-network cadence runs. This metadata refresh
-does not stage/promote a model, change verdict behavior, or alter ML readiness.
+A 24-hour periodic stats-only refresh is scheduled after privacy acknowledgement.
+The custom feed has its own 24-hour worker and Room record. Both workers use
+connected-network constraints and retry when connectivity returns. The custom-feed
+worker remains gated by the separate endpoint, explicit consent, and configured
+Ed25519 trust root. A stats-only refresh does not count as a custom-feed import.
+Neither worker runs a scan, stages a new ML model, changes verdict behavior, or
+alters model readiness.
 
 The button displays a local-refresh result: values reloaded, no verified upstream
 snapshot cached, or local refresh failed with prior values retained. The Room

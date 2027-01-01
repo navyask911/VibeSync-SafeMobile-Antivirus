@@ -19,7 +19,12 @@ import com.vibesync.antivirus.core.observer.ManualThreatAlertPolicy
 import com.vibesync.antivirus.core.worker.ScanForegroundService
 import com.vibesync.antivirus.core.worker.ScanForegroundEvents
 import com.vibesync.antivirus.core.worker.ThreatIntelligenceStore
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsScheduler
+import com.vibesync.antivirus.core.worker.ThreatIntelligenceStatsWorker
+import com.vibesync.antivirus.core.worker.ThreatFeedSyncWorker
 import com.vibesync.antivirus.core.worker.ThreatFeedConfigStore
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.vibesync.antivirus.core.hashdb.HashDatabaseCapability
 import com.vibesync.antivirus.data.repository.ThreatRepository
 import com.vibesync.antivirus.core.security.GlobalThreatIntelligenceConsent
@@ -166,6 +171,7 @@ class SafeMobileViewModel(
         val feedConfiguration = threatFeedDisplayConfiguration()
         observeThreatFeedState(feedConfiguration)
         observeThreatIntelligenceStats()
+        observeThreatIntelligenceWork()
         refreshThreatIntelligenceStats()
         observeScanSessionCounts()
         observeLatestCompletedScanAt()
@@ -285,6 +291,35 @@ class SafeMobileViewModel(
         }
     }
 
+    private fun observeThreatIntelligenceWork() {
+        val context = appContext ?: return
+        val workManager = WorkManager.getInstance(context)
+        viewModelScope.launch {
+            workManager.getWorkInfosForUniqueWorkFlow(ThreatIntelligenceStatsWorker.UNIQUE_NOW_NAME).collect { workInfos ->
+                val pending = workInfos.any {
+                    it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+                }
+                val running = workInfos.any { it.state == WorkInfo.State.RUNNING }
+                mutableState.update { current ->
+                    current.copy(threatIntelligence = current.threatIntelligence.copy(
+                        statsSyncPending = pending,
+                        statsSyncRunning = running
+                    ))
+                }
+            }
+        }
+        viewModelScope.launch {
+            workManager.getWorkInfosForUniqueWorkFlow(ThreatFeedSyncWorker.UNIQUE_NOW_NAME).collect { workInfos ->
+                val pending = workInfos.any {
+                    it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+                }
+                mutableState.update { current ->
+                    current.copy(threatIntelligence = current.threatIntelligence.copy(feedSyncPending = pending))
+                }
+            }
+        }
+    }
+
     private fun observeThreatIntelligenceStats() {
         val store = threatIntelligenceStore ?: return
         viewModelScope.launch {
@@ -354,6 +389,27 @@ class SafeMobileViewModel(
                 }
             }
         }
+    }
+
+    /** User-initiated Shield refresh; the configured feed still requires its own explicit consent. */
+    fun requestThreatIntelligenceRefresh() {
+        val context = appContext ?: return
+        val privacyAccepted = context.getSharedPreferences(
+            com.vibesync.antivirus.SafeMobileApp.PRIVACY_PREFS, Context.MODE_PRIVATE
+        ).getBoolean(com.vibesync.antivirus.SafeMobileApp.PRIVACY_ACKNOWLEDGED, false)
+        if (!privacyAccepted) {
+            mutableState.update { current ->
+                current.copy(threatIntelligence = current.threatIntelligence.copy(
+                    refreshFeedback = ThreatIntelligenceRefreshFeedback.FAILED
+                ))
+            }
+            return
+        }
+        ThreatIntelligenceStatsScheduler.enqueueNow(context)
+        if (threatFeedDisplayConfiguration().mode == ThreatFeedRemoteMode.ENABLED) {
+            repository.requestThreatFeedSync()
+        }
+        refreshThreatIntelligenceStats()
     }
 
     fun refreshSecurityScore() {

@@ -159,10 +159,15 @@ class ModelUpdateWorker(context: Context, params: WorkerParameters) : CoroutineW
                 }
                 throw error
             }
+            val publishedAt = release.optString("published_at").takeIf {
+                it.isNotBlank() && runCatching { java.time.OffsetDateTime.parse(it) }.isSuccess
+            } ?: throw InvalidCandidate()
             val enriched = JSONObject(String(bytes, Charsets.UTF_8))
                 .put("total_downloads", downloads)
                 .put("downloads_last_updated", Instant.now().toString())
                 .put("downloads_source", ThreatIntelligenceStats.GITHUB_MODEL_DOWNLOAD_SOURCE)
+                .put("last_sync_epoch_ms", System.currentTimeMillis())
+                .put("published_at", publishedAt)
             val enrichedBytes = enriched.toString().toByteArray(Charsets.UTF_8)
             if (ThreatIntelligenceStats.parse(enrichedBytes) == null || !store.write(enrichedBytes)) {
                 throw IOException("Verified live model-download statistics could not be cached.")

@@ -46,6 +46,22 @@ class ThreatIntelligenceUiStateTest {
     }
 
     @Test
+    fun releaseStateKeepsPublisherTimeAndDeviceFetchTimeDistinct() {
+        val stats = ThreatIntelligenceStats(
+            totalMalwareSamples = 10L,
+            accuracyFraction = 0.97,
+            totalDownloads = 20L,
+            lastUpdated = "2026-10-31T00:00:00Z",
+            publishedAt = "2026-12-22T09:30:00Z",
+            lastSyncEpochMs = now - 500L
+        )
+        val release = ThreatIntelligenceUiState().withReleaseStats(stats, now).releaseStats!!
+        assertEquals("2026-10-31T00:00:00Z", release.lastUpdated)
+        assertEquals("2026-12-22T09:30:00Z", release.publishedAt)
+        assertEquals(now - 500L, release.lastSyncEpochMs)
+    }
+
+    @Test
     fun roomFeedSnapshotMapsRealCountsStatusAndFreshness() {
         val lastSuccess = now - 8L * 24L * 60L * 60L * 1000L
         val sync = ThreatFeedSyncStateEntity(
@@ -53,6 +69,8 @@ class ThreatIntelligenceUiStateTest {
             sourceHost = "feed.example",
             lastAttemptAt = now - 1000L,
             lastSuccessAt = lastSuccess,
+            lastSyncEpochMs = lastSuccess,
+            serverPublishedAt = "2026-12-22T09:30:00Z",
             status = "SUCCESS",
             lastImportedCount = 71
         )
@@ -66,6 +84,8 @@ class ThreatIntelligenceUiStateTest {
         assertEquals("SUCCESS", state.feedSyncStatus)
         assertEquals(71, state.feedImportedCount)
         assertEquals(lastSuccess, state.feedLastSuccessAt)
+        assertEquals(lastSuccess, state.feedLastSyncEpochMs)
+        assertEquals("2026-12-22T09:30:00Z", state.feedServerPublishedAt)
         assertTrue(state.feedIsStale)
     }
 

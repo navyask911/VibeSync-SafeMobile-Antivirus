@@ -30,6 +30,8 @@ data class ThreatIntelligenceReleaseStatsUi(
     val totalBenignSamples: Long? = null,
     val modelVersion: String? = null,
     val downloadsLastUpdated: String? = null,
+    val publishedAt: String? = null,
+    val lastSyncEpochMs: Long? = null,
     val elapsedAgeDays: Long? = null,
     val elapsedAgeHours: Long? = null
 )
@@ -46,6 +48,11 @@ data class ThreatIntelligenceUiState(
     val feedSyncStatus: String? = null,
     val feedLastAttemptAt: Long? = null,
     val feedLastSuccessAt: Long? = null,
+    val feedLastSyncEpochMs: Long? = null,
+    val feedServerPublishedAt: String? = null,
+    val feedSyncPending: Boolean = false,
+    val statsSyncPending: Boolean = false,
+    val statsSyncRunning: Boolean = false,
     val feedImportedCount: Int? = null,
     val feedSyncError: String? = null,
     val feedIsStale: Boolean = false
@@ -66,6 +73,8 @@ data class ThreatIntelligenceUiState(
                 totalBenignSamples = it.totalBenignSamples,
                 modelVersion = it.modelVersion,
                 downloadsLastUpdated = it.downloadsLastUpdated,
+                publishedAt = it.publishedAt,
+                lastSyncEpochMs = it.lastSyncEpochMs,
                 elapsedAgeDays = age?.days,
                 elapsedAgeHours = age?.hours
             )
@@ -83,6 +92,8 @@ data class ThreatIntelligenceUiState(
         feedSyncStatus = snapshot.latestSyncState?.status,
         feedLastAttemptAt = snapshot.latestSyncState?.lastAttemptAt,
         feedLastSuccessAt = snapshot.lastSuccessfulSyncAt,
+        feedLastSyncEpochMs = snapshot.latestSyncState?.lastSyncEpochMs ?: snapshot.lastSuccessfulSyncAt,
+        feedServerPublishedAt = snapshot.latestSyncState?.serverPublishedAt,
         feedImportedCount = snapshot.latestSyncState?.lastImportedCount,
         feedSyncError = snapshot.latestSyncState?.lastError,
         feedIsStale = ThreatIntelligenceFreshnessPolicy.isFeedStale(snapshot.lastSuccessfulSyncAt, nowMillis)
