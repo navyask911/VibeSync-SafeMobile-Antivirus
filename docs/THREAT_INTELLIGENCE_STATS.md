@@ -92,8 +92,9 @@ The card distinguishes these cases:
 - Feed not configured: no HTTPS endpoint has been saved.
 - Consent disabled: an endpoint is saved, but explicit remote-sync consent is off.
 - Verification key unavailable: this build cannot verify the signed feed manifest.
-- Enabled with no sync record: remote synchronization is configured and consented,
-  but no first attempt/success has been recorded yet.
+- Not synced yet / pending: the configured feed is enabled, but no completed
+  successful fetch has been recorded. A queued run is labeled pending until
+  connectivity is available; a first attempt is shown as running once started.
 - Running, success, retry or failed: statuses from the current source's Room sync
   record. Actual errors are shown separately.
 

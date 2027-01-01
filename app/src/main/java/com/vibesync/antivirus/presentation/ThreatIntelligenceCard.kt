@@ -227,7 +227,7 @@ internal fun ThreatIntelligenceCardContent(
             if (showRefreshAction) {
                 TextButton(
                     onClick = onRefresh,
-                    enabled = !state.isRefreshing,
+                    enabled = !state.isRefreshing && !state.statsSyncPending && !state.statsSyncRunning,
                     modifier = Modifier.align(Alignment.Start).testTag("threat-intelligence.refresh")
                 ) {
                     Text(if (state.isRefreshing || state.statsSyncPending || state.statsSyncRunning)

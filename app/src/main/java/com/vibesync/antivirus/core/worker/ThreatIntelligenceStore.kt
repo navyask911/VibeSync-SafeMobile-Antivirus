@@ -34,7 +34,7 @@ internal class ThreatIntelligenceStore(filesDir: File) {
         null
     } }
 
-    /** The downloaded JSON is saved verbatim only after all four fields validate. */
+    /** Save a verified statistics snapshot and its optional provenance metadata atomically. */
     fun write(bytes: ByteArray): Boolean {
         if (ThreatIntelligenceStats.parse(bytes) == null) return false
         return synchronized(CACHE_LOCK) {
