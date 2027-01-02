@@ -576,12 +576,12 @@ class PackageScanner(
     return trustedResult(identity, scanSessionId, start).copy(sourceLocalPath = file.absolutePath)
    }
    val hash = withContext(Dispatchers.Default) { calculator.calculate(file) }
-   // Skip ZIP/DEX, bundled YARA and ML when any exact local threat hash matches.
-  // The conclusive signature verdict is still recorded in the normal audit.
-  val exactThreat = findExactHashThreat(file.name, file.name,
+   // Resolve confirmed local hashes and review-only HTTPS feed indicators before deeper inspection.
+  // Confirmed hashes remain THREAT; unsigned feed matches remain SUSPICIOUS.
+  val exactThreat = findHashMatchOrAdvisory(file.name, file.name,
    hash.sha256, hash.md5, hash.sha1, hash.bytesRead)
   if (exactThreat != null) {
-   // Exact hash matches remain an immediate short-circuit: no YARA or ML work runs.
+   // Hash-stage results return immediately; a feed-only hit is review-only, not a confirmed threat.
    val evaluated = evaluateWithEnsemble(exactThreat)
    audit(evaluated, start, scanSessionId)
    return evaluated.copy(durationMs = elapsed(start),
@@ -1022,7 +1022,7 @@ class PackageScanner(
   onStageChange("resolve")
   // The hash engine must run before expensive DEX/YARA/ML work. Preserve the
   // existing signed DB, local DB and optional feed ordering and threat evidence.
-  val exactThreat = findExactHashThreat(info.packageName, label,
+  val exactThreat = findHashMatchOrAdvisory(info.packageName, label,
    hashes.sha256, hashes.md5, hashes.sha1, hashes.bytesRead)
   if (exactThreat != null) {
    // Exact hash matches remain an immediate short-circuit: no YARA or ML work runs.
@@ -1241,7 +1241,7 @@ class PackageScanner(
    }
    try {
     val hashes = withContext(Dispatchers.Default) { calculator.calculate(split) }
-    val threat = findExactHashThreat(
+    val threat = findHashMatchOrAdvisory(
      "$packageName:${split.name}", displayName,
      hashes.sha256, hashes.md5, hashes.sha1, hashes.bytesRead
     )
@@ -1341,7 +1341,7 @@ class PackageScanner(
     val hashes = withContext(Dispatchers.Default) {
      calculator.calculate(ByteArrayInputStream(entry.bytes))
     }
-    val exact = findExactHashThreat(
+    val exact = findHashMatchOrAdvisory(
      entry.entryName, entry.entryName, hashes.sha256, hashes.md5,
      hashes.sha1, hashes.bytesRead
     )
@@ -1448,11 +1448,10 @@ class PackageScanner(
    listOf(context.getString(R.string.trusted_app_explanation)), start).copy(
     packageName = name, scanSessionId = session, trustedByUser = true,
     scanSource = ScanSource.USER_TRUSTED, analysisStages = listOf("USER_TRUSTED", "VERDICT"))
- private suspend fun findExactHashThreat(
+ private suspend fun findHashMatchOrAdvisory(
   key: String, label: String, sha: String, md5: String, sha1: String?, fileSize: Long?
  ): ScanResult? {
-  // The fixed EICAR digest is a local fallback and is checked before optional
-  // signed-database, local Room, or threat-feed lookups.
+  // The fixed EICAR digest is checked before signed/local database and advisory feed lookups.
   if (sha.equals(HashMatcher.EICAR_SHA256, ignoreCase = true)) {
    return ScanResult(
     key, label, sha, md5, ScanVerdict.THREAT,
@@ -1479,34 +1478,38 @@ class PackageScanner(
    val level = revealMetadataOrPlaintext(threat.threatLevel, "level")
    return ScanResult(key, label, sha, md5, ScanVerdict.THREAT, listOf(context.getString(R.string.hash_match, family, level)), 0).copy(threatEventId = UUID.randomUUID().toString(), riskScore = 1f, sha1 = sha1, reasonTexts = listOf(UiText(R.string.hash_match, listOf(family, UiText(SecurityText.severity(level))))), detectionSource = DetectionSource.HASH, malwareName = family)
   }
-  val feedThreat = threatIntelligenceRepository?.lookupHash(sha, md5, sha1, fileSize)
-  if (feedThreat != null) {
-   return ScanResult(key, label, sha, md5, ScanVerdict.THREAT,
-    listOf(context.getString(R.string.threat_feed_hash_match, feedThreat.threatName, feedThreat.source)), 0)
-    .copy(
-     threatEventId = UUID.randomUUID().toString(),
-     riskScore = 1f,
-     sha1 = sha1,
-     reasonTexts = listOf(UiText(R.string.threat_feed_hash_match, listOf(feedThreat.threatName, feedThreat.source))),
-     detectionSource = DetectionSource.THREAT_INTELLIGENCE_FEED,
-     malwareName = feedThreat.threatName
-    )
-  }
-
-  // Bundled signatures are a final local exact-match layer. Existing signed
-  // DB, encrypted Room allow/trust state, and opted-in feed checks retain their
-  // established precedence; every Bloom-filter candidate is exact-verified.
+  // Bundled signatures are a confirmed local exact-match layer; every
+  // Bloom-filter candidate is exact-verified before advisory feed lookup.
   val bundled = loadBundledHashSnapshot()
   val bundledMatch = hashMatcher.matchDigests(md5, sha, bundled.hashes, bundled.bloomFilter)
-  if (!bundledMatch.isThreat) return null
-  val name = bundledMatch.malwareName ?: "Known hash signature"
-  return ScanResult(key, label, sha, md5, ScanVerdict.THREAT, listOf(name), 0).copy(
-   threatEventId = UUID.randomUUID().toString(),
-   riskScore = 1f,
-   sha1 = sha1,
-   detectionSource = DetectionSource.HASH,
-   malwareName = name
-  )
+  if (bundledMatch.isThreat) {
+   val name = bundledMatch.malwareName ?: "Known hash signature"
+   return ScanResult(key, label, sha, md5, ScanVerdict.THREAT, listOf(name), 0).copy(
+    threatEventId = UUID.randomUUID().toString(),
+    riskScore = 1f,
+    sha1 = sha1,
+    detectionSource = DetectionSource.HASH,
+    malwareName = name
+   )
+  }
+
+  // User-configured HTTPS feeds are not authenticated by the Ed25519
+  // database trust root. Keep their matches as advisory review signals only.
+  val feedThreat = threatIntelligenceRepository?.lookupHash(sha, md5, sha1, fileSize)
+  if (feedThreat != null) {
+   return ScanResult(
+    key, label, sha, md5, ScanVerdict.SUSPICIOUS,
+    listOf(context.getString(R.string.threat_feed_hash_match, feedThreat.threatName, feedThreat.source)), 0
+   ).copy(
+    confidence = 0.55f,
+    riskScore = 0.55f,
+    sha1 = sha1,
+    reasonTexts = listOf(UiText(R.string.threat_feed_hash_match, listOf(feedThreat.threatName, feedThreat.source))),
+    detectionSource = DetectionSource.THREAT_INTELLIGENCE_FEED,
+    malwareName = feedThreat.threatName
+   )
+  }
+  return null
  }
  // Invoked only after all exact-hash engines return no match.
  private suspend fun evaluateUnmatched(
@@ -1530,7 +1533,7 @@ class PackageScanner(
   key: String, label: String, sha: String, md5: String, heuristic: List<String>,
   score: Int, sha1: String? = null, fileSize: Long? = null, report: RiskReport? = null
  ): ScanResult = evaluateWithEnsemble(
-  findExactHashThreat(key, label, sha, md5, sha1, fileSize)
+  findHashMatchOrAdvisory(key, label, sha, md5, sha1, fileSize)
    ?: evaluateUnmatched(key, label, sha, md5, heuristic, score, sha1, report)
  )
  private fun installedApkBytes(appInfo: ApplicationInfo?): Long? {
