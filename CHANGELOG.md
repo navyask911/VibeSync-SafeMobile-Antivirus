@@ -4,7 +4,7 @@
 
 - Adds an explicit `static-yara-hash` release path for YARA-X static DEX inspection and local SHA-256 hash-indicator lookups; it makes no validated ML-protection claim.
 - Keeps the pinned v1.0.1 TFLite asset integrity-checked for reproducibility, while retaining `research_candidate` lifecycle flags and excluding it from `scanForProtection()` verdict input.
-- Uses an Ed25519-verified signed hash database only when a valid signed database is available; freshness and update availability are not guaranteed. Separate configurable HTTPS feeds remain opt-in and are not described as vendor-signed.
+- Uses an Ed25519-verified signed hash database only when a valid signed database is available; freshness and update availability are not guaranteed. Separate configurable HTTPS feeds remain opt-in, unauthenticated by that signature, and review-only (`SUSPICIOUS`) rather than confirmed `THREAT` verdicts.
 - Preserves the versionName `1.10.12` / versionCode `20261215` release identity and existing signing, privacy, YARA-X JNI, alignment, Pro/AdMob and same-SHA validation gates.
 
 
