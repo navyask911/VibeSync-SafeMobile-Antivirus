@@ -311,6 +311,18 @@ jobs:
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "release_mode=$SAFE_MOBILE_RELEASE_MODE" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Signed release verification"
+            echo "- Version: ${version_name} (versionCode ${version_code})"
+            echo "- Release mode: `$SAFE_MOBILE_RELEASE_MODE`"
+            if [[ "$SAFE_MOBILE_RELEASE_MODE" == "static-yara-hash" ]]; then
+              echo "- Protection: YARA-X static DEX inspection and local SHA-256 indicator lookups."
+              echo "- ML: pinned research model integrity checked; research candidate excluded from scanForProtection; no ML-protection claim."
+            else
+              echo "- Protection: validated-advisory mode; model eligibility must pass the explicit source gate."
+            fi
+            echo "- Signed hash database: Ed25519 verification required before use; update availability and freshness are not guaranteed."
+          } >> "$GITHUB_STEP_SUMMARY"
 
           # Verify the actual installable release APK (not a harmless siren fixture).
           mapfile -t apks < <(find app/build/outputs/apk/offline/release -maxdepth 1 -type f -name '*.apk' -print)
