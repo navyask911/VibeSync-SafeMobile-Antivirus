@@ -283,11 +283,33 @@ jobs:
                   "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061"):
                   raise SystemExit("SAFE STOP: bundled model differs from pinned v1.0.1.")
               scanner=Path("app/src/main/java/com/vibesync/antivirus/core/engine/MachineLearningScanner.kt").read_text(encoding="utf-8")
-              required_gate=('MODEL_STATUS = "active"', "MODEL_TRAINED = true",
-                             "MODEL_VALIDATED = true", "MODEL_PRODUCTION_READY = true",
-                             "MODEL_DUMMY_UNTRAINED = false", 'MODEL_STATUS == "active"')
-              if any(item not in scanner for item in required_gate):
-                  raise SystemExit("SAFE STOP: active, SHA-pinned advisory TFLite model gate is missing.")
+              # The shipped v1.0.1 model is an integrity-pinned research candidate,
+              # not an approved protection model. Verify that its lifecycle stays disabled
+              # until independent validation is approved; never promote it in this release gate.
+              required_candidate_state=(
+                  'MODEL_STATUS = "research_candidate"',
+                  "MODEL_TRAINED = true",
+                  "MODEL_VALIDATED = false",
+                  "MODEL_PRODUCTION_READY = false",
+                  "MODEL_DUMMY_UNTRAINED = false",
+                  'flags.status == "research_candidate"',
+                  "!flags.validated && !flags.productionReady",
+                  'private const val APPROVED_MODEL_SHA256 =',
+                  "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061",
+                  'private const val APPROVED_SCHEMA_SHA256 =',
+                  "ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac"
+              )
+              if any(item not in scanner for item in required_candidate_state):
+                  raise SystemExit("SAFE STOP: research-candidate lifecycle or source SHA pin does not match the approved inactive model state.")
+
+              protection_marker = "suspend fun scanForProtection"
+              protection_entry = scanner.split(protection_marker, 1)
+              if len(protection_entry) != 2:
+                  raise SystemExit("SAFE STOP: ML protection-scoring entry point is missing.")
+              protection_entry = protection_entry[1].split("suspend fun scan(", 1)[0]
+              if ("setOf(Availability.VALIDATED_ADVISORY, Availability.PRODUCTION)" not in protection_entry or
+                  "Availability.RESEARCH_CANDIDATE" in protection_entry):
+                  raise SystemExit("SAFE STOP: research candidate must remain excluded from normal protection scoring.")
               litert_jni = [name for name in names if name.endswith("/libtensorflowlite_jni.so")]
               if not litert_jni:
                   raise SystemExit("SAFE STOP: 16 KB-compatible LiteRT JNI library is missing from the AAB.")
