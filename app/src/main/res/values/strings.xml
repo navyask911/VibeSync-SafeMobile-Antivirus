@@ -229,7 +229,7 @@
 <string name="about_license_missing">No root LICENSE file is present in the reviewed repository. This screen does not assert an open-source license or grant additional permissions. Public visibility alone is not an open-source license.</string>
 
 
-<string name="threat_feed_hash_match">Known threat hash: %1$s (source: %2$s)</string>
+<string name="threat_feed_hash_match">Configured feed indicator (advisory): %1$s (source: %2$s)</string>
  <string name="hashdb_match">Signed hash database match for %1$s: %2$s</string>
 <string name="threat_feed_dashboard_title">Local threat intelligence</string>
 <string name="threat_feed_active_count">Stored local indicators: %1$d</string>
