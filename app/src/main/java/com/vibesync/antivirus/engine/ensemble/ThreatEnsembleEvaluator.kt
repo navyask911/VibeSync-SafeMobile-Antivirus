@@ -46,8 +46,7 @@ object ThreatEnsembleEvaluator {
 
     private val exactHashSources = setOf(
         DetectionSource.HASH,
-        DetectionSource.SIGNED_DATABASE,
-        DetectionSource.THREAT_INTELLIGENCE_FEED
+        DetectionSource.SIGNED_DATABASE
     )
 
     private fun hasQualifyingYaraSignal(scanResult: ScanResult): Boolean {
@@ -66,11 +65,27 @@ object ThreatEnsembleEvaluator {
         val mlMayInfluenceVerdict = mlAvailability.supportsProtectionScoring
         // Unapproved caller-supplied scores are discarded before fusion. Hash and YARA
         // verdicts keep their established precedence and do not depend on ML eligibility.
-        val eligibleResult = if (mlMayInfluenceVerdict) scanResult
+        val scoredResult = if (mlMayInfluenceVerdict) scanResult
             else scanResult.copy(
                 mlProbability = null,
                 riskReport = scanResult.riskReport?.copy(mlProbability = null)
             )
+        // User-configured HTTPS JSON/CSV feeds are not authenticated by the
+        // Ed25519 database trust root. Preserve their match as a review signal,
+        // never as a confirmed malware verdict.
+        val eligibleResult = if (
+            scoredResult.detectionSource == DetectionSource.THREAT_INTELLIGENCE_FEED &&
+            scoredResult.verdict == ScanVerdict.THREAT
+        ) {
+            scoredResult.copy(
+                verdict = ScanVerdict.SUSPICIOUS,
+                confidence = maxOf(scoredResult.confidence, 0.55f),
+                riskScore = maxOf(scoredResult.riskScore, 0.55f),
+                threatEventId = null
+            )
+        } else {
+            scoredResult
+        }
 
         if (eligibleResult.detectionSource == DetectionSource.HASH &&
             eligibleResult.verdict == ScanVerdict.THREAT
@@ -126,7 +141,10 @@ object ThreatEnsembleEvaluator {
             }
 
             eligibleResult.verdict == ScanVerdict.SUSPICIOUS &&
-                eligibleResult.detectionSource == DetectionSource.HEURISTIC -> eligibleResult
+                eligibleResult.detectionSource in setOf(
+                    DetectionSource.HEURISTIC,
+                    DetectionSource.THREAT_INTELLIGENCE_FEED
+                ) -> eligibleResult
 
             else -> eligibleResult.copy(
                 verdict = ScanVerdict.NO_MATCH,
