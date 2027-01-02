@@ -20,6 +20,7 @@ on:
       - "feat/a38-vibesync-compose-redesign"
       - "fix/shield-tab-calm-ui-20270102"
       - "fix/shield-scan-detection-live-feed-20270102"
+      - "fix/android-ci-shard0-lazycolumn-tests"
       - "feat/v1.6.7-ui-ux-deep-scan"
 
 permissions:
