@@ -53,23 +53,25 @@ if not aapt:
     fail("aapt was not found; cannot inspect APK manifests.")
 
 offline_apks = list((APK_ROOT / "offline" / "release").glob("*.apk"))
-feed_apks = [] if offline_only else list((APK_ROOT / "feed" / "release").glob("*.apk"))
-# The Play release ships only offlineRelease. The default mode remains available
-# for legacy dual-flavor audits; --offline-only validates the final Play pair.
-release_variants = ("offlineRelease",) if offline_only else ("offlineRelease", "feedRelease")
+feed_apks = list((APK_ROOT / "feed" / "release").glob("*.apk"))
+# Production release outputs use the feed flavor so configured online sync is
+# available when explicitly enabled. Local scanners and cached indicators remain
+# usable without connectivity. --offline-only is retained for explicit offline
+# development/fallback audits; it is not part of default release outputs.
+release_apks = offline_apks if offline_only else feed_apks
+release_variants = ("offlineRelease",) if offline_only else ("feedRelease",)
+expected_aab_prefix = "app-offline-release" if offline_only else "app-feed-release"
 release_bundles = sorted(
     artifact
     for variant in release_variants
     for artifact in (BUNDLE_ROOT / variant).glob("*.aab")
 )
-if not offline_apks:
-    fail("offline release APK is missing; did assembleOfflineRelease run?")
-if not offline_only and not feed_apks:
-    fail("feed release APK is missing; did assembleFeedRelease run?")
-if not any(p.name.lower().startswith("app-offline-release") for p in release_bundles):
-    fail("offline release AAB is missing.")
-if not offline_only and not any(p.name.lower().startswith("app-feed-release") for p in release_bundles):
-    fail("feed release AAB is missing.")
+if not release_apks:
+    if offline_only:
+        fail("offline-only APK is missing; did assembleOfflineRelease run?")
+    fail("live-feed release APK is missing; did assembleFeedRelease run?")
+if not any(p.name.lower().startswith(expected_aab_prefix) for p in release_bundles):
+    fail(("offline-only" if offline_only else "live-feed") + " release AAB is missing.")
 
 def has_false_boolean_attribute(xmltree_dump, attribute):
     return re.search(
@@ -161,12 +163,12 @@ def check_permissions(apk):
         fail(apk.name + " declares broad/legacy storage access; use the SAF.")
     inspect_artifact(apk)
 
-for artifact in offline_apks + feed_apks:
+for artifact in release_apks:
     check_permissions(artifact)
 for artifact in release_bundles:
     inspect_artifact(artifact)
 
 if offline_only:
-    print("Offline Play release privacy checks passed: signed APK/AAB omit bundled databases and direct MalwareBazaar endpoints.")
+    print("Offline-only development artifact privacy checks passed: signed APK/AAB omit bundled databases and direct MalwareBazaar endpoints.")
 else:
-    print("Release privacy checks passed: APK/AAB artifacts omit the database and direct MalwareBazaar endpoints.")
+    print("Live-feed release privacy checks passed: the feed APK and AAB omit bundled databases and direct MalwareBazaar endpoints.")

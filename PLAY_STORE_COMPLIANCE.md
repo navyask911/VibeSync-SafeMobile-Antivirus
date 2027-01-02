@@ -129,7 +129,7 @@ For each relevant category, answer whether the data is collected, shared, proces
 
 ## 6. Before submitting the AAB
 
-1. Upload the exact signed `offlineRelease` AAB and review its **merged manifest**, not only the source manifest.
+1. Upload the exact signed `feedRelease` AAB and review its **merged manifest**, not only the source manifest. The feed-enabled variant supports consent-gated remote indicator sync while local YARA/hash scanning and cached indicators remain available offline.
 2. Submit/confirm the `QUERY_ALL_PACKAGES` declaration and provide the in-app reviewer path/video.
 3. Complete the special-use foreground-service declarations for both services and provide evidence of user initiation, ongoing notice and stop controls.
 4. Verify the need for `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; keep the permission only if the core monitoring use case justifies it.

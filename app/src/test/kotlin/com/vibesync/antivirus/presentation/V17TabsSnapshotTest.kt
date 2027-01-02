@@ -20,6 +20,7 @@ import com.google.testing.junit.testparameterinjector.TestParameter
 import com.google.testing.junit.testparameterinjector.TestParameterInjector
 import com.vibesync.antivirus.core.engine.ScanResult
 import com.vibesync.antivirus.core.engine.ScanVerdict
+import com.vibesync.antivirus.core.hashdb.HashDatabaseCapability
 import com.vibesync.antivirus.core.security.SecurityVerificationState
 import com.vibesync.antivirus.R
 import com.vibesync.antivirus.ui.theme.AppTheme
@@ -75,6 +76,22 @@ class V17TabsSnapshotTest {
                     onOpenPosture = {},
                     onOpenDetection = {},
                     onOpenThreatDb = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun detectionEngineStatusTab(@TestParameter palette: SnapshotPalette) {
+        paparazzi.snapshot {
+            themed(palette, "home") {
+                DetectionCapabilitiesScreen(
+                    hashDatabaseCapability = HashDatabaseCapability(
+                        enabled = false,
+                        reason = "No signed definitions are installed."
+                    ),
+                    initialSyncPending = false,
+                    onImportYaraRulesForReview = {}
                 )
             }
         }

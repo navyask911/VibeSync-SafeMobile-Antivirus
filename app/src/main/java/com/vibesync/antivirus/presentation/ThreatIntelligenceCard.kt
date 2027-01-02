@@ -55,9 +55,10 @@ private const val LIVE_DASHBOARD_URL = "https://navyask911.github.io/safemobile-
 internal fun ThreatIntelligenceCard(
     state: ThreatIntelligenceUiState = ThreatIntelligenceUiState(),
     onRefresh: () -> Unit = {},
-    showRefreshAction: Boolean = false
+    showRefreshAction: Boolean = false,
+    showDeviceTitle: Boolean = true
 ) {
-    ThreatIntelligenceCardContent(state, onRefresh, showRefreshAction)
+    ThreatIntelligenceCardContent(state, onRefresh, showRefreshAction, showDeviceTitle)
 }
 
 /** Release research statistics and this device's local feed state are deliberately shown separately. */
@@ -65,7 +66,8 @@ internal fun ThreatIntelligenceCard(
 internal fun ThreatIntelligenceCardContent(
     state: ThreatIntelligenceUiState,
     onRefresh: () -> Unit = {},
-    showRefreshAction: Boolean = false
+    showRefreshAction: Boolean = false,
+    showDeviceTitle: Boolean = true
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -133,8 +135,10 @@ internal fun ThreatIntelligenceCardContent(
 
             if (state.feedStateLoaded) {
                 HorizontalDivider(color = colors.primary.copy(alpha = 0.15f))
-                Text(stringResource(R.string.threat_intelligence_device_title), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold)
+                if (showDeviceTitle) {
+                    Text(stringResource(R.string.threat_intelligence_device_title), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                }
                 IntelligenceTextRow(stringResource(R.string.threat_intelligence_active_local_indicators),
                     state.activeLocalIndicatorCount?.let { integers.format(it.toLong()) } ?: stringResource(R.string.threat_intelligence_not_available))
                 val status = feedStatusLabel(state, locale)

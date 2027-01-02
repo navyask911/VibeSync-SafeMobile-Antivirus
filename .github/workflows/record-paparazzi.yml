@@ -19,6 +19,7 @@ on:
       - "release/v1.10.9-scan-results"
       - "feat/a38-vibesync-compose-redesign"
       - "fix/shield-tab-calm-ui-20270102"
+      - "fix/shield-scan-detection-live-feed-20270102"
       - "feat/v1.6.7-ui-ux-deep-scan"
 
 permissions:

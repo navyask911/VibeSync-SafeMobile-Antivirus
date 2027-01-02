@@ -339,7 +339,8 @@ class PackageScanner(
  suspend fun scanInstalledAppsForSession(
   scanSessionId: String, completedPackageNames: Set<String>,
   onItemCompleted: suspend (ScanResult) -> Unit,
-  progress: suspend (processed: Int, total: Int) -> Unit
+  progress: suspend (processed: Int, total: Int) -> Unit,
+  forceFreshScan: Boolean = false
  ): List<ScanResult> = supervisorScope {
   val diagnostics = PackageScanDiagnostics()
   var enumeratedTotal = 0
@@ -418,7 +419,7 @@ class PackageScanner(
        try {
         val packageInfo = loadPackageInfoForScan(packageName, diagnostics)
         logPackageMetadata(packageInfo, diagnostics)
-        scanPackage(packageInfo, scanSessionId, diagnostics) { nextStage ->
+        scanPackage(packageInfo, scanSessionId, diagnostics, forceFreshScan = forceFreshScan) { nextStage ->
          stage = nextStage
          diagnostics.stage(packageName, nextStage, "started")
         }
@@ -788,6 +789,7 @@ class PackageScanner(
   info: PackageInfo,
   scanSessionId: String,
   diagnostics: PackageScanDiagnostics? = null,
+  forceFreshScan: Boolean = false,
   onStageChange: (String) -> Unit = {}
  ): ScanResult {
   var activeStage = "resolve"
@@ -811,7 +813,7 @@ class PackageScanner(
   val isSystemApp = flags and ApplicationInfo.FLAG_SYSTEM != 0
   val isUpdatedSystemApp = flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
   val cacheProfileReady = ensureCurrentAppScanCacheProfile()
-  val cached = if (!cacheProfileReady) null else try {
+  val cached = if (!cacheProfileReady || forceFreshScan) null else try {
    dao.findAppScanCache(info.packageName)
   } catch (cancelled: CancellationException) {
    throw cancelled
@@ -850,7 +852,7 @@ class PackageScanner(
     diagnostics?.fail(info.packageName, "resolve", error)
     null
    }
-   if (cachedVerdict != null && AppScanCachePolicy.canReuse(cachedVerdict)) {
+   if (cachedVerdict != null && AppScanCachePolicy.canReuse(cachedVerdict, forceFreshScan = forceFreshScan)) {
     ScanDebugLog.i("ScanDebug", "pkg_cache_hit pkg=${info.packageName} verdict=$cachedVerdict reason=unchanged_apk userId=${diagnostics?.userId ?: (android.os.Process.myUid() / 100000)}")
     val label = loadPackageLabelOrFallback(info, diagnostics, stageCallback)
     val cachedResult = ScanResult(

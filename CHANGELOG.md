@@ -1,11 +1,12 @@
 # SafeMobile Antivirus Changelog
 
-## 1.10.12 — Static YARA-X/hash release mode
+## 1.10.12 — Live-feed release with local offline fallback
 
-- Adds an explicit `static-yara-hash` release path for YARA-X static DEX inspection and local SHA-256 hash-indicator lookups; it makes no validated ML-protection claim.
-- Keeps the pinned v1.0.1 TFLite asset integrity-checked for reproducibility, while retaining `research_candidate` lifecycle flags and excluding it from `scanForProtection()` verdict input.
-- Uses an Ed25519-verified signed hash database only when a valid signed database is available; freshness and update availability are not guaranteed. Separate configurable HTTPS feeds remain opt-in, unauthenticated by that signature, and review-only (`SUSPICIOUS`) rather than confirmed `THREAT` verdicts.
-- Preserves the versionName `1.10.12` / versionCode `20261215` release identity and existing signing, privacy, YARA-X JNI, alignment, Pro/AdMob and same-SHA validation gates.
+- Makes `live-feed` the default signed APK/AAB release mode and builds the `feedRelease` variant; the offline-only release variant is no longer included in default production outputs.
+- Keeps configured HTTPS indicator-feed synchronization opt-in: users must configure an endpoint and enable in-app sync consent, and the build must include the Ed25519 feed-verification key.
+- Keeps YARA-X static DEX inspection, SHA-256 lookups, cached local indicators and local scanning available without network connectivity; feed matches remain advisory-only (`SUSPICIOUS`), not confirmed `THREAT` verdicts.
+- Keeps the pinned v1.0.1 TFLite asset integrity-checked while retaining `research_candidate` lifecycle flags and excluding it from `scanForProtection()` verdict input; no validated ML-protection claim is made.
+- Preserves the versionName `1.10.12` / versionCode `20261215` identity and the existing signing, privacy, YARA-X JNI, 16 KB alignment, Pro/AdMob and same-SHA validation gates.
 
 
 ## 1.7.4

@@ -5,13 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       release_mode:
-        description: Select the protection mode for this signed release.
+        description: Select live-feed static protection with local offline fallback, or validated-advisory ML.
         required: true
         type: choice
         options:
-          - static-yara-hash
+          - live-feed
           - ml-advisory
-        default: static-yara-hash
+        default: live-feed
       include_test_apk:
         description: Also build and upload a separately signed installable offline Debug test APK.
         required: false
@@ -93,7 +93,7 @@ jobs:
       )
     runs-on: ubuntu-latest
     env:
-      SAFE_MOBILE_RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release_mode || 'static-yara-hash' }}
+      SAFE_MOBILE_RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release_mode || 'live-feed' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -105,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$SAFE_MOBILE_RELEASE_MODE" in
-            static-yara-hash|ml-advisory) ;;
+            live-feed|ml-advisory) ;;
             *) echo "SAFE STOP: Unsupported release mode '$SAFE_MOBILE_RELEASE_MODE'." >&2; exit 1 ;;
           esac
           echo "Selected release mode: $SAFE_MOBILE_RELEASE_MODE"
@@ -244,44 +244,44 @@ jobs:
         run: ./gradlew --no-daemon recordPaparazziDebug
 
       - name: Test bundled YARA rules before production build
-        run: ./gradlew --no-daemon -PsafeMobileReleaseMode="$SAFE_MOBILE_RELEASE_MODE" testOfflineDebugUnitTest
+        run: ./gradlew --no-daemon -PsafeMobileReleaseMode="$SAFE_MOBILE_RELEASE_MODE" testFeedDebugUnitTest testOfflineDebugUnitTest
 
       # Gradle stages the SHA-pinned model into generated assets for integrity checking.
       # Release mode controls eligibility; neither mode may bypass model/schema integrity.
-      - name: Build signed offline APK and Play AAB
+      - name: Build signed live-feed APK and Play AAB
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64: ${{ secrets.DB_SIGNING_PUBLIC_KEY }}
-        run: ./gradlew --no-daemon -PsafeMobileReleaseMode="$SAFE_MOBILE_RELEASE_MODE" assembleOfflineRelease bundleOfflineRelease
+        run: ./gradlew --no-daemon -PsafeMobileReleaseMode="$SAFE_MOBILE_RELEASE_MODE" assembleFeedRelease bundleFeedRelease
 
-      - name: Verify final offline APK/AAB privacy boundary
-        run: python3 scripts/check_release_artifact_privacy.py --offline-only
+      - name: Verify live-feed release APK/AAB privacy boundary
+        run: python3 scripts/check_release_artifact_privacy.py
 
-      - name: Verify ARM YARA-X JNI in final signed offline APK/AAB
+      - name: Verify ARM YARA-X JNI in final signed live-feed APK/AAB
         run: |
           python3 scripts/check_yarax_packaging.py \
             --abis arm64-v8a,armeabi-v7a \
             --artifacts \
-              app/build/outputs/apk/offline/release/app-offline-release.apk \
-              app/build/outputs/bundle/offlineRelease/app-offline-release.aab
+              app/build/outputs/apk/feed/release/app-feed-release.apk \
+              app/build/outputs/bundle/feedRelease/app-feed-release.aab
 
       - name: Verify 16 KB ELF and APK alignment
         run: >-
           python3 scripts/check_16kb_alignment.py
-          app/build/outputs/apk/offline/release/*.apk
-          app/build/outputs/bundle/offlineRelease/*.aab
+          app/build/outputs/apk/feed/release/*.apk
+          app/build/outputs/bundle/feedRelease/*.aab
 
       - name: Verify signed AAB and APK, model schema, YARA and no bundled malware databases
         id: verify-aab
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t aabs < <(find app/build/outputs/bundle/offlineRelease -maxdepth 1 -type f -name '*.aab' -print)
+          mapfile -t aabs < <(find app/build/outputs/bundle/feedRelease -maxdepth 1 -type f -name '*.aab' -print)
           if [[ "${#aabs[@]}" -ne 1 ]]; then
-            echo "SAFE STOP: Expected one signed offline AAB; found ${#aabs[@]}." >&2
+            echo "SAFE STOP: Expected one signed live-feed AAB; found ${#aabs[@]}." >&2
             exit 1
           fi
           aab="${aabs[0]}"
@@ -334,7 +334,7 @@ jobs:
           echo "release_mode=$SAFE_MOBILE_RELEASE_MODE" >> "$GITHUB_OUTPUT"
 
           # Verify the actual installable release APK (not a harmless siren fixture).
-          mapfile -t apks < <(find app/build/outputs/apk/offline/release -maxdepth 1 -type f -name '*.apk' -print)
+          mapfile -t apks < <(find app/build/outputs/apk/feed/release -maxdepth 1 -type f -name '*.apk' -print)
           if [[ "${#apks[@]}" -ne 1 ]]; then
             echo "SAFE STOP: Expected one signed production APK; found ${#apks[@]}." >&2
             exit 1
@@ -438,8 +438,9 @@ jobs:
             echo "## Signed release verification"
             echo "- Version: ${version_name} (versionCode ${version_code})"
             echo "- Release mode: `$SAFE_MOBILE_RELEASE_MODE`"
-            if [[ "$SAFE_MOBILE_RELEASE_MODE" == "static-yara-hash" ]]; then
-              echo "- Protection: YARA-X static DEX inspection and local SHA-256 indicator lookups."
+            if [[ "$SAFE_MOBILE_RELEASE_MODE" == "live-feed" ]]; then
+              echo "- Protection: YARA-X static DEX inspection and local SHA-256 indicator lookups; configured HTTPS threat feeds are opt-in."
+              echo "- Offline fallback: local scanning and cached indicators remain available without network connectivity."
               echo "- ML: pinned research model integrity checked; research candidate excluded from scanForProtection; no ML-protection claim."
             else
               echo "- Protection: validated-advisory mode; model eligibility must pass the explicit source gate."
@@ -573,13 +574,13 @@ jobs:
           else
             tag="safemobile-${SAFE_MOBILE_RELEASE_MODE}-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-run${GITHUB_RUN_NUMBER}"
           fi
-          if [[ "$SAFE_MOBILE_RELEASE_MODE" == "static-yara-hash" ]]; then
-            release_mode_description="YARA-X static DEX inspection and local SHA-256 hash-indicator lookups. The pinned TFLite research candidate is integrity-checked but excluded from scanForProtection verdicts; this release makes no ML-protection claim. Signed hash databases are accepted only after Ed25519 verification. Separately configured HTTPS feeds are opt-in and advisory-only (SUSPICIOUS), not confirmed threat enforcement. Update availability/freshness is not guaranteed."
+          if [[ "$SAFE_MOBILE_RELEASE_MODE" == "live-feed" ]]; then
+            release_mode_description="Live-feed release uses the feed-enabled app variant for configured HTTPS indicator-feed sync. Feed requests remain disabled until the user configures an endpoint, enables the explicit in-app sync-consent setting, and the build has the required Ed25519 verification key. YARA-X static DEX inspection, local SHA-256 lookups, cached indicators and local scanning continue without network connectivity. The pinned TFLite research candidate is integrity-checked but excluded from scanForProtection verdicts; this release makes no ML-protection claim. Signed hash databases are accepted only after Ed25519 verification. Feed matches remain advisory-only (SUSPICIOUS), not confirmed threat enforcement."
           else
             release_mode_description="Validated-advisory ML mode, gated on the model's explicit validated-advisory lifecycle and scanForProtection allowlist. Signed hash databases are accepted only after Ed25519 verification; update availability/freshness is not guaranteed."
           fi
           cat > release-notes.txt <<EOF
-          Signed SafeMobile Antivirus offline APK for manual testing and Android App Bundle (AAB) for Play Console.
+          Signed SafeMobile Antivirus live-feed APK and Android App Bundle (AAB) for Play Console; local scanning remains available as an offline fallback.
           Release mode: ${SAFE_MOBILE_RELEASE_MODE}
           ${release_mode_description}
           The signed SHA-256 database is downloaded only from this repository's GitHub Releases, verified with the embedded Ed25519 trust root before activation, and never packaged in the APK/AAB.

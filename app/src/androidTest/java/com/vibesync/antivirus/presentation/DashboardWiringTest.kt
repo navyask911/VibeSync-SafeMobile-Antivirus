@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -90,7 +91,7 @@ class DashboardWiringTest {
                 activeGuards = 3,
                 totalGuardChecks = 6,
                 isScanning = false,
-                onStartScan = {},
+                onStartScan = { destination = "scan" },
                 folderMonitorActive = true,
                 monitoredFolderCount = 2,
                 hashDatabaseActive = true,
@@ -111,6 +112,11 @@ class DashboardWiringTest {
                 onOpenThreatDb = { destination = "quarantine" }
             )
         }
+
+        composeRule.onNodeWithText(context.getString(R.string.security_scan_now))
+            .performScrollTo().performClick()
+        assertEquals("scan", destination)
+        destination = ""
 
         listOf(
             "Folder & File Sentinel" to "sentinel",
@@ -151,7 +157,11 @@ class DashboardWiringTest {
                 onOpenLiveSentinel = {},
                 onOpenPosture = {},
                 onOpenDetection = {},
-                onOpenThreatDb = {}
+                onOpenThreatDb = {},
+                threatIntelligenceState = ThreatIntelligenceUiState(
+                    feedStateLoaded = true,
+                    activeLocalIndicatorCount = 42
+                )
             )
         }
 
@@ -160,10 +170,24 @@ class DashboardWiringTest {
             substring = true
         ).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ML RESEARCH ONLY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.threat_intelligence_title),
+            substring = true
+        ).performScrollTo().assertIsDisplayed()
+        listOf(
+            context.getString(R.string.threat_intelligence_device_title),
+            context.getString(R.string.a38_threat_world_title),
+            context.getString(R.string.a38_benchmark_title)
+        ).forEach { obsoleteTitle ->
+            assertTrue(
+                composeRule.onAllNodesWithText(obsoleteTitle).fetchSemanticsNodes().isEmpty()
+            )
+        }
     }
 
     @Test
     fun detectionCapabilitiesReportsResearchCandidateAsNotActiveInScans() {
+        var importRequested = false
         render {
             DetectionCapabilitiesScreen(
                 hashDatabaseCapability = HashDatabaseCapability(
@@ -171,7 +195,7 @@ class DashboardWiringTest {
                     reason = "No signed definitions are installed."
                 ),
                 initialSyncPending = false,
-                onImportYaraRulesForReview = {}
+                onImportYaraRulesForReview = { importRequested = true }
             )
         }
 
@@ -183,6 +207,9 @@ class DashboardWiringTest {
             context.getString(R.string.ml_research_only_body),
             substring = true
         ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.detection_capabilities_import_yara))
+            .performScrollTo().performClick()
+        assertTrue(importRequested)
     }
 
     @Test
