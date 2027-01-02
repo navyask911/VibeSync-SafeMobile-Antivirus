@@ -61,6 +61,23 @@ class ThreatEnsembleEvaluatorTest {
     }
 
     @Test
+    fun unsignedConfiguredFeedMatchIsAdvisoryNotConfirmedThreat() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(
+                verdict = ScanVerdict.THREAT,
+                source = DetectionSource.THREAT_INTELLIGENCE_FEED
+            ).copy(
+                threatEventId = "unverified-feed-event",
+                riskScore = 1.0f
+            )
+        )
+        assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
+        assertEquals(DetectionSource.THREAT_INTELLIGENCE_FEED, output.detectionSource)
+        assertEquals(0.55f, output.confidence, 0.0f)
+        assertNull(output.threatEventId)
+    }
+
+    @Test
     fun yaraMatchIsThreatWithNinetyPercentConfidence() {
         val output = ThreatEnsembleEvaluator.evaluate(
             result(verdict = ScanVerdict.THREAT, source = DetectionSource.YARA)
