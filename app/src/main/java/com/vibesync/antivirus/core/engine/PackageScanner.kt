@@ -136,7 +136,7 @@ class PackageScanner(
  )
  private data class PackageApkAssessment(
   val yaraResult: YaraXScanResult,
-  val exactThreat: ScanResult? = null,
+  val hashStageResult: ScanResult? = null,
   val splitIssues: List<String> = emptyList(),
   val archiveFinding: ScanResult? = null,
   val archiveIssues: List<String> = emptyList()
@@ -578,11 +578,11 @@ class PackageScanner(
    val hash = withContext(Dispatchers.Default) { calculator.calculate(file) }
    // Resolve confirmed local hashes and review-only HTTPS feed indicators before deeper inspection.
   // Confirmed hashes remain THREAT; unsigned feed matches remain SUSPICIOUS.
-  val exactThreat = findHashMatchOrAdvisory(file.name, file.name,
+  val hashStageResult = findHashMatchOrAdvisory(file.name, file.name,
    hash.sha256, hash.md5, hash.sha1, hash.bytesRead)
-  if (exactThreat != null) {
+  if (hashStageResult != null) {
    // Hash-stage results return immediately; a feed-only hit is review-only, not a confirmed threat.
-   val evaluated = evaluateWithEnsemble(exactThreat)
+   val evaluated = evaluateWithEnsemble(hashStageResult)
    audit(evaluated, start, scanSessionId)
    return evaluated.copy(durationMs = elapsed(start),
     sourceLocalPath = file.absolutePath, scanSessionId = scanSessionId)
@@ -1022,11 +1022,11 @@ class PackageScanner(
   onStageChange("resolve")
   // The hash engine must run before expensive DEX/YARA/ML work. Preserve the
   // existing signed DB, local DB and optional feed ordering and threat evidence.
-  val exactThreat = findHashMatchOrAdvisory(info.packageName, label,
+  val hashStageResult = findHashMatchOrAdvisory(info.packageName, label,
    hashes.sha256, hashes.md5, hashes.sha1, hashes.bytesRead)
-  if (exactThreat != null) {
-   // Exact hash matches remain an immediate short-circuit: no YARA or ML work runs.
-   val evaluated = evaluateWithEnsemble(exactThreat)
+  if (hashStageResult != null) {
+   // Confirmed hash matches and feed-only review results return before deeper inspection.
+   val evaluated = evaluateWithEnsemble(hashStageResult)
    audit(evaluated, start, scanSessionId, diagnostics)
    onStageChange("verdict")
    diagnostics?.stage(info.packageName, "verdict", "completed")
@@ -1046,8 +1046,8 @@ class PackageScanner(
    apkBytes = fileSize,
    diagnostics = diagnostics
   )
-  apkAssessment.exactThreat?.let { splitThreat ->
-   val detected = splitThreat.copy(
+  apkAssessment.hashStageResult?.let { splitHashResult ->
+   val detected = splitHashResult.copy(
     durationMs = elapsed(start),
     packageName = info.packageName,
     scanSessionId = scanSessionId,
@@ -1248,11 +1248,15 @@ class PackageScanner(
     if (threat != null) {
      return PackageApkAssessment(
       yaraResult = ScanCoveragePolicy.combineYara(results, splitIssues),
-      exactThreat = threat.copy(
+      hashStageResult = threat.copy(
        packageName = packageName,
        scanSessionId = scanSessionId,
        apkSizeBytes = apkBytes,
-       reasons = threat.reasons + "Exact hash match in split APK ${split.name.take(120)}.",
+       reasons = threat.reasons + if (threat.detectionSource == DetectionSource.THREAT_INTELLIGENCE_FEED) {
+        "Advisory feed indicator in split APK ${split.name.take(120)}."
+       } else {
+        "Confirmed exact hash match in split APK ${split.name.take(120)}."
+       },
        analysisStages = listOf("SPLIT_HASH", "VERDICT")
       ),
       splitIssues = splitIssues
@@ -1349,9 +1353,15 @@ class PackageScanner(
      val candidate = exact.copy(
       packageName = ownerPackageName,
       scanSessionId = scanSessionId,
-      reasons = exact.reasons + "Exact hash match in archive entry: ${entry.entryName.take(240)}."
+      reasons = exact.reasons + if (exact.detectionSource == DetectionSource.THREAT_INTELLIGENCE_FEED) {
+       "Advisory feed indicator in archive entry: ${entry.entryName.take(240)}."
+      } else {
+       "Confirmed exact hash match in archive entry: ${entry.entryName.take(240)}."
+      }
      )
-     if (candidate.verdict == ScanVerdict.THREAT) finding = candidate
+     if (candidate.verdict == ScanVerdict.THREAT ||
+      (candidate.verdict == ScanVerdict.SUSPICIOUS && finding?.verdict != ScanVerdict.THREAT)
+     ) finding = candidate
     } else if (entry.bytes.isNotEmpty()) {
      val yara = withContext(Dispatchers.Default) {
       yaraXScanner.scanComponent(entry.entryName, entry.bytes)
