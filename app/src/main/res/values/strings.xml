@@ -294,7 +294,7 @@
     <string name="security_scan_now">Scan now</string>
     <string name="security_last_scan_none">No completed scan yet</string>
     <string name="security_last_scan">Last scan · %1$s</string>
-    <string name="security_scan_coverage">Checks installed APKs and readable shared-storage files against the local definitions available on this device. Results do not certify the device as malware-free.</string>
+    <string name="security_scan_coverage">Checks installed APKs and readable shared-storage files with on-device YARA-X static DEX rules and local SHA-256 indicators available on this device. Results do not certify the device as malware-free.</string>
     <string name="security_limited_storage">Shared-storage access is unavailable. The scan can inspect installed APKs only; file coverage is limited until access is granted.</string>
     <string name="analytics_title">Protection tools</string>
     <string name="analytics_subtitle">A toolkit for your device.</string>
@@ -591,7 +591,7 @@
 <string name="coverage_rules_body">Validated bundled rules check a limited set of literal code patterns. Matches are advisory and do not confirm malware.</string>
 <string name="coverage_rules_unavailable">Bundled rules did not load or pass validation. No code-signature scan is claimed.</string>
 <string name="coverage_model_title">Permission classification model</string>
-<string name="coverage_model_body">No trained, validated and distributable classification model is bundled. Machine learning is disabled.</string>
+<string name="coverage_model_body">A pinned TFLite model is bundled as an unvalidated research candidate only. It is excluded from normal package-scan verdicts; validated ML protection is disabled.</string>
 <string name="coverage_signer_title">Offline signer attestation</string>
 <string name="coverage_signer_body">An independently pinned expected signing-certificate fingerprint has not been configured.</string>
 <string name="coverage_feed_title">Signed feed verification</string>
@@ -660,8 +660,8 @@
 <plurals name="l10n_progress"><item quantity="one">Checked %1$d of %2$d app</item><item quantity="other">Checked %1$d of %2$d apps</item></plurals>
     <string name="scan_detected_by">Detected by: %1$s</string>
     <string name="scan_detected_by_confidence">Detected by: %1$s (%2$d%%)</string>
-    <string name="ml_probability">ML threat probability: %1$d%%</string>
-    <string name="ml_high_finding">ML static heuristic: high score from permissions and API patterns; advisory only, not proof of malware.</string>
+    <string name="ml_probability">Research ML score: %1$d%%</string>
+    <string name="ml_high_finding">Research model review signal: high score from permissions and API patterns; not used in normal scan verdicts and not proof of malware.</string>
     <string name="ml_active_body">Validated on-device static ML model available. Results are advisory and do not prove malware.</string>
     <string name="ml_engine_active_status" translatable="false">AI Engine: Active (Advisory)</string>
     <string name="ml_research_active_body" translatable="false">The pinned model is a research candidate for controlled validation only; normal package scans do not use its score.</string>
