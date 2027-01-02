@@ -79,8 +79,8 @@ object ThreatEnsembleEvaluator {
         ) {
             scoredResult.copy(
                 verdict = ScanVerdict.SUSPICIOUS,
-                confidence = maxOf(scoredResult.confidence, 0.55f),
-                riskScore = maxOf(scoredResult.riskScore, 0.55f),
+                confidence = 0.55f,
+                riskScore = 0.55f,
                 threatEventId = null
             )
         } else {
