@@ -8,6 +8,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -199,16 +201,29 @@ class DashboardWiringTest {
             )
         }
 
-        composeRule.onNodeWithText(
-            context.getString(R.string.ml_engine_research_status),
-            substring = true
-        ).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(
-            context.getString(R.string.ml_research_only_body),
-            substring = true
-        ).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.detection_capabilities_import_yara))
-            .performScrollTo().performClick()
+        // DetectionCapabilitiesScreen uses a LazyColumn. Scroll the list to a
+        // stable model-card title first so the off-screen item is composed before
+        // querying the asynchronous ML readiness text.
+        val detectionList = composeRule.onNode(hasScrollAction())
+        detectionList.performScrollToNode(
+            hasText(context.getString(R.string.coverage_model_title))
+        )
+
+        val researchStatus = context.getString(R.string.ml_engine_research_status)
+        val researchOnlyBody = context.getString(R.string.ml_research_only_body)
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText(researchStatus, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        detectionList.performScrollToNode(hasText(researchStatus, substring = true))
+        composeRule.onNodeWithText(researchStatus, substring = true).assertIsDisplayed()
+
+        detectionList.performScrollToNode(hasText(researchOnlyBody, substring = true))
+        composeRule.onNodeWithText(researchOnlyBody, substring = true).assertIsDisplayed()
+
+        val importYaraText = context.getString(R.string.detection_capabilities_import_yara)
+        detectionList.performScrollToNode(hasText(importYaraText))
+        composeRule.onNodeWithText(importYaraText).performClick()
         assertTrue(importRequested)
     }
 
