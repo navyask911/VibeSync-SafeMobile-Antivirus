@@ -15,16 +15,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Test
 import org.junit.Assume.assumeTrue
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.tensorflow.lite.Interpreter
-import com.vibesync.antivirus.core.engine.DetectionSource
-import com.vibesync.antivirus.core.engine.RiskFinding
-import com.vibesync.antivirus.core.engine.RiskReport
-import com.vibesync.antivirus.core.engine.RiskSeverity
-import com.vibesync.antivirus.core.engine.ScanResult
-import com.vibesync.antivirus.core.engine.ScanVerdict
 
 @RunWith(AndroidJUnit4::class)
 class MachineLearningScannerTest {
