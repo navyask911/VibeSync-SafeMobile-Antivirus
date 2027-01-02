@@ -283,11 +283,20 @@ jobs:
                   "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061"):
                   raise SystemExit("SAFE STOP: bundled model differs from pinned v1.0.1.")
               scanner=Path("app/src/main/java/com/vibesync/antivirus/core/engine/MachineLearningScanner.kt").read_text(encoding="utf-8")
-              required_gate=('MODEL_STATUS = "active"', "MODEL_TRAINED = true",
-                             "MODEL_VALIDATED = true", "MODEL_PRODUCTION_READY = true",
-                             "MODEL_DUMMY_UNTRAINED = false", 'MODEL_STATUS == "active"')
-              if any(item not in scanner for item in required_gate):
-                  raise SystemExit("SAFE STOP: active, SHA-pinned advisory TFLite model gate is missing.")
+              # The bundled v1.0.1-model is intentionally a research candidate, not a
+              # validated advisory or production model. Keep its exact SHA/size pin above,
+              # and verify that the normal protection path cannot consume this candidate.
+              required_lifecycle=(
+                  'private const val MODEL_STATUS = "research_candidate"',
+                  "private const val MODEL_TRAINED = true",
+                  "private const val MODEL_VALIDATED = false",
+                  "private const val MODEL_PRODUCTION_READY = false",
+                  "private const val MODEL_DUMMY_UNTRAINED = false",
+                  "score(listOf(apk), setOf(Availability.RESEARCH_CANDIDATE))",
+                  "score(apks, setOf(Availability.VALIDATED_ADVISORY, Availability.PRODUCTION))",
+              )
+              if any(item not in scanner for item in required_lifecycle):
+                  raise SystemExit("SAFE STOP: pinned research-candidate lifecycle or protection-scoring exclusion is missing.")
               litert_jni = [name for name in names if name.endswith("/libtensorflowlite_jni.so")]
               if not litert_jni:
                   raise SystemExit("SAFE STOP: 16 KB-compatible LiteRT JNI library is missing from the AAB.")
