@@ -649,6 +649,11 @@ jobs:
               "build/siren-test/SHA256SUMS.txt"
             )
           fi
+          # Keep a checksum manifest with explicitly published GitHub Release assets.
+          checksum_manifest="SHA256SUMS-v${version_name}.txt"
+          sha256sum "${release_files[@]}" > "$checksum_manifest"
+          sha256sum --check "$checksum_manifest"
+          release_files+=("$checksum_manifest")
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${release_files[@]}" --clobber
           else
