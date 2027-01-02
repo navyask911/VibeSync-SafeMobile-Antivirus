@@ -1123,7 +1123,13 @@ import kotlinx.coroutines.launch
          )
          else -> Column(
           Modifier.fillMaxSize()
-           .then(if (selectedDestination == "pro") Modifier else Modifier.verticalScroll(contentScrollState))
+           .then(
+            if (selectedDestination == "pro" || selectedDestination == "capabilities") {
+             Modifier
+            } else {
+             Modifier.verticalScroll(contentScrollState)
+            }
+           )
            .padding(horizontal = 16.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp)
          ) {
