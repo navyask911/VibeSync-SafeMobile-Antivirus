@@ -12,6 +12,26 @@ on:
           - static-yara-hash
           - ml-advisory
         default: static-yara-hash
+      include_test_apk:
+        description: Also build and upload a separately signed installable offline Debug test APK.
+        required: false
+        type: boolean
+        default: false
+      include_screenshots:
+        description: Record and upload the Paparazzi four-tab compliance screenshots.
+        required: false
+        type: boolean
+        default: false
+      include_siren_test:
+        description: Build and upload the harmless siren-test APK and matching local definition.
+        required: false
+        type: boolean
+        default: false
+      create_github_release:
+        description: Publish the signed release APK and Play Console AAB to a GitHub Release.
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - "release-apk/**"
@@ -220,6 +240,7 @@ jobs:
           test "$(git hash-object app/src/main/assets/licenses/Inter-OFL.txt)" = 9b2ca37b3ffc77391d8b2ebef4a974ef32bf46ea
 
       - name: Record Paparazzi screenshots for v1.8.1 compliance UI
+        if: ${{ inputs.include_screenshots == true }}
         run: ./gradlew --no-daemon recordPaparazziDebug
 
       - name: Test bundled YARA rules before production build
@@ -434,7 +455,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload signed installable test APK as GitHub Actions artifact
+      - name: Upload signed release APK as GitHub Actions artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-${{ steps.verify-aab.outputs.release_mode }}-Signed-APK-${{ github.run_id }}
@@ -442,7 +463,39 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Build signed installable test APK
+        if: ${{ inputs.include_test_apk == true }}
+        run: ./gradlew --no-daemon -PsafeMobileReleaseMode="$SAFE_MOBILE_RELEASE_MODE" assembleOfflineDebug
+
+      - name: Verify signed installable test APK
+        if: ${{ inputs.include_test_apk == true }}
+        id: verify-test-apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t test_apks < <(find app/build/outputs/apk/offline/debug -maxdepth 1 -type f -name '*.apk' -print)
+          if [[ "${#test_apks[@]}" -ne 1 ]]; then
+            echo "SAFE STOP: Expected one installable offline Debug test APK; found ${#test_apks[@]}." >&2
+            exit 1
+          fi
+          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$apksigner" && test -x "$apksigner"
+          test_apk="${test_apks[0]}"
+          "$apksigner" verify --min-sdk-version 26 --verbose "$test_apk"
+          cp "$test_apk" app-test.apk
+          echo "test_apk_path=app-test.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed installable test APK as GitHub Actions artifact
+        if: ${{ inputs.include_test_apk == true }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-${{ steps.verify-aab.outputs.release_mode }}-Installable-Test-APK-${{ github.run_id }}
+          path: ${{ steps.verify-test-apk.outputs.test_apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Package native four-tab screenshots
+        if: ${{ inputs.include_screenshots == true }}
         shell: bash
         run: |
           set -euo pipefail
@@ -458,6 +511,7 @@ jobs:
           echo "Packaged $snapshot_count Paparazzi screenshots."
 
       - name: Upload four-tab screenshots artifact
+        if: ${{ inputs.include_screenshots == true }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-${{ steps.verify-aab.outputs.release_mode }}-UI-Screenshots-${{ github.run_id }}
@@ -466,9 +520,23 @@ jobs:
           retention-days: 30
 
       - name: Build valid harmless siren-test APK and matching local definition
+        if: ${{ inputs.include_siren_test == true }}
         run: bash scripts/test_siren.sh
 
+      - name: Upload harmless siren-test APK and definition artifact
+        if: ${{ inputs.include_siren_test == true }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-Siren-Test-${{ github.run_id }}
+          path: |
+            build/siren-test/SafeMobile-Siren-Test.apk
+            build/siren-test/siren-test-definitions.json
+            build/siren-test/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publish signed APK and AAB to a new GitHub Release
+        if: ${{ inputs.create_github_release == true }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -545,7 +613,7 @@ jobs:
           One-year prepaid SafeMobile Pro subscription copy, status messaging and restore guidance are translated across all 51 locale folders. Google Play connectivity is required for purchase and restore; the encrypted device-bound entitlement cache supports offline Pro gating. Core scanning remains on-device.
           Current subscriptions can be restored by querying Google Play. The local encrypted expiry cache supports offline entitlement checks; legacy consumed one-time Pro grants remain local-only and cannot be recovered from Google Play after consumption or app-data loss.
           The Threat Intelligence Engine card reads a verified local stats.json cache; missing upstream statistics show the localized updating state.
-          Google Play prepaid subscription product safemobile-pro-1y-subs and the prepaid-1-year base plan (P1Y), regional pricing and eligibility must be configured in Play Console. Verify prepaid checkout and restore with a license tester on the internal testing track before public rollout. This GitHub workflow builds signed APK/AAB artifacts and a GitHub Release; it does not publish to Google Play or process a real payment.
+          Google Play prepaid subscription product safemobile-pro-1y-subs and the prepaid-1-year base plan (P1Y), regional pricing and eligibility must be configured in Play Console. Verify prepaid checkout and restore with a license tester on the internal testing track before public rollout. This GitHub workflow always builds signed APK/AAB artifacts; a GitHub Release is created only when explicitly requested. It does not publish to Google Play or process a real payment.
           v1.0.13: trusted-app options menus, foreground install monitoring with silent receipt notifications, shared immediate/durable local scan processing, and Compose Canvas donut/weekly session charts.
           The reserved no-code siren fixture triggers a labeled five-second diagnostic without importing a database or recording a malware verdict. Android full-screen permission and OEM background restrictions still apply.
           Overlay remediation passes each flagged package URI; Android 11+ may still show its global overlay list.
@@ -562,23 +630,28 @@ jobs:
           Android 11+ blocks protected storage roots in SAF; select an accessible subfolder or a chat-document folder. Skip remains available.
           Device test instructions: https://github.com/navyask911/VibeSync-SafeMobile-Antivirus/blob/${GITHUB_SHA}/docs/SIREN_AND_FOLDER_TESTING.md
           EOF
+          # The default release contains only the production-signed APK and Play AAB.
+          # Extra assets are included only when their matching opt-in input is true.
           release_files=(
-            "${{ steps.verify-aab.outputs.aab_path }}"
             "${{ steps.verify-aab.outputs.apk_path }}"
-            "build/ui-screenshots-v${{ steps.verify-aab.outputs.version_name }}.zip"
-            "build/siren-test/SafeMobile-Siren-Test.apk"
-            "build/siren-test/siren-test-definitions.json"
-            "build/siren-test/SHA256SUMS.txt"
+            "${{ steps.verify-aab.outputs.aab_path }}"
           )
+          if [[ "${{ inputs.include_test_apk }}" == "true" ]]; then
+            release_files+=("${{ steps.verify-test-apk.outputs.test_apk_path }}")
+          fi
+          if [[ "${{ inputs.include_screenshots }}" == "true" ]]; then
+            release_files+=("build/ui-screenshots-v${version_name}.zip")
+          fi
+          if [[ "${{ inputs.include_siren_test }}" == "true" ]]; then
+            release_files+=(
+              "build/siren-test/SafeMobile-Siren-Test.apk"
+              "build/siren-test/siren-test-definitions.json"
+              "build/siren-test/SHA256SUMS.txt"
+            )
+          fi
+          # Keep a checksum manifest with explicitly published GitHub Release assets.
           checksum_manifest="SHA256SUMS-v${version_name}.txt"
-          sha256sum \
-            "${{ steps.verify-aab.outputs.aab_path }}" \
-            "${{ steps.verify-aab.outputs.apk_path }}" \
-            "build/ui-screenshots-v${version_name}.zip" \
-            "build/siren-test/SafeMobile-Siren-Test.apk" \
-            "build/siren-test/siren-test-definitions.json" \
-            "build/siren-test/SHA256SUMS.txt" \
-            > "$checksum_manifest"
+          sha256sum "${release_files[@]}" > "$checksum_manifest"
           sha256sum --check "$checksum_manifest"
           release_files+=("$checksum_manifest")
           if gh release view "$tag" >/dev/null 2>&1; then
