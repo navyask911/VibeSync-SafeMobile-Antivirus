@@ -299,7 +299,7 @@ jobs:
               litert_jni = [name for name in names if name.endswith("/libtensorflowlite_jni.so")]
               if not litert_jni:
                   raise SystemExit("SAFE STOP: 16 KB-compatible LiteRT JNI library is missing from the AAB.")
-              print("Signed AAB verified: base protobuf manifest, LiteRT JNI, pinned model, 215 schema, reviewed YARA and no bundled hash DB; merged manifest policy is checked against its paired signed APK.")
+              print("Signed AAB verified: base protobuf manifest, LiteRT JNI presence, reviewed YARA and no bundled hash DB; model/schema SHA-256 integrity is verified by the mode-aware check immediately after this step, and manifest policy is checked against its paired signed APK.")
           PY
           python3 scripts/check_release_ml_mode.py --release-mode "$SAFE_MOBILE_RELEASE_MODE" --artifact "$aab"
           version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
@@ -506,7 +506,7 @@ jobs:
             tag="safemobile-${SAFE_MOBILE_RELEASE_MODE}-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-run${GITHUB_RUN_NUMBER}"
           fi
           if [[ "$SAFE_MOBILE_RELEASE_MODE" == "static-yara-hash" ]]; then
-            release_mode_description="YARA-X static DEX inspection and local SHA-256 hash-indicator lookups only. The pinned TFLite research candidate is integrity-checked but excluded from scanForProtection verdicts; this release makes no ML-protection claim. Signed hash databases are accepted only after Ed25519 verification, and update availability/freshness is not guaranteed."
+            release_mode_description="YARA-X static DEX inspection and local SHA-256 hash-indicator lookups. The pinned TFLite research candidate is integrity-checked but excluded from scanForProtection verdicts; this release makes no ML-protection claim. Signed hash databases are accepted only after Ed25519 verification. Separately configured HTTPS feeds are opt-in and advisory-only (SUSPICIOUS), not confirmed threat enforcement. Update availability/freshness is not guaranteed."
           else
             release_mode_description="Validated-advisory ML mode, gated on the model's explicit validated-advisory lifecycle and scanForProtection allowlist. Signed hash databases are accepted only after Ed25519 verification; update availability/freshness is not guaranteed."
           fi
