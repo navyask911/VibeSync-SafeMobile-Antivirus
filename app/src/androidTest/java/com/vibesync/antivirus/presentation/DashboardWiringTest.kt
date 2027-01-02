@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -160,6 +161,7 @@ class DashboardWiringTest {
             substring = true
         ).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ML RESEARCH ONLY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("On-device threat intelligence").assertDoesNotExist()
     }
 
     @Test
