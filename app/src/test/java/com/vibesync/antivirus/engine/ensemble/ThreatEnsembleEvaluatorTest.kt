@@ -84,6 +84,7 @@ class ThreatEnsembleEvaluatorTest {
         assertEquals(ScanVerdict.SUSPICIOUS, output.verdict)
         assertEquals(DetectionSource.THREAT_INTELLIGENCE_FEED, output.detectionSource)
         assertEquals(0.55f, output.confidence, 0.0f)
+        assertEquals(0.55f, output.riskScore, 0.0f)
         assertNull(output.threatEventId)
     }
 
