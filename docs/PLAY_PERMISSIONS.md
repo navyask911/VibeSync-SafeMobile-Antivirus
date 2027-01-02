@@ -23,10 +23,11 @@ Google Play's all-files policy asks apps that do not require this permission to 
 1. Before scanning installed apps, show the prominent local scan-access disclosure; the acknowledgement explicitly explains why the app reads installed-app inventory, what is kept locally, and that no package inventory is sent to servers.
 2. Before enabling Downloads Sentinel, explain that monitoring is optional, starts only after the user selects a folder in Android's document picker, scans supported APKs in the selected folder and bounded subfolder depth, and can be stopped/revoked.
 3. Android's document picker is the consent mechanism for the scoped folder URI. Do not replace it with Settings deep-links for all-files access.
-4. The optional `feed` flavor is separate: it requires an explicit in-app network-feed consent toggle and a configured Ed25519 public key before any request is accepted. The offline flavor does not declare INTERNET.
+4. The default `feed` release flavor enables the optional configured HTTPS threat-feed client. Feed requests still require a configured endpoint, explicit in-app sync consent and the build-time Ed25519 verification key. The `offline` flavor disables optional feed synchronization (`OPTIONAL_FEED_ENABLED=false`); the shared main manifest still declares INTERNET for signed-definition updates and disclosed SDK functionality, so network permission alone never activates the optional feed.
 
 ## Release gate
 
 - Submit the accurate `QUERY_ALL_PACKAGES` declaration and prominent-disclosure description in Play Console and wait for review outcome.
-- Inspect merged release manifests, including the default `offlineRelease` APK/AAB, to verify `MANAGE_EXTERNAL_STORAGE`, `READ_EXTERNAL_STORAGE`, and `INTERNET` are absent from the offline build.
+- Inspect the default `feedRelease` APK/AAB merged manifests. Confirm expected INTERNET access for signed-definition updates, absence of `MANAGE_EXTERNAL_STORAGE`, `READ_EXTERNAL_STORAGE` and location permissions, and that optional configured-feed requests remain behind endpoint, in-app consent and Ed25519-key gates.
+- Confirm local scanning and cached local indicators continue to work when the device has no network connection; the offline flavor remains available for dedicated fallback tests but is not included in default release outputs.
 - Test the SAF grant/revocation paths on Android 11+ and legacy supported APIs in the local emulator matrix.
