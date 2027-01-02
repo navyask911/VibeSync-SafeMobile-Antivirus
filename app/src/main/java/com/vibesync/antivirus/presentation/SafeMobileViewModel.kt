@@ -112,6 +112,7 @@ class SafeMobileViewModel(
     private var scanTimeoutJob: Job? = null
     @Volatile private var viewModelScanTimedOut = false
     @Volatile private var isScanRunning = false
+    @Volatile private var isPreparingFreshInstalledScan = false
 
     /** Run the CPU-only score rubric off the main thread; UI state is published on Main. */
     fun updateProtectionAdvisor(inputs: ProtectionAdvisorInputs, snoozedIds: Set<String>) {
@@ -629,8 +630,43 @@ class SafeMobileViewModel(
     }
 
     fun scanInstalled() {
-        refreshInstalledInventory()
-        startBackgroundScan(ScanForegroundService.OP_INSTALLED_APPS, manualScan = true)
+        if (isScanRunning || isPreparingFreshInstalledScan) {
+            Log.w("ScanDebug", "Ignoring installed-app scan request because a scan is already running or being prepared.")
+            return
+        }
+        isPreparingFreshInstalledScan = true
+        viewModelScope.launch {
+            try {
+                mutableState.update { state ->
+                    state.copy(
+                        results = emptyList(),
+                        scanSummary = null,
+                        lastScanAt = null,
+                        processedItems = 0,
+                        totalItems = 0,
+                        currentScanFile = null,
+                        recentScanFiles = emptyList(),
+                        messageResource = null,
+                        messageText = null
+                    )
+                }
+                refreshInstalledInventory()
+                startBackgroundScan(
+                    ScanForegroundService.OP_INSTALLED_APPS,
+                    manualScan = true,
+                    preparingFreshInstalledScan = true
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("ScanDebug", "Could not prepare a fresh installed-app scan.", error)
+                mutableState.update {
+                    it.copy(isScanning = false, messageResource = R.string.scan_failed, messageText = null)
+                }
+            } finally {
+                isPreparingFreshInstalledScan = false
+            }
+        }
     }
     fun scanFull(manualScan: Boolean = true) {
         startBackgroundScan(ScanForegroundService.OP_FULL_DEVICE, manualScan = manualScan)
@@ -647,8 +683,8 @@ class SafeMobileViewModel(
     fun cancelScan() { appContext?.let(ScanForegroundService::stop) }
 
     private fun startBackgroundScan(operation: String, sourceUri: String? = null,
-        packageName: String? = null, manualScan: Boolean) {
-        if (isScanRunning) {
+        packageName: String? = null, manualScan: Boolean, preparingFreshInstalledScan: Boolean = false) {
+        if (isScanRunning || (isPreparingFreshInstalledScan && !preparingFreshInstalledScan)) {
             Log.w("ScanDebug", "Ignoring scan request because another scan is already running.")
             return
         }

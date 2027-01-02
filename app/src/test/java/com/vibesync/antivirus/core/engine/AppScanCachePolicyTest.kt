@@ -28,6 +28,14 @@ class AppScanCachePolicyTest {
     }
 
     @Test
+    fun explicitFreshScanBypassesPreviouslyReusableResults() {
+        listOf(ScanVerdict.NO_MATCH, ScanVerdict.THREAT, ScanVerdict.SUSPICIOUS).forEach { verdict ->
+            assertFalse(AppScanCachePolicy.canReuse(verdict, forceFreshScan = true))
+        }
+        assertTrue(AppScanCachePolicy.canReuse(ScanVerdict.NO_MATCH))
+    }
+
+    @Test
     fun completedVerdictsRemainCacheable() {
         listOf(ScanVerdict.NO_MATCH, ScanVerdict.THREAT, ScanVerdict.SUSPICIOUS).forEach { verdict ->
             assertTrue(AppScanCachePolicy.canReuse(verdict))

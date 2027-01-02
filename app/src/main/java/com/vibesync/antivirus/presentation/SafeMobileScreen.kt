@@ -180,6 +180,7 @@ import kotlinx.coroutines.launch
  val securityIncidents by repository.observeRecentSecurityIncidents().collectAsStateWithLifecycle(initialValue = emptyList())
  var showV17ProtectionSetupSheet by rememberSaveable { mutableStateOf(false) }
  var selectedDestination by rememberSaveable { mutableStateOf("home") }
+ var startInstalledScanOnScanTabEntry by rememberSaveable { mutableStateOf(false) }
  var showLanguagePicker by rememberSaveable { mutableStateOf(false) }
  var isSubscriptionExpanded by rememberSaveable { mutableStateOf(false) }
  var settingsSubRoute by rememberSaveable { mutableStateOf(SettingsSubRoute.ROOT) }
@@ -289,6 +290,15 @@ import kotlinx.coroutines.launch
   else -> Icons.Outlined.CheckCircle
  }
  val lifecycleOwner = LocalLifecycleOwner.current
+ val safeNavigateToDestination: (String) -> Unit = { destination ->
+  if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+   tabNavController.currentDestination != null) {
+   runCatching { navigateToDestination(destination) }
+    .onFailure { android.util.Log.w("SafeMobileNavigation", "Navigation to $destination failed.", it) }
+  } else {
+   android.util.Log.w("SafeMobileNavigation", "Ignoring navigation to $destination while the screen is inactive.")
+  }
+ }
  val connectivity=remember { ConnectivityMonitor(context) }
  val connected by connectivity.online.collectAsStateWithLifecycle()
  val online = BuildConfig.OPTIONAL_FEED_ENABLED && connected
@@ -303,6 +313,14 @@ import kotlinx.coroutines.launch
  var pendingSensitiveAction by remember { mutableStateOf<(() -> Unit)?>(null) }
  val requestPrivacyAcknowledgement: (() -> Unit) -> Unit = { action ->
   if (privacyAccepted) action() else { pendingSensitiveAction = action; showPrivacyDisclosure = true }
+ }
+ LaunchedEffect(selectedDestination, startInstalledScanOnScanTabEntry, state.isScanning) {
+  if (selectedDestination == "scan" && startInstalledScanOnScanTabEntry) {
+   startInstalledScanOnScanTabEntry = false
+   if (!state.isScanning && lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+    requestPrivacyAcknowledgement { vm.scanInstalled() }
+   }
+  }
  }
  var monitoringRunning by remember(context) { mutableStateOf(isStorageSentinelRunning(context) && StorageAccessPreferences.hasAccess(context)) }
  var pendingUninstallPackage by remember { mutableStateOf<String?>(null) }
@@ -871,7 +889,11 @@ import kotlinx.coroutines.launch
         com.vibesync.antivirus.ui.theme.AppTheme.MIDNIGHT -> com.vibesync.antivirus.ui.theme.AppTheme.OLED
        })
       },
-      onLanguageClick = { showLanguagePicker = true },
+      onLanguageClick = {
+       if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+        showLanguagePicker = true
+       }
+      },
       onProClick = openProSafely,
       onBack = { if (!tabNavController.popBackStack()) navigateToDestination("home") }
      )
@@ -882,7 +904,7 @@ import kotlinx.coroutines.launch
        V17BottomNavigationBar(
         selectedTab = if (activeTopTab == "dashboard") "home" else activeTopTab,
         isDark = appTheme != com.vibesync.antivirus.ui.theme.AppTheme.LIGHT,
-        onSelect = { navigateToDestination(it) }
+        onSelect = { safeNavigateToDestination(it) }
        )
       }
       if (adMobState.adsReady && !adMobState.isPro) AdMobBanner(adMobManager)
@@ -930,14 +952,23 @@ import kotlinx.coroutines.launch
           signedThreatIndicatorCount = state.hashDatabaseCapability.indicatorCount,
           yaraEngineActive = BundledYaraEngine.capability.active,
           isScanning = state.isScanning,
-          onStartScan = { requestPrivacyAcknowledgement { vm.scanFull() } },
+          onStartScan = {
+           if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            startInstalledScanOnScanTabEntry = true
+            safeNavigateToDestination("scan")
+           }
+          },
           liveSentinelActive = installSentinelRunning,
           posturePassed = postureState.report?.highRiskAppCount?.let { (8 - it.coerceIn(0, 8)).coerceIn(0, 8) },
           quarantinedFilesCount = state.quarantinedFiles.size,
-          onOpenSetup = { showV17ProtectionSetupSheet = true },
+          onOpenSetup = {
+           if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            showV17ProtectionSetupSheet = true
+           }
+          },
           onOpenLiveSentinel = { navigateToDestination("sentinel") },
           onOpenPosture = { navigateToDestination("posture"); if (privacyAccepted) postureVm.refreshAuditSilently() },
-          onOpenDetection = { navigateToDestination("capabilities") },
+          onOpenDetection = { safeNavigateToDestination("capabilities") },
           onOpenThreatDb = { navigateToDestination("quarantine") },
           onOpenPrivacy = { navigateToDestination("privacy") },
           onOpenSettings = { navigateToDestination("settings") },
@@ -1424,7 +1455,15 @@ import kotlinx.coroutines.launch
           initialSyncPending = initialHashSyncPending,
            yaraMatchCount = state.results.sumOf { it.riskReport?.yaraResult?.matches?.size ?: 0 },
            yaraMatchedRuleNames = state.results.flatMap { it.riskReport?.yaraResult?.matchedRules.orEmpty() }.distinct(),
-          onImportYaraRulesForReview = { pendingYaraPicker.launch(arrayOf("text/plain", "application/octet-stream", "application/x-yara")) },
+          onImportYaraRulesForReview = {
+           if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            runCatching {
+             pendingYaraPicker.launch(arrayOf("text/plain", "application/octet-stream", "application/x-yara"))
+            }.onFailure {
+             android.util.Log.w("DetectionCapabilities", "Could not open the YARA rule picker.", it)
+            }
+           }
+          },
           onRefreshHashDatabase = vm::refreshHashDatabaseCapability,
           threatIntelligenceState = state.threatIntelligence,
           onRefreshThreatIntelligence = vm::refreshThreatIntelligenceStats
@@ -1454,7 +1493,11 @@ import kotlinx.coroutines.launch
      isDark = appTheme != com.vibesync.antivirus.ui.theme.AppTheme.LIGHT,
      batteryActive = batteryUnrestricted,
      safActive = storageAccessGranted,
-     onDismiss = { showV17ProtectionSetupSheet = false },
+     onDismiss = {
+      if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+       showV17ProtectionSetupSheet = false
+      }
+     },
      onBatteryToggle = toggleBatteryGuard,
      onSafToggle = toggleSafGuard
     )

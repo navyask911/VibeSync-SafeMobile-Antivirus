@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify the pinned model bytes and release-mode ML eligibility for an APK/AAB.
 
-The static-yara-hash mode deliberately ships no ML protection contribution. The
+The live-feed mode deliberately ships no ML protection contribution. The
 ml-advisory mode is accepted only after the source is explicitly validated as
 advisory and scanForProtection accepts that state.
 """
@@ -29,7 +29,7 @@ def stop(message: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--release-mode", choices=("static-yara-hash", "ml-advisory"), required=True)
+    parser.add_argument("--release-mode", choices=("live-feed", "ml-advisory"), required=True)
     parser.add_argument("--artifact", type=Path, required=True)
     args = parser.parse_args()
 
@@ -92,7 +92,7 @@ def main() -> int:
     if "Availability.RESEARCH_CANDIDATE" in protection_entry:
         stop("research-candidate availability must never enter scanForProtection")
 
-    if args.release_mode == "static-yara-hash":
+    if args.release_mode == "live-feed":
         required_state = (
             'private const val MODEL_STATUS = "research_candidate"',
             "private const val MODEL_TRAINED = true",
@@ -103,9 +103,9 @@ def main() -> int:
             "!flags.validated && !flags.productionReady",
         )
         if any(state not in scanner for state in required_state):
-            stop("static-yara-hash requires the unchanged inactive research-candidate model lifecycle")
+            stop("live-feed requires the unchanged inactive research-candidate model lifecycle")
         print(
-            f"static-yara-hash verified for {args.artifact}: pinned model/schema integrity only; "
+            f"live-feed verified for {args.artifact}: pinned model/schema integrity only; "
             "research ML excluded from scanForProtection."
         )
     else:

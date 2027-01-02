@@ -40,11 +40,11 @@ class MachineLearningScannerTest {
             assertNull("Malformed APKs must fail closed in the controlled research path.",
                 scanner.scanResearchCandidate(malformed))
 
-            if (BuildConfig.RELEASE_MODE == "static-yara-hash") {
+            if (BuildConfig.RELEASE_MODE == "live-feed") {
                 val fusion = ThreatEnsembleEvaluator.evaluate(
                     ScanResult(
-                        packageOrPath = "static-mode.apk",
-                        displayName = "Static mode fixture",
+                        packageOrPath = "live-feed-mode.apk",
+                        displayName = "Live-feed fixture",
                         sha256 = "a".repeat(64),
                         md5 = "b".repeat(32),
                         verdict = ScanVerdict.SUSPICIOUS,
@@ -63,7 +63,7 @@ class MachineLearningScannerTest {
                     mlAvailability = MachineLearningScanner.Availability.RESEARCH_CANDIDATE
                 )
                 assertEquals(
-                    "A research-candidate probability must not turn static-mode YARA suspicion into THREAT.",
+                    "A research-candidate probability must not turn live-feed YARA suspicion into THREAT.",
                     ScanVerdict.SUSPICIOUS,
                     fusion.verdict
                 )

@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Security
@@ -106,14 +105,6 @@ internal fun A38ShieldHome(
     val activeGuardCount = activeGuards.coerceIn(0, guardCapacity)
     val activeYaraRules = if (yaraEngineActive) yaraRuleCount.coerceAtLeast(0) else 0
     val activeIndicators = if (hashDatabaseActive) signedThreatIndicatorCount.coerceAtLeast(0) else 0
-    val feedMode = when (threatIntelligenceState.feedRemoteMode) {
-        ThreatFeedRemoteMode.OFFLINE_BUILD -> stringResource(R.string.threat_intelligence_feed_offline_status)
-        ThreatFeedRemoteMode.NOT_CONFIGURED -> stringResource(R.string.threat_intelligence_feed_not_configured_status)
-        ThreatFeedRemoteMode.CONSENT_DISABLED -> stringResource(R.string.threat_intelligence_feed_consent_disabled_status)
-        ThreatFeedRemoteMode.VERIFICATION_KEY_UNAVAILABLE -> stringResource(R.string.threat_intelligence_feed_key_missing_status)
-        ThreatFeedRemoteMode.ENABLED -> threatIntelligenceState.feedSyncStatus?.replace('_', ' ')
-            ?: stringResource(R.string.threat_intelligence_feed_awaiting_status)
-    }
 
     Column(
         modifier = Modifier
@@ -350,42 +341,11 @@ internal fun A38ShieldHome(
                 }
             }
 
-            A38SectionHeading(
-                title = stringResource(R.string.a38_threat_world_title),
-                subtitle = stringResource(R.string.a38_threat_world_subtitle),
-                icon = Icons.Outlined.Hub,
-                tint = green
-            )
-            BenchmarkResultsPanel()
-            A38SurfaceCard {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.threat_intelligence_device_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = foreground
-                    )
-                    A38MetricRow(
-                        label = stringResource(R.string.a38_local_indicators),
-                        value = activeIndicators.toString()
-                    )
-                    A38MetricRow(
-                        label = stringResource(R.string.a38_yara_rules),
-                        value = activeYaraRules.toString()
-                    )
-                    A38MetricRow(
-                        label = stringResource(R.string.a38_feed_mode),
-                        value = feedMode
-                    )
-                }
-            }
             ThreatIntelligenceCard(
                 state = threatIntelligenceState,
                 onRefresh = onRefreshThreatIntelligence,
-                showRefreshAction = true
+                showRefreshAction = true,
+                showDeviceTitle = false
             )
 
             if (activeGuardCount < guardCapacity) {

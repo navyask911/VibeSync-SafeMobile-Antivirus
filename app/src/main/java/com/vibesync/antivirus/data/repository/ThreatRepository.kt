@@ -567,13 +567,21 @@ class ThreatRepository(
   definitionLoader.importBundledIfEmpty()
   val done = database.threatDao().scanSessionItemKeys(scanSessionId)
    .filter { it.startsWith("app:") }.map { it.removePrefix("app:") }.toSet()
+  val forceFreshScan = done.isEmpty()
+  if (forceFreshScan) {
+   // A new manual installed-app run must not silently reuse an old verdict for an
+   // unchanged APK. Resume/retry sessions have checkpoints and retain their cache.
+   database.threatDao().clearAppScanCache()
+   ScanDebugLog.i("ScanDebug", "pkg_cache_bypass reason=fresh_installed_apps_scan")
+  }
   withInstalledAppScanTimeout {
    scanner.scanInstalledAppsForSession(scanSessionId, completedPackageNames = done,
     onItemCompleted = { result ->
      ScanDebugLog.d("ScanDebug", "Scanning: ${result.packageName ?: result.displayName}")
      recordScanItemCompleted(scanSessionId, "app:" + (result.packageName ?: result.displayName), "app", result)
     },
-    progress = { scanned, total -> updateScanSessionTotal(scanSessionId, total); progress(scanned, total) })
+    progress = { scanned, total -> updateScanSessionTotal(scanSessionId, total); progress(scanned, total) },
+    forceFreshScan = forceFreshScan)
   }
  }
 
