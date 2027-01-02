@@ -48,7 +48,8 @@ fun DetectionCapabilitiesScreen(
     onImportYaraRulesForReview: () -> Unit,
     onRefreshHashDatabase: () -> Unit = {},
     threatIntelligenceState: ThreatIntelligenceUiState = ThreatIntelligenceUiState(),
-    onRefreshThreatIntelligence: () -> Unit = {}
+    onRefreshThreatIntelligence: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -80,7 +81,7 @@ fun DetectionCapabilitiesScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

@@ -1457,6 +1457,7 @@ import kotlinx.coroutines.launch
         }
         if (selectedDestination == "capabilities") {
          DetectionCapabilitiesScreen(
+          modifier = Modifier.weight(1f),
           hashDatabaseCapability = state.hashDatabaseCapability,
           initialSyncPending = initialHashSyncPending,
            yaraMatchCount = state.results.sumOf { it.riskReport?.yaraResult?.matches?.size ?: 0 },
