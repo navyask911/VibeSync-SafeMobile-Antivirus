@@ -677,7 +677,7 @@
     <string name="threat_intelligence_accuracy_research" translatable="false">Historical Drebin holdout accuracy</string>
     <string name="threat_intelligence_downloads_release_assets" translatable="false">GitHub model-file downloads</string>
     <string name="threat_intelligence_research_snapshot" translatable="false">Research data timestamp</string>
-    <string name="threat_intelligence_research_note" translatable="false">These are upstream research and release statistics, not live detection results. On-device protection is provided by the local detection layers below.</string>
+    <string name="threat_intelligence_research_note" translatable="false">Research context only; detection stays on-device.</string>
     <string name="threat_intelligence_samples">Malware samples in Drebin research pool</string>
     <string name="threat_intelligence_accuracy">Historical Drebin holdout accuracy</string>
     <string name="threat_intelligence_downloads">GitHub model-file downloads</string>
@@ -685,7 +685,7 @@
     <string name="threat_intelligence_downloads_checked" translatable="false">Model downloads checked</string>
     <string name="threat_intelligence_updating" translatable="false">Loading local intelligence…</string>
     <string name="threat_intelligence_samples_caveat" translatable="false">Available labelled research feature rows; not apps scanned on this device.</string>
-    <string name="threat_intelligence_accuracy_caveat" translatable="false">Historical Drebin TFLite holdout only; not contemporary APK detection efficacy or production validation.</string>
+    <string name="threat_intelligence_accuracy_caveat" translatable="false">Historical research metric; not live detection.</string>
     <string name="threat_intelligence_downloads_caveat" translatable="false">Cumulative downloads of published malware_model.tflite release assets; not unique users or installations.</string>
     <string name="threat_intelligence_downloads_as_of_snapshot" translatable="false">Download count has no separate refresh timestamp; research snapshot time shown above.</string>
     <string name="threat_intelligence_model_version" translatable="false">Research model: %1$s</string>
