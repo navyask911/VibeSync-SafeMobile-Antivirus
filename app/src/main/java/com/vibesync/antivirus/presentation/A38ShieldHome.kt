@@ -207,7 +207,9 @@ internal fun A38ShieldHome(
                     Text(
                         stringResource(R.string.a38_score_description),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = muted
+                        color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         stringResource(
