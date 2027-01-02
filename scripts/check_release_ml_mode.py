@@ -115,9 +115,11 @@ def main() -> int:
             "private const val MODEL_VALIDATED = true",
             "private const val MODEL_PRODUCTION_READY = false",
             "private const val MODEL_DUMMY_UNTRAINED = false",
+            'flags.status == "validated_advisory"',
+            "flags.validated && !flags.productionReady",
         )
         if any(state not in scanner for state in required_state):
-            stop("ml-advisory requires an explicitly validated advisory model; candidate lifecycle is not eligible")
+            stop("ml-advisory requires an explicitly validated advisory model and matching availability resolver; candidate lifecycle is not eligible")
         print(
             f"ml-advisory verified for {args.artifact}: pinned model/schema integrity and validated-advisory "
             "eligibility checks passed."
