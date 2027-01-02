@@ -7,7 +7,7 @@
     <string name="a38_score_label">PROTECTION SCORE</string>
     <string name="a38_status_label">PROTECTION STATUS</string>
     <string name="a38_score_title">On-Device Protection Score</string>
-    <string name="a38_score_description">Computed locally from active protection checks, local scan activity and guard configuration. It is an advisory configuration score, not a measure of malware detection.</string>
+    <string name="a38_score_description">A local setup score, not a malware detection rating.</string>
     <string name="a38_score_meta">%1$d / %2$d protection checks active · %3$s</string>
     <string name="a38_why_title">Why SafeMobile</string>
     <string name="a38_privacy_title">Privacy by Design</string>
@@ -23,7 +23,7 @@
     <string name="a38_android_notice_title">Native Android protection</string>
     <string name="a38_android_notice_description">SafeMobile is not a browser sandbox. File, folder and installed-app inspection run in the native Android app and respect Android access grants.</string>
     <string name="a38_threat_world_title">Threat Defense World</string>
-    <string name="a38_threat_world_subtitle">Measured research snapshot alongside your local indicator store.</string>
+    <string name="a38_threat_world_subtitle">Research context for local indicators.</string>
     <string name="a38_benchmark_title">Threat Intelligence Snapshot</string>
     <string name="a38_benchmark_scanned">APKs scanned</string>
     <string name="a38_benchmark_confirmed">Confirmed TPR / FPR</string>

@@ -169,8 +169,13 @@ private fun AdvisorAccordion(
                                 }
                             }
                             Text(stringResource(R.string.v140_security_risk_explained), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(item.detailResource), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(item.detailResource),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = if (item.id == "notifications_on") 1 else Int.MAX_VALUE,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (item.destination != "scan") {
                                     Button(

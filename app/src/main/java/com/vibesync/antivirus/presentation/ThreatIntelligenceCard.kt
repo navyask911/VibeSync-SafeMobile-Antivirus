@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Biotech
-import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import com.vibesync.antivirus.R
@@ -103,41 +103,15 @@ internal fun ThreatIntelligenceCardContent(
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
                 )
                 IntelligenceTextRow(
-                    stringResource(R.string.threat_intelligence_last_intelligence_update),
-                    stringResource(R.string.threat_intelligence_sync_not_synced)
-                )
-                IntelligenceTextRow(
                     stringResource(R.string.threat_intelligence_last_checked),
                     stringResource(R.string.threat_intelligence_sync_not_synced)
                 )
             } else {
                 IntelligenceMetric(
-                    R.string.threat_intelligence_samples_research,
-                    integers.format(release.totalMalwareSamples),
-                    Icons.Outlined.Biotech,
-                    stringResource(R.string.threat_intelligence_samples_caveat)
-                )
-                IntelligenceMetric(
                     R.string.threat_intelligence_accuracy_research,
                     percent.format(release.accuracyFraction),
                     Icons.Outlined.Insights,
                     stringResource(R.string.threat_intelligence_accuracy_caveat)
-                )
-                IntelligenceMetric(
-                    R.string.threat_intelligence_downloads_release_assets,
-                    integers.format(release.totalDownloads),
-                    Icons.Outlined.CloudDownload,
-                    stringResource(R.string.threat_intelligence_downloads_caveat)
-                )
-                IntelligenceMetric(
-                    R.string.threat_intelligence_research_snapshot,
-                    formatResearchTimestamp(release.lastUpdated, locale, zone),
-                    Icons.Outlined.Update
-                )
-                IntelligenceTextRow(
-                    stringResource(R.string.threat_intelligence_last_intelligence_update),
-                    release.publishedAt?.let { formatResearchTimestamp(it, locale, zone) }
-                        ?: stringResource(R.string.threat_intelligence_published_not_provided)
                 )
                 IntelligenceTextRow(
                     stringResource(R.string.threat_intelligence_last_checked),
@@ -151,33 +125,9 @@ internal fun ThreatIntelligenceCardContent(
                     Text(stringResource(R.string.threat_intelligence_sync_running),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                if (release.downloadsLastUpdated != null) {
-                    IntelligenceTextRow(
-                        stringResource(R.string.threat_intelligence_downloads_checked),
-                        formatResearchTimestamp(release.downloadsLastUpdated, locale, zone)
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.threat_intelligence_downloads_as_of_snapshot),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                }
                 release.modelVersion?.let {
                     Text(stringResource(R.string.threat_intelligence_model_version, it),
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-                if (release.isStale) {
-                    Text(
-                        stringResource(R.string.threat_intelligence_upstream_stale),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.tertiary
-                    )
-                    Text(
-                        stringResource(R.string.threat_intelligence_upstream_stale_age, formatUpstreamAge(release, integers)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.tertiary
-                    )
                 }
             }
 
@@ -300,8 +250,13 @@ internal fun ThreatIntelligenceCardContent(
                 Text(stringResource(R.string.threat_intelligence_live_dashboard_link),
                     style = MaterialTheme.typography.labelMedium)
             }
-            Text(stringResource(R.string.threat_intelligence_research_note),
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(
+                stringResource(R.string.threat_intelligence_research_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -329,26 +284,6 @@ private fun feedModeNote(mode: ThreatFeedRemoteMode): String = when (mode) {
     ThreatFeedRemoteMode.ENABLED -> stringResource(R.string.threat_intelligence_feed_enabled_note)
 }
 
-@Composable
-private fun formatUpstreamAge(release: ThreatIntelligenceReleaseStatsUi, integers: NumberFormat): String {
-    val days = release.elapsedAgeDays ?: return stringResource(R.string.threat_intelligence_age_less_than_hour)
-    val hours = release.elapsedAgeHours ?: 0L
-    val dayCount = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    val hourCount = hours.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    val dayLabel = if (dayCount > 0) {
-        val resource = if (dayCount == 1) R.string.threat_intelligence_age_day_format
-            else R.string.threat_intelligence_age_days_format
-        stringResource(resource, integers.format(days))
-    } else null
-    val hourLabel = if (hourCount > 0) {
-        val resource = if (hourCount == 1) R.string.threat_intelligence_age_hour_format
-            else R.string.threat_intelligence_age_hours_format
-        stringResource(resource, integers.format(hours))
-    } else null
-    val age = listOfNotNull(dayLabel, hourLabel).joinToString(" ")
-    return if (age.isNotBlank()) age else stringResource(R.string.threat_intelligence_age_less_than_hour)
-}
-
 private fun formatResearchTimestamp(value: String, locale: Locale, zone: ZoneId): String {
     val dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
         .withLocale(locale).withZone(zone)
@@ -365,11 +300,30 @@ private fun formatFeedTimestamp(timestamp: Long, locale: Locale, zone: ZoneId): 
 
 @Composable
 private fun IntelligenceTextRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(0.46f).widthIn(min = 0.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false
+        )
+        Text(
+            value,
+            modifier = Modifier.weight(0.54f).widthIn(min = 0.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false
+        )
     }
 }
 
@@ -389,7 +343,13 @@ private fun IntelligenceMetric(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             supportingText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
