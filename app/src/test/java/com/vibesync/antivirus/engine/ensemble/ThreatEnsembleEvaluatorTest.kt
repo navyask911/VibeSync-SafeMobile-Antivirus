@@ -61,6 +61,16 @@ class ThreatEnsembleEvaluatorTest {
     }
 
     @Test
+    fun signedDatabaseHashMatchRemainsConfirmedThreat() {
+        val output = ThreatEnsembleEvaluator.evaluate(
+            result(verdict = ScanVerdict.THREAT, source = DetectionSource.SIGNED_DATABASE)
+        )
+        assertEquals(ScanVerdict.THREAT, output.verdict)
+        assertEquals(DetectionSource.SIGNED_DATABASE, output.detectionSource)
+        assertEquals(1.0f, output.confidence, 0.0f)
+    }
+
+    @Test
     fun unsignedConfiguredFeedMatchIsAdvisoryNotConfirmedThreat() {
         val output = ThreatEnsembleEvaluator.evaluate(
             result(
