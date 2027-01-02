@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.vibesync.antivirus.R
 import com.vibesync.antivirus.core.engine.ScanResult
@@ -199,16 +201,22 @@ class DashboardWiringTest {
             )
         }
 
-        composeRule.onNodeWithText(
-            context.getString(R.string.ml_engine_research_status),
-            substring = true
-        ).performScrollTo().assertIsDisplayed()
+        val detectionList = composeRule.onNodeWithTag("detection-capabilities.list")
+        detectionList.performScrollToNode(hasTestTag("detection-capabilities.ml-status"))
+
+        val researchStatus = context.getString(R.string.ml_engine_research_status)
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText(researchStatus, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(researchStatus, substring = true).assertIsDisplayed()
         composeRule.onNodeWithText(
             context.getString(R.string.ml_research_only_body),
             substring = true
-        ).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.detection_capabilities_import_yara))
-            .performScrollTo().performClick()
+        ).assertIsDisplayed()
+
+        detectionList.performScrollToNode(hasTestTag("detection-capabilities.import-yara"))
+        composeRule.onNodeWithTag("detection-capabilities.import-yara").performClick()
         assertTrue(importRequested)
     }
 

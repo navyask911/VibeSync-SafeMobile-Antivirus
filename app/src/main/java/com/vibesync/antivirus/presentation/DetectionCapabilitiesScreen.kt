@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +82,7 @@ fun DetectionCapabilitiesScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().testTag("detection-capabilities.list"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -274,6 +275,11 @@ fun DetectionCapabilitiesScreen(
                         )
                         Text(
                             statusText,
+                            modifier = if (layer.id == "tflite-permission-model") {
+                                Modifier.testTag("detection-capabilities.ml-status")
+                            } else {
+                                Modifier
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -290,7 +296,7 @@ fun DetectionCapabilitiesScreen(
         item(key = "import-yara-rules") {
             OutlinedButton(
                 onClick = { runWhenStarted(onImportYaraRulesForReview) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("detection-capabilities.import-yara")
             ) {
                 Text(stringResource(R.string.detection_capabilities_import_yara))
             }

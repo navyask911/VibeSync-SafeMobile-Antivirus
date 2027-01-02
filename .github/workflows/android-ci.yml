@@ -2,7 +2,7 @@ name: Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, "release/**", "feat/v1.8.0-brand-privacy-notifications"]
+    branches: [main, "release/**", "feat/v1.8.0-brand-privacy-notifications", "fix/android-ci-shard0-lazycolumn-tests"]
   pull_request:
     branches: [main, "feat/**", "phase/**", "feature/**", "fix/**"]
 permissions:
