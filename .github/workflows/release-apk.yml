@@ -3,6 +3,15 @@ name: Build and publish signed SafeMobile APK and Play AAB
 
 on:
   workflow_dispatch:
+    inputs:
+      release_mode:
+        description: Select the protection mode for this signed release.
+        required: true
+        type: choice
+        options:
+          - static-yara-hash
+          - ml-advisory
+        default: static-yara-hash
   push:
     branches:
       - "release-apk/**"
@@ -63,11 +72,23 @@ jobs:
            contains(github.event.head_commit.message, '[release-v1.10.12]')))
       )
     runs-on: ubuntu-latest
+    env:
+      SAFE_MOBILE_RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release_mode || 'static-yara-hash' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Validate selected release mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$SAFE_MOBILE_RELEASE_MODE" in
+            static-yara-hash|ml-advisory) ;;
+            *) echo "SAFE STOP: Unsupported release mode '$SAFE_MOBILE_RELEASE_MODE'." >&2; exit 1 ;;
+          esac
+          echo "Selected release mode: $SAFE_MOBILE_RELEASE_MODE"
 
       - name: Wait for same-commit Android CI, locale audit and Paparazzi gates
         if: github.ref_type == 'branch' && (github.ref_name == 'release/v1.10.8-final' || (github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-v1.10.12]'))))
@@ -202,10 +223,10 @@ jobs:
         run: ./gradlew --no-daemon recordPaparazziDebug
 
       - name: Test bundled YARA rules before production build
-        run: ./gradlew --no-daemon testOfflineDebugUnitTest
+        run: ./gradlew --no-daemon -PsafeMobileReleaseMode="$SAFE_MOBILE_RELEASE_MODE" testOfflineDebugUnitTest
 
-      # Gradle already stages the SHA-pinned active advisory model into generated assets.
-      # Do not also download into src/main/assets (duplicate merge entry).
+      # Gradle stages the SHA-pinned model into generated assets for integrity checking.
+      # Release mode controls eligibility; neither mode may bypass model/schema integrity.
       - name: Build signed offline APK and Play AAB
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -213,7 +234,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64: ${{ secrets.DB_SIGNING_PUBLIC_KEY }}
-        run: ./gradlew --no-daemon assembleOfflineRelease bundleOfflineRelease
+        run: ./gradlew --no-daemon -PsafeMobileReleaseMode="$SAFE_MOBILE_RELEASE_MODE" assembleOfflineRelease bundleOfflineRelease
 
       - name: Verify final offline APK/AAB privacy boundary
         run: python3 scripts/check_release_artifact_privacy.py --offline-only
@@ -245,7 +266,7 @@ jobs:
           aab="${aabs[0]}"
           jarsigner -verify "$aab" | grep -qi 'jar verified'
           python3 - "$aab" <<'PY'
-          import gzip,hashlib,json,sys,zipfile
+          import gzip,sys,zipfile
           from pathlib import Path
           aab=sys.argv[1]
           with zipfile.ZipFile(aab) as z:
@@ -275,46 +296,12 @@ jobs:
                   n.split("/")[-1].startswith(("hashes.hsb","hashes.hdb","hashes.sdb","hashes.s1b"))
               )]
               if bad: raise SystemExit("SAFE STOP: bundled MalwareBazaar database found: "+str(bad))
-              schema=json.loads(z.read("base/assets/feature_schema.json"))
-              if len(schema)!=215 or list(schema)!=[str(i) for i in range(215)]:
-                  raise SystemExit("SAFE STOP: wrong 215-feature schema.")
-              model=z.read("base/assets/model.tflite")
-              if len(model)!=18584 or hashlib.sha256(model).hexdigest()!=(
-                  "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061"):
-                  raise SystemExit("SAFE STOP: bundled model differs from pinned v1.0.1.")
-              scanner=Path("app/src/main/java/com/vibesync/antivirus/core/engine/MachineLearningScanner.kt").read_text(encoding="utf-8")
-              # The shipped v1.0.1 model is an integrity-pinned research candidate,
-              # not an approved protection model. Verify that its lifecycle stays disabled
-              # until independent validation is approved; never promote it in this release gate.
-              required_candidate_state=(
-                  'MODEL_STATUS = "research_candidate"',
-                  "MODEL_TRAINED = true",
-                  "MODEL_VALIDATED = false",
-                  "MODEL_PRODUCTION_READY = false",
-                  "MODEL_DUMMY_UNTRAINED = false",
-                  'flags.status == "research_candidate"',
-                  "!flags.validated && !flags.productionReady",
-                  'private const val APPROVED_MODEL_SHA256 =',
-                  "8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061",
-                  'private const val APPROVED_SCHEMA_SHA256 =',
-                  "ffb386be14adf8c0af1bb96032e5485fcc8fd5b401a24488c5896e2d5ea425ac"
-              )
-              if any(item not in scanner for item in required_candidate_state):
-                  raise SystemExit("SAFE STOP: research-candidate lifecycle or source SHA pin does not match the approved inactive model state.")
-
-              protection_marker = "suspend fun scanForProtection"
-              protection_entry = scanner.split(protection_marker, 1)
-              if len(protection_entry) != 2:
-                  raise SystemExit("SAFE STOP: ML protection-scoring entry point is missing.")
-              protection_entry = protection_entry[1].split("suspend fun scan(", 1)[0]
-              if ("setOf(Availability.VALIDATED_ADVISORY, Availability.PRODUCTION)" not in protection_entry or
-                  "Availability.RESEARCH_CANDIDATE" in protection_entry):
-                  raise SystemExit("SAFE STOP: research candidate must remain excluded from normal protection scoring.")
               litert_jni = [name for name in names if name.endswith("/libtensorflowlite_jni.so")]
               if not litert_jni:
                   raise SystemExit("SAFE STOP: 16 KB-compatible LiteRT JNI library is missing from the AAB.")
-              print("Signed AAB verified: base protobuf manifest, LiteRT JNI, pinned model, 215 schema, reviewed YARA and no bundled hash DB; merged manifest policy is checked against its paired signed APK.")
+              print("Signed AAB verified: base protobuf manifest, LiteRT JNI presence, reviewed YARA and no bundled hash DB; model/schema SHA-256 integrity is verified by the mode-aware check immediately after this step, and manifest policy is checked against its paired signed APK.")
           PY
+          python3 scripts/check_release_ml_mode.py --release-mode "$SAFE_MOBILE_RELEASE_MODE" --artifact "$aab"
           version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
           version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)"
           test -n "$version_name" && test -n "$version_code"
@@ -323,6 +310,7 @@ jobs:
           echo "aab_path=$aab_output" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+          echo "release_mode=$SAFE_MOBILE_RELEASE_MODE" >> "$GITHUB_OUTPUT"
 
           # Verify the actual installable release APK (not a harmless siren fixture).
           mapfile -t apks < <(find app/build/outputs/apk/offline/release -maxdepth 1 -type f -name '*.apk' -print)
@@ -344,7 +332,7 @@ jobs:
           "$apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/safemobile-apk-manifest.xml"
           "$aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$RUNNER_TEMP/safemobile-apk-manifest.xmltree"
           python3 - "$apk" "$RUNNER_TEMP/safemobile-apk-manifest.xml" "$apkanalyzer" "$aapt2" "$RUNNER_TEMP/safemobile-apk-manifest.xmltree" <<'PY'
-          import gzip,hashlib,json,os,re,subprocess,sys,zipfile
+          import gzip,json,os,re,subprocess,sys,zipfile
           from pathlib import Path
           from xml.etree import ElementTree as ET
           from scripts.verify_signed_admob_metadata import verify_signed_apk_admob_metadata
@@ -414,23 +402,34 @@ jobs:
               if "android.accessibilityservice.AccessibilityService" in open(manifest_path,encoding="utf-8").read():
                   raise SystemExit("SAFE STOP: Signed APK declares an AccessibilityService.")
 
-              model=z.read("assets/model.tflite")
-              if len(model)!=18584 or hashlib.sha256(model).hexdigest()!="8b66adaf01a939c26d5a756e66f53fe0d6e85e1a06ec97166579138c6ce47061":
-                  raise SystemExit("SAFE STOP: Signed APK model failed SHA-256 pin")
               bad=[n for n in files if n.startswith("assets/") and
                    ("safe-mobile-hashdb.bundle.zip" in n or
                     n.rsplit("/",1)[-1].startswith(("hashes.hsb","hashes.hdb","hashes.sdb","hashes.s1b")))]
               if bad:
                   raise SystemExit("SAFE STOP: Hash DB bundled in APK: "+repr(bad))
           PY
+          python3 scripts/check_release_ml_mode.py --release-mode "$SAFE_MOBILE_RELEASE_MODE" --artifact "$apk"
           apk_output="app-release.apk"
           cp "$apk" "$apk_output"
           echo "apk_path=$apk_output" >> "$GITHUB_OUTPUT"
 
+          {
+            echo "## Signed release verification"
+            echo "- Version: ${version_name} (versionCode ${version_code})"
+            echo "- Release mode: `$SAFE_MOBILE_RELEASE_MODE`"
+            if [[ "$SAFE_MOBILE_RELEASE_MODE" == "static-yara-hash" ]]; then
+              echo "- Protection: YARA-X static DEX inspection and local SHA-256 indicator lookups."
+              echo "- ML: pinned research model integrity checked; research candidate excluded from scanForProtection; no ML-protection claim."
+            else
+              echo "- Protection: validated-advisory mode; model eligibility must pass the explicit source gate."
+            fi
+            echo "- Signed hash database: Ed25519 verification required before use; update availability and freshness are not guaranteed."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload verified Play Console AAB as GitHub Actions artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-Play-AAB-${{ github.run_id }}
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-${{ steps.verify-aab.outputs.release_mode }}-Play-AAB-${{ github.run_id }}
           path: ${{ steps.verify-aab.outputs.aab_path }}
           if-no-files-found: error
           retention-days: 30
@@ -438,7 +437,7 @@ jobs:
       - name: Upload signed installable test APK as GitHub Actions artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-Signed-APK-${{ github.run_id }}
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-${{ steps.verify-aab.outputs.release_mode }}-Signed-APK-${{ github.run_id }}
           path: ${{ steps.verify-aab.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 30
@@ -461,7 +460,7 @@ jobs:
       - name: Upload four-tab screenshots artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-UI-Screenshots-${{ github.run_id }}
+          name: SafeMobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-${{ steps.verify-aab.outputs.release_mode }}-UI-Screenshots-${{ github.run_id }}
           path: build/ui-screenshots-v${{ steps.verify-aab.outputs.version_name }}.zip
           if-no-files-found: error
           retention-days: 30
@@ -504,14 +503,22 @@ jobs:
           elif [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == "v1.10.0" ]]; then
             tag="v1.10.0"
           else
-            tag="safemobile-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-run${GITHUB_RUN_NUMBER}"
+            tag="safemobile-${SAFE_MOBILE_RELEASE_MODE}-v${{ steps.verify-aab.outputs.version_name }}-code${{ steps.verify-aab.outputs.version_code }}-run${GITHUB_RUN_NUMBER}"
+          fi
+          if [[ "$SAFE_MOBILE_RELEASE_MODE" == "static-yara-hash" ]]; then
+            release_mode_description="YARA-X static DEX inspection and local SHA-256 hash-indicator lookups. The pinned TFLite research candidate is integrity-checked but excluded from scanForProtection verdicts; this release makes no ML-protection claim. Signed hash databases are accepted only after Ed25519 verification. Separately configured HTTPS feeds are opt-in and advisory-only (SUSPICIOUS), not confirmed threat enforcement. Update availability/freshness is not guaranteed."
+          else
+            release_mode_description="Validated-advisory ML mode, gated on the model's explicit validated-advisory lifecycle and scanForProtection allowlist. Signed hash databases are accepted only after Ed25519 verification; update availability/freshness is not guaranteed."
           fi
           cat > release-notes.txt <<EOF
-          Production SafeMobile Antivirus signed offline APK for manual testing and Android App Bundle (AAB) for Play Console.
+          Signed SafeMobile Antivirus offline APK for manual testing and Android App Bundle (AAB) for Play Console.
+          Release mode: ${SAFE_MOBILE_RELEASE_MODE}
+          ${release_mode_description}
           The signed SHA-256 database is downloaded only from this repository's GitHub Releases, verified with the embedded Ed25519 trust root before activation, and never packaged in the APK/AAB.
           The first launch queues a network-constrained WorkManager sync; scanning stays on-device.
           APK/AAB version: ${{ steps.verify-aab.outputs.version_name }} (version code ${{ steps.verify-aab.outputs.version_code }}).
           Built from commit ${GITHUB_SHA}.
+          v1.10.12: Adds explicit ${SAFE_MOBILE_RELEASE_MODE} release-mode labeling while retaining local YARA-X static DEX inspection, SHA-256 indicator lookups, and the existing privacy, signing and platform-integrity gates.
           v1.6.1: Added new launcher icons and splash screen. Fixed text wrapping and added back navigation. Added inline Crown subscription toggle.
           v1.6.2: Accept all file types in the scan document picker for .txt/EICAR testing; preserve the originating screen when backing out of Pro; make the paywall and shared app toolbar wrap and scroll at larger font scales.
           v1.10.8: Moves installed-app icons to bounded asynchronous IO loading with a package/version LRU cache and adds per-package scan/publish diagnostics. Includes the v1.10.6 scalar-only ViewModel, service/PendingIntent and Room boundary guards. Uses Play versionCode 20261162.
@@ -578,7 +585,7 @@ jobs:
             gh release upload "$tag" "${release_files[@]}" --clobber
           else
             gh release create "$tag" --target "$GITHUB_SHA" \
-              --title "SafeMobile Antivirus ${{ steps.verify-aab.outputs.version_name }} (build ${GITHUB_RUN_NUMBER})" \
+              --title "SafeMobile Antivirus ${{ steps.verify-aab.outputs.version_name }} [${SAFE_MOBILE_RELEASE_MODE}] (build ${GITHUB_RUN_NUMBER})" \
               --notes-file release-notes.txt \
               "${release_files[@]}"
           fi

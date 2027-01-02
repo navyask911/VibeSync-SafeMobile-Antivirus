@@ -27,6 +27,11 @@ fun cfg(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\""
 val feedManifestPublicKey = providers.environmentVariable("SAFE_MOBILE_FEED_ED25519_PUBLIC_KEY_B64").orNull?.trim().orEmpty()
 val hashDatabasePublicKey = providers.environmentVariable("SAFE_MOBILE_HASHDB_ED25519_PUBLIC_KEY_B64").orNull?.trim().orEmpty()
 val playIntegrityVerificationUrl = providers.environmentVariable("PLAY_INTEGRITY_VERIFICATION_URL").orNull?.trim().orEmpty()
+val safeMobileReleaseMode = providers.gradleProperty("safeMobileReleaseMode")
+    .orElse("static-yara-hash").get().trim()
+require(safeMobileReleaseMode in setOf("static-yara-hash", "ml-advisory")) {
+    "safeMobileReleaseMode must be static-yara-hash or ml-advisory."
+}
 // Embed the exact source tree commit in debug/research exports. CI supplies the
 // pull-request head SHA; local builds accept a Gradle property or clean Git checkout.
 val appSourceCommitSha = providers.gradleProperty("safeMobileSourceCommit")
@@ -90,6 +95,7 @@ android {
   buildConfigField("Boolean", "HASHDB_PUBLIC_KEY_CONFIGURED", (!hashDatabasePublicKey.isBlank()).toString())
   buildConfigField("String", "PLAY_INTEGRITY_VERIFICATION_URL", cfg(playIntegrityVerificationUrl))
   buildConfigField("String", "APP_SOURCE_COMMIT_SHA", cfg(appSourceCommitSha))
+  buildConfigField("String", "RELEASE_MODE", cfg(safeMobileReleaseMode))
  }
  signingConfigs {
   if (releaseSigningEnabled) {

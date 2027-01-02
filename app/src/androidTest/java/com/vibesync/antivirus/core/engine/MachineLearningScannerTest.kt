@@ -3,6 +3,8 @@ package com.vibesync.antivirus.core.engine
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.vibesync.antivirus.BuildConfig
+import com.vibesync.antivirus.engine.ensemble.ThreatEnsembleEvaluator
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -13,12 +15,60 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.tensorflow.lite.Interpreter
 
 @RunWith(AndroidJUnit4::class)
 class MachineLearningScannerTest {
+    @Test fun staticYaraHashBuildNeverLetsResearchMlContributeProtectionVerdicts() = runBlocking {
+        assumeTrue("This assertion applies to static-yara-hash builds.",
+            BuildConfig.RELEASE_MODE == "static-yara-hash")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scanner = MachineLearningScanner(context)
+        assertEquals(MachineLearningScanner.Availability.RESEARCH_CANDIDATE, scanner.availability())
+        val probe = File.createTempFile("static-yara-hash-ml-", ".apk", context.cacheDir)
+        try {
+            probe.writeBytes(byteArrayOf(0x50, 0x4b, 0x03, 0x04))
+            assertNull(
+                "static-yara-hash builds must not receive an ML prediction that could affect THREAT verdicts.",
+                scanner.scanForProtection(listOf(probe))
+            )
+
+            val fusion = ThreatEnsembleEvaluator.evaluate(
+                ScanResult(
+                    packageOrPath = "static-mode.apk",
+                    displayName = "Static mode fixture",
+                    sha256 = "a".repeat(64),
+                    md5 = "b".repeat(32),
+                    verdict = ScanVerdict.SUSPICIOUS,
+                    reasons = emptyList(),
+                    durationMs = 1L,
+                    detectionSource = DetectionSource.YARA,
+                    mlProbability = 0.99f,
+                    riskReport = RiskReport(
+                        findings = listOf(
+                            RiskFinding("YARAX_LOW_1", RiskSeverity.LOW, "Fixture 1", 35),
+                            RiskFinding("YARAX_LOW_2", RiskSeverity.LOW, "Fixture 2", 35)
+                        ),
+                        riskScore = 0
+                    )
+                ),
+                mlAvailability = MachineLearningScanner.Availability.RESEARCH_CANDIDATE
+            )
+            assertEquals(
+                "A research-candidate probability must not turn static-mode YARA suspicion into THREAT.",
+                ScanVerdict.SUSPICIOUS,
+                fusion.verdict
+            )
+            assertNull(fusion.mlProbability)
+            assertNull(fusion.threatEventId)
+        } finally {
+            probe.delete()
+        }
+    }
+
     @Test fun pinnedModelIsResearchOnlyAndHasThe215InputContract() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         // Gradle downloads the immutable ML Repo release before preBuild.
